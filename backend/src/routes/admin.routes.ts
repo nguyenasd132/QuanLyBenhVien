@@ -1,10 +1,226 @@
 import { Request, Response, Router } from 'express';
 import { authenticate, requireRole } from '../middleware/auth';
-import { sendError } from '../utils/response';
+import { asyncHandler } from '../middleware/errorHandler';
+import { validateBody, validateQuery } from '../middleware/validate';
+import {
+  createBedSchema,
+  createDepartmentSchema,
+  createMedicineSchema,
+  createRoomSchema,
+  createServiceSchema,
+  idParamSchema,
+  listBedsQuerySchema,
+  listMedicinesQuerySchema,
+  listRoomsQuerySchema,
+  listSchedulesQuerySchema,
+  listServicesQuerySchema,
+  listStaffQuerySchema,
+  updateBedSchema,
+  updateDepartmentSchema,
+  updateMedicineSchema,
+  updateRoomSchema,
+  updateServiceSchema
+} from '../schemas/admin.schemas';
+import * as adminService from '../services/admin.service';
+import { sendError, sendSuccess } from '../utils/response';
 
 const router = Router();
 
 router.use(authenticate, requireRole('ADMIN'));
+
+/** Lấy và kiểm tra :id (UUID); ZodError sẽ được errorHandler trả về 400. */
+const getId = (req: Request) => idParamSchema.parse(req.params).id;
+
+router.get(
+  '/departments',
+  asyncHandler(async (_req: Request, res: Response) =>
+    sendSuccess(res, await adminService.listDepartments())
+  )
+);
+
+router.post(
+  '/departments',
+  validateBody(createDepartmentSchema),
+  asyncHandler(async (req: Request, res: Response) =>
+    sendSuccess(res, await adminService.createDepartment(req.body), 201)
+  )
+);
+
+router.patch(
+  '/departments/:id',
+  validateBody(updateDepartmentSchema),
+  asyncHandler(async (req: Request, res: Response) =>
+    sendSuccess(res, await adminService.updateDepartment(getId(req), req.body))
+  )
+);
+
+router.delete(
+  '/departments/:id',
+  asyncHandler(async (req: Request, res: Response) =>
+    sendSuccess(res, await adminService.deleteDepartment(getId(req)))
+  )
+);
+
+router.get(
+  '/rooms',
+  validateQuery(listRoomsQuerySchema),
+  asyncHandler(async (req: Request, res: Response) =>
+    sendSuccess(res, await adminService.listRooms(req.query as never))
+  )
+);
+
+router.post(
+  '/rooms',
+  validateBody(createRoomSchema),
+  asyncHandler(async (req: Request, res: Response) =>
+    sendSuccess(res, await adminService.createRoom(req.body), 201)
+  )
+);
+
+router.patch(
+  '/rooms/:id',
+  validateBody(updateRoomSchema),
+  asyncHandler(async (req: Request, res: Response) =>
+    sendSuccess(res, await adminService.updateRoom(getId(req), req.body))
+  )
+);
+
+router.delete(
+  '/rooms/:id',
+  asyncHandler(async (req: Request, res: Response) =>
+    sendSuccess(res, await adminService.deleteRoom(getId(req)))
+  )
+);
+
+router.get(
+  '/beds',
+  validateQuery(listBedsQuerySchema),
+  asyncHandler(async (req: Request, res: Response) =>
+    sendSuccess(res, await adminService.listBeds(req.query as never))
+  )
+);
+
+router.post(
+  '/beds',
+  validateBody(createBedSchema),
+  asyncHandler(async (req: Request, res: Response) =>
+    sendSuccess(res, await adminService.createBed(req.body), 201)
+  )
+);
+
+router.patch(
+  '/beds/:id',
+  validateBody(updateBedSchema),
+  asyncHandler(async (req: Request, res: Response) =>
+    sendSuccess(res, await adminService.updateBed(getId(req), req.body))
+  )
+);
+
+router.delete(
+  '/beds/:id',
+  asyncHandler(async (req: Request, res: Response) =>
+    sendSuccess(res, await adminService.deleteBed(getId(req)))
+  )
+);
+
+router.get(
+  '/medicines',
+  validateQuery(listMedicinesQuerySchema),
+  asyncHandler(async (req: Request, res: Response) =>
+    sendSuccess(res, await adminService.listMedicines(req.query as never))
+  )
+);
+
+router.post(
+  '/medicines',
+  validateBody(createMedicineSchema),
+  asyncHandler(async (req: Request, res: Response) =>
+    sendSuccess(res, await adminService.createMedicine(req.body), 201)
+  )
+);
+
+router.patch(
+  '/medicines/:id',
+  validateBody(updateMedicineSchema),
+  asyncHandler(async (req: Request, res: Response) =>
+    sendSuccess(res, await adminService.updateMedicine(getId(req), req.body))
+  )
+);
+
+router.delete(
+  '/medicines/:id',
+  asyncHandler(async (req: Request, res: Response) =>
+    sendSuccess(res, await adminService.deleteMedicine(getId(req)))
+  )
+);
+
+router.get(
+  '/services',
+  validateQuery(listServicesQuerySchema),
+  asyncHandler(async (req: Request, res: Response) =>
+    sendSuccess(res, await adminService.listServices(req.query as never))
+  )
+);
+
+router.post(
+  '/services',
+  validateBody(createServiceSchema),
+  asyncHandler(async (req: Request, res: Response) =>
+    sendSuccess(res, await adminService.createService(req.body), 201)
+  )
+);
+
+router.patch(
+  '/services/:id',
+  validateBody(updateServiceSchema),
+  asyncHandler(async (req: Request, res: Response) =>
+    sendSuccess(res, await adminService.updateService(getId(req), req.body))
+  )
+);
+
+router.delete(
+  '/services/:id',
+  asyncHandler(async (req: Request, res: Response) =>
+    sendSuccess(res, await adminService.deleteService(getId(req)))
+  )
+);
+
+router.get(
+  '/doctors',
+  validateQuery(listStaffQuerySchema),
+  asyncHandler(async (req: Request, res: Response) =>
+    sendSuccess(res, await adminService.listDoctors(req.query as never))
+  )
+);
+
+router.get(
+  '/nurses',
+  validateQuery(listStaffQuerySchema),
+  asyncHandler(async (req: Request, res: Response) =>
+    sendSuccess(res, await adminService.listNurses(req.query as never))
+  )
+);
+
+router.get(
+  '/schedules',
+  validateQuery(listSchedulesQuerySchema),
+  asyncHandler(async (req: Request, res: Response) =>
+    sendSuccess(res, await adminService.listSchedules(req.query as never))
+  )
+);
+
+function staffWritePending(_req: Request, res: Response) {
+  return sendError(
+    res,
+    501,
+    'NOT_IMPLEMENTED',
+    'Tạo/sửa/xóa bác sĩ, điều dưỡng và lịch trực đang chờ TV3/TV4 hoàn thiện — hiện admin chỉ xem được'
+  );
+}
+
+router.post(['/doctors', '/nurses', '/schedules'], staffWritePending);
+router.patch(['/doctors/:id', '/nurses/:id', '/schedules/:id'], staffWritePending);
+router.delete(['/doctors/:id', '/nurses/:id'], staffWritePending);
 
 function notImplemented(_req: Request, res: Response) {
   return sendError(
@@ -16,20 +232,12 @@ function notImplemented(_req: Request, res: Response) {
 }
 
 /**
- * TODO (TV5 - admin.routes.ts & admin.service.ts):
- * - GET /api/admin/dashboard                : 4 KPI tổng quan, biểu đồ 7 ngày vs 7 ngày trước, BS trực, công suất giường theo khoa, doanh thu
- * - GET /api/admin/appointments             : Tra cứu & lọc toàn bộ lịch hẹn
- * - GET /api/admin/patients                 : Tra cứu hồ sơ bệnh nhân toàn viện
- * - GET /api/admin/records                  : Tra cứu hồ sơ bệnh án toàn viện
- * - GET / POST / PATCH / DELETE /api/admin/departments : Quản lý Chuyên khoa
- * - GET / POST / PATCH / DELETE /api/admin/rooms       : Quản lý Phòng khám / Phòng bệnh
- * - GET / POST / PATCH / DELETE /api/admin/beds        : Quản lý Giường bệnh nội trú
- * - GET / POST / PATCH / DELETE /api/admin/doctors     : Quản lý Bác sĩ
- * - GET / POST / PATCH / DELETE /api/admin/nurses      : Quản lý Điều dưỡng
- * - GET / POST / PATCH          /api/admin/schedules   : Quản lý & phân công lịch trực theo buổi
- * - GET / POST / PATCH / DELETE /api/admin/medicines   : Quản lý Danh mục Thuốc & tồn kho
- * - GET / POST / PATCH / DELETE /api/admin/services    : Quản lý Danh mục Dịch vụ kỹ thuật
- * - GET /api/admin/reports/export           : Xuất báo cáo thống kê định dạng CSV
+ * TODO (TV5 - phần còn lại):
+ * - GET /api/admin/dashboard
+ * - GET /api/admin/appointments
+ * - GET /api/admin/patients, /api/admin/patients/:id
+ * - GET /api/admin/medical-records
+ * - GET /api/admin/reports/export (CSV)
  */
 router.all('*', notImplemented);
 
