@@ -1,14 +1,19 @@
 import request from 'supertest';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { app } from '../src/app';
+import { prisma } from '../src/config/prisma';
 import { signAuthToken } from '../src/middleware/auth';
 import { Role } from '../src/types';
 
-function makeToken(role: Role, userId = '00000000-0000-0000-0000-000000000001') {
+async function getRealOrFallbackToken(email: string, role: Role, fallbackId: string) {
+  const user = await prisma.user.findUnique({
+    where: { email },
+    select: { id: true, email: true, role: true }
+  });
   return signAuthToken({
-    userId,
-    email: `${role.toLowerCase()}@antam.vn`,
-    role
+    userId: user?.id ?? fallbackId,
+    email: user?.email ?? email,
+    role: user?.role ?? role
   });
 }
 
@@ -18,11 +23,17 @@ describe('Routes Auth & RBAC Middleware (/api)', () => {
   let nurseToken: string;
   let adminToken: string;
 
-  beforeAll(() => {
-    patientToken = makeToken('PATIENT', '00000000-0000-0000-0000-000000000011');
-    doctorToken = makeToken('DOCTOR', '00000000-0000-0000-0000-000000000012');
-    nurseToken = makeToken('NURSE', '00000000-0000-0000-0000-000000000013');
-    adminToken = makeToken('ADMIN', '00000000-0000-0000-0000-000000000014');
+  beforeAll(async () => {
+    [patientToken, doctorToken, nurseToken, adminToken] = await Promise.all([
+      getRealOrFallbackToken('minhanh.patient@antam.vn', 'PATIENT', '00000000-0000-0000-0000-000000000011'),
+      getRealOrFallbackToken('long.doctor@antam.vn', 'DOCTOR', '00000000-0000-0000-0000-000000000012'),
+      getRealOrFallbackToken('mai.nurse@antam.vn', 'NURSE', '00000000-0000-0000-0000-000000000013'),
+      getRealOrFallbackToken('admin@antam.vn', 'ADMIN', '00000000-0000-0000-0000-000000000014')
+    ]);
+  });
+
+  afterAll(async () => {
+    await prisma.$disconnect();
   });
 
   describe('Public & 404 endpoints', () => {
