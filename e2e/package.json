@@ -1,0 +1,14 @@
+{
+  "name": "antam-hospital-e2e",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Playwright Visual E2E User-Flow Tests for An Tâm Hospital Portal",
+  "scripts": {
+    "test": "playwright test",
+    "test:visual": "node -e \"process.env.PW_VISUAL='1'; require('child_process').execSync('npx playwright test --headed --workers=1', {stdio:'inherit', env:process.env})\"",
+    "report": "playwright show-report"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.59.1"
+  }
+}

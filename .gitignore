@@ -36,3 +36,9 @@ backups/
 docs/KeHoachVaHuongDan/
 docs/Bang_Theo_Doi_Tien_Do_An_Tam.xlsx
 docs/~$*
+
+# E2E Playwright artifacts
+e2e/node_modules/
+e2e/playwright-report/
+e2e/test-results/
+e2e/screenshots/
