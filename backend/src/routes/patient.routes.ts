@@ -1,10 +1,18 @@
-import { AppointmentStatus } from '@prisma/client';
+import { AppointmentStatus, Gender, Prisma } from '@prisma/client';
 import { Request, Response, Router } from 'express';
+import { z } from 'zod';
+import { prisma } from '../config/prisma';
 import { authenticate, requireRole } from '../middleware/auth';
 import { asyncHandler } from '../middleware/errorHandler';
 import { validateBody } from '../middleware/validate';
 import * as appointmentService from '../services/appointment.service';
-import { badRequest } from '../utils/errors';
+import {
+  AllergyItem,
+  ChronicConditionItem,
+  EmergencyContact
+} from '../types';
+import { formatDateOnly, toDateOnly } from '../utils/date';
+import { badRequest, notFound } from '../utils/errors';
 import { sendError, sendSuccess } from '../utils/response';
 
 const router = Router();
@@ -13,10 +21,243 @@ router.use(authenticate, requireRole('PATIENT'));
 
 const VALID_APPOINTMENT_STATUSES = new Set<string>(Object.values(AppointmentStatus));
 
+const PATIENT_PROFILE_INCLUDE = {
+  user: {
+    select: {
+      id: true,
+      email: true,
+      fullName: true,
+      phone: true
+    }
+  }
+} satisfies Prisma.PatientInclude;
+
+type PatientWithUser = Prisma.PatientGetPayload<{
+  include: typeof PATIENT_PROFILE_INCLUDE;
+}>;
+
+const nullableTrimmedString = (maxLength: number) =>
+  z
+    .union([z.string().trim().max(maxLength, `Tối đa ${maxLength} ký tự`), z.null()])
+    .optional()
+    .transform((val) => {
+      if (val === undefined) return undefined;
+      if (val === null || val === '') return null;
+      return val;
+    });
+
+const allergyItemSchema = z.object({
+  name: z
+    .string({ required_error: 'Vui lòng nhập tên tác nhân dị ứng' })
+    .trim()
+    .min(1, 'Tên tác nhân dị ứng không được để trống')
+    .max(120, 'Tên dị ứng tối đa 120 ký tự'),
+  severity: z.enum(['MILD', 'MODERATE', 'SEVERE']).optional(),
+  reaction: z
+    .string()
+    .trim()
+    .max(255, 'Mô tả phản ứng tối đa 255 ký tự')
+    .optional()
+    .or(z.literal(''))
+    .transform((val) => (val ? val : undefined))
+});
+
+const chronicConditionItemSchema = z.object({
+  name: z
+    .string({ required_error: 'Vui lòng nhập tên bệnh nền' })
+    .trim()
+    .min(1, 'Tên bệnh nền không được để trống')
+    .max(120, 'Tên bệnh nền tối đa 120 ký tự'),
+  diagnosedYear: z.preprocess(
+    (val) => (val === '' || val === null || val === undefined ? undefined : Number(val)),
+    z
+      .number({ invalid_type_error: 'Năm chẩn đoán phải là số nguyên' })
+      .int('Năm chẩn đoán phải là số nguyên')
+      .min(1900, 'Năm chẩn đoán không hợp lệ')
+      .max(2100, 'Năm chẩn đoán không hợp lệ')
+      .optional()
+  ),
+  notes: z
+    .string()
+    .trim()
+    .max(255, 'Ghi chú tối đa 255 ký tự')
+    .optional()
+    .or(z.literal(''))
+    .transform((val) => (val ? val : undefined))
+});
+
+const emergencyContactSchema = z
+  .union([
+    z.null(),
+    z.object({
+      name: z.string().trim().max(120).optional().default(''),
+      relationship: z.string().trim().max(80).optional().default(''),
+      phone: z.string().trim().max(20).optional().default('')
+    })
+  ])
+  .optional()
+  .transform((val): EmergencyContact | null | undefined => {
+    if (val === undefined) return undefined;
+    if (val === null) return null;
+    if (!val.name && !val.relationship && !val.phone) return null;
+    return {
+      name: val.name,
+      relationship: val.relationship,
+      phone: val.phone
+    };
+  });
+
+const updatePatientProfileSchema = z.object({
+  fullName: z
+    .string()
+    .trim()
+    .min(2, 'Họ và tên phải có ít nhất 2 ký tự')
+    .max(120, 'Họ và tên tối đa 120 ký tự')
+    .optional(),
+  phone: nullableTrimmedString(20),
+  dateOfBirth: nullableTrimmedString(30),
+  gender: z
+    .union([z.enum(['MALE', 'FEMALE', 'OTHER']), z.literal(''), z.null()])
+    .optional()
+    .transform((val): Gender | null | undefined => {
+      if (val === undefined) return undefined;
+      if (val === null || val === '') return null;
+      return val;
+    }),
+  address: nullableTrimmedString(255),
+  nationalId: nullableTrimmedString(30),
+  insuranceNumber: nullableTrimmedString(40),
+  bloodType: nullableTrimmedString(10),
+  allergies: z.array(allergyItemSchema).optional(),
+  chronicConditions: z.array(chronicConditionItemSchema).optional(),
+  emergencyContact: emergencyContactSchema
+});
+
+type UpdatePatientProfileInput = z.infer<typeof updatePatientProfileSchema>;
+
 function getQueryString(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function asJsonArray<T>(value: Prisma.JsonValue | null | undefined): T[] {
+  return Array.isArray(value) ? (value as unknown as T[]) : [];
+}
+
+function parseOptionalDateOfBirth(raw: string | null | undefined): Date | null | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    throw badRequest('Ngày sinh phải theo định dạng YYYY-MM-DD');
+  }
+  const parsed = toDateOnly(trimmed);
+  if (parsed.toISOString().slice(0, 10) !== trimmed || parsed > new Date()) {
+    throw badRequest('Ngày sinh không hợp lệ');
+  }
+  return parsed;
+}
+
+function mapPatientProfileToDto(patient: PatientWithUser) {
+  return {
+    id: patient.id,
+    userId: patient.userId,
+    patientCode: patient.patientCode,
+    fullName: patient.user.fullName,
+    email: patient.user.email,
+    phone: patient.user.phone,
+    dateOfBirth: patient.dateOfBirth ? formatDateOnly(patient.dateOfBirth) : null,
+    gender: patient.gender,
+    address: patient.address,
+    nationalId: patient.nationalId,
+    insuranceNumber: patient.insuranceNumber,
+    bloodType: patient.bloodType,
+    allergies: asJsonArray<AllergyItem>(patient.allergies),
+    chronicConditions: asJsonArray<ChronicConditionItem>(patient.chronicConditions),
+    emergencyContact: patient.emergencyContact
+      ? (patient.emergencyContact as unknown as EmergencyContact)
+      : null
+  };
+}
+
+async function updatePatientProfileHandler(req: Request, res: Response) {
+  const userId = req.user!.userId;
+  const input = req.body as UpdatePatientProfileInput;
+  const parsedDob = parseOptionalDateOfBirth(input.dateOfBirth);
+
+  const updated = await prisma.$transaction(async (tx) => {
+    const existing = await tx.patient.findUnique({
+      where: { userId },
+      select: { id: true }
+    });
+    if (!existing) {
+      throw notFound('Không tìm thấy hồ sơ bệnh nhân của tài khoản hiện tại');
+    }
+
+    const userUpdateData: Prisma.UserUpdateInput = {};
+    if (input.fullName !== undefined) {
+      userUpdateData.fullName = input.fullName;
+    }
+    if (input.phone !== undefined) {
+      userUpdateData.phone = input.phone;
+    }
+
+    if (Object.keys(userUpdateData).length > 0) {
+      await tx.user.update({
+        where: { id: userId },
+        data: userUpdateData
+      });
+    }
+
+    const patientUpdateData: Prisma.PatientUpdateInput = {};
+    if (parsedDob !== undefined) {
+      patientUpdateData.dateOfBirth = parsedDob;
+    }
+    if (input.gender !== undefined) {
+      patientUpdateData.gender = input.gender;
+    }
+    if (input.address !== undefined) {
+      patientUpdateData.address = input.address;
+    }
+    if (input.nationalId !== undefined) {
+      patientUpdateData.nationalId = input.nationalId;
+    }
+    if (input.insuranceNumber !== undefined) {
+      patientUpdateData.insuranceNumber = input.insuranceNumber;
+    }
+    if (input.bloodType !== undefined) {
+      patientUpdateData.bloodType = input.bloodType;
+    }
+    if (input.allergies !== undefined) {
+      patientUpdateData.allergies = input.allergies as unknown as Prisma.InputJsonValue;
+    }
+    if (input.chronicConditions !== undefined) {
+      patientUpdateData.chronicConditions =
+        input.chronicConditions as unknown as Prisma.InputJsonValue;
+    }
+    if (input.emergencyContact !== undefined) {
+      patientUpdateData.emergencyContact =
+        input.emergencyContact === null
+          ? Prisma.DbNull
+          : (input.emergencyContact as unknown as Prisma.InputJsonValue);
+    }
+
+    if (Object.keys(patientUpdateData).length > 0) {
+      await tx.patient.update({
+        where: { id: existing.id },
+        data: patientUpdateData
+      });
+    }
+
+    return tx.patient.findUniqueOrThrow({
+      where: { id: existing.id },
+      include: PATIENT_PROFILE_INCLUDE
+    });
+  });
+
+  return sendSuccess(res, mapPatientProfileToDto(updated), 200);
 }
 
 function notImplemented(_req: Request, res: Response) {
@@ -24,9 +265,39 @@ function notImplemented(_req: Request, res: Response) {
     res,
     501,
     'NOT_IMPLEMENTED',
-    'Chức năng Cổng Bệnh nhân (TV2 / TV3 / TV4) chưa được cài đặt — xem backend/API_CONTRACT.md'
+    'Chức năng Cổng Bệnh nhân (TV3 / TV4) chưa được cài đặt — xem backend/API_CONTRACT.md'
   );
 }
+
+// [TV2-05] Lấy hồ sơ sức khỏe JSONB (dị ứng, bệnh nền, BHYT, liên hệ khẩn cấp)
+router.get(
+  '/profile',
+  asyncHandler(async (req: Request, res: Response) => {
+    const patient = await prisma.patient.findUnique({
+      where: { userId: req.user!.userId },
+      include: PATIENT_PROFILE_INCLUDE
+    });
+
+    if (!patient) {
+      throw notFound('Không tìm thấy hồ sơ bệnh nhân của tài khoản hiện tại');
+    }
+
+    return sendSuccess(res, mapPatientProfileToDto(patient), 200);
+  })
+);
+
+// [TV2-05] Cập nhật hồ sơ sức khỏe & thẻ BHYT (hỗ trợ cả PUT và PATCH)
+router.put(
+  '/profile',
+  validateBody(updatePatientProfileSchema),
+  asyncHandler(updatePatientProfileHandler)
+);
+
+router.patch(
+  '/profile',
+  validateBody(updatePatientProfileSchema),
+  asyncHandler(updatePatientProfileHandler)
+);
 
 // [TV2-04] Danh sách lịch hẹn của bệnh nhân + STT đang khám live tại phòng
 router.get(
@@ -110,10 +381,6 @@ router.patch(
 
 /**
  * TODO - Các endpoint Cổng Bệnh nhân (`/api/patient`) còn lại:
- *
- * [TV2-05 - Hồ sơ sức khỏe JSONB]:
- * - GET /api/patient/profile
- * - PUT / PATCH /api/patient/profile
  *
  * [TV3 - Kết quả khám & Đơn thuốc phía Bệnh nhân]:
  * - GET /api/patient/records
