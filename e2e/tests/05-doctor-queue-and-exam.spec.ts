@@ -8,7 +8,7 @@ test.describe('Kịch bản 05: Bác sĩ xem Hàng đợi khám theo Buổi & M�
     await visualStep(page, testInfo, 'Bước 1: Đăng nhập Demo "BS. Hoàng Minh Long" vào Cổng Bác sĩ (/doctor)', '05-doctor-queue', async () => {
       await loginWithDemoCard(page, 'Hoàng Minh Long');
       await expect(page).toHaveURL(/\/doctor$/);
-      await expect(page.getByText(/Buổi Sáng \(07:30 - 11:30\)/i)).toBeVisible();
+      await expect(page.getByRole('heading', { name: /Buổi Sáng \(07:30 - 11:30\)/i })).toBeVisible();
     });
 
     await visualStep(page, testInfo, 'Bước 2: Kiểm tra danh sách hàng đợi Sáng/Chiều và lọc tìm kiếm', '05-doctor-sessions', async () => {
