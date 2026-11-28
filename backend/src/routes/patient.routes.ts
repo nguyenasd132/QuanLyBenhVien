@@ -1,10 +1,23 @@
+import { AppointmentStatus } from '@prisma/client';
 import { Request, Response, Router } from 'express';
 import { authenticate, requireRole } from '../middleware/auth';
-import { sendError } from '../utils/response';
+import { asyncHandler } from '../middleware/errorHandler';
+import { validateBody } from '../middleware/validate';
+import * as appointmentService from '../services/appointment.service';
+import { badRequest } from '../utils/errors';
+import { sendError, sendSuccess } from '../utils/response';
 
 const router = Router();
 
 router.use(authenticate, requireRole('PATIENT'));
+
+const VALID_APPOINTMENT_STATUSES = new Set<string>(Object.values(AppointmentStatus));
+
+function getQueryString(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
 
 function notImplemented(_req: Request, res: Response) {
   return sendError(
@@ -15,28 +28,104 @@ function notImplemented(_req: Request, res: Response) {
   );
 }
 
+// [TV2-04] Danh sách lịch hẹn của bệnh nhân + STT đang khám live tại phòng
+router.get(
+  '/appointments',
+  asyncHandler(async (req: Request, res: Response) => {
+    const statusRaw = getQueryString(req.query.status);
+    const upcomingRaw = getQueryString(req.query.upcoming);
+
+    let status: AppointmentStatus | undefined;
+    if (statusRaw) {
+      if (!VALID_APPOINTMENT_STATUSES.has(statusRaw)) {
+        throw badRequest(
+          'Trạng thái lịch hẹn phải là BOOKED, CHECKED_IN, IN_PROGRESS, COMPLETED, CANCELLED hoặc NO_SHOW'
+        );
+      }
+      status = statusRaw as AppointmentStatus;
+    }
+
+    const upcoming = upcomingRaw === 'true';
+    const appointments = await appointmentService.listPatientAppointments(
+      req.user!.userId,
+      { status, upcoming }
+    );
+
+    return sendSuccess(res, appointments, 200);
+  })
+);
+
+// [TV2-04] Đặt lịch khám 3 luồng theo buổi + cấp STT chống trùng
+router.post(
+  '/appointments',
+  validateBody(appointmentService.createAppointmentSchema),
+  asyncHandler(async (req: Request, res: Response) => {
+    const appointment = await appointmentService.createAppointment(
+      req.user!.userId,
+      req.body
+    );
+    return sendSuccess(res, appointment, 201);
+  })
+);
+
+// [TV2-04] Chi tiết lịch hẹn + STT live + sinh hiệu + liên kết bệnh án
+router.get(
+  '/appointments/:id',
+  asyncHandler(async (req: Request, res: Response) => {
+    const appointment = await appointmentService.getPatientAppointmentById(
+      req.user!.userId,
+      String(req.params.id)
+    );
+    return sendSuccess(res, appointment, 200);
+  })
+);
+
+// [TV2-04] Đổi lịch sang ngày/buổi/bác sĩ khác và cấp STT mới
+router.patch(
+  '/appointments/:id/reschedule',
+  validateBody(appointmentService.rescheduleAppointmentSchema),
+  asyncHandler(async (req: Request, res: Response) => {
+    const appointment = await appointmentService.rescheduleAppointment(
+      req.user!.userId,
+      String(req.params.id),
+      req.body
+    );
+    return sendSuccess(res, appointment, 200);
+  })
+);
+
+// [TV2-04] Hủy lịch hẹn (giữ nguyên STT, không đánh lại STT của người khác)
+router.patch(
+  '/appointments/:id/cancel',
+  asyncHandler(async (req: Request, res: Response) => {
+    const body = appointmentService.cancelAppointmentSchema.parse(req.body ?? {});
+    const appointment = await appointmentService.cancelAppointment(
+      req.user!.userId,
+      String(req.params.id),
+      body
+    );
+    return sendSuccess(res, appointment, 200);
+  })
+);
+
 /**
- * TODO - Phân công cài đặt các endpoint Cổng Bệnh nhân (`/api/patient`):
+ * TODO - Các endpoint Cổng Bệnh nhân (`/api/patient`) còn lại:
  *
- * [TV2 - Hồ sơ & Đặt lịch khám 3 luồng (appointment.service.ts)]:
- * - GET  /api/patient/profile                   : Lấy hồ sơ sức khỏe (dị ứng, bệnh nền, liên hệ khẩn cấp JSONB)
- * - PUT / PATCH /api/patient/profile            : Cập nhật hồ sơ sức khỏe & thẻ BHYT
- * - GET  /api/patient/appointments              : Danh sách lịch hẹn + STT đang khám hiện tại tại phòng
- * - POST /api/patient/appointments              : Đặt lịch 3 luồng theo buổi + cấp STT chống trùng (SELECT ... FOR UPDATE)
- * - GET  /api/patient/appointments/:id          : Chi tiết lịch hẹn + phiếu hẹn + mã check-in
- * - PATCH /api/patient/appointments/:id/cancel  : Hủy lịch hẹn (giữ nguyên STT của người khác)
- * - PATCH /api/patient/appointments/:id/reschedule : Đổi lịch sang ngày/buổi khác và cấp STT mới
+ * [TV2-05 - Hồ sơ sức khỏe JSONB]:
+ * - GET /api/patient/profile
+ * - PUT / PATCH /api/patient/profile
  *
  * [TV3 - Kết quả khám & Đơn thuốc phía Bệnh nhân]:
- * - GET /api/patient/records                    : Danh sách hồ sơ kết quả khám đã công bố
- * - GET /api/patient/records/:id                : Chi tiết kết quả khám (sinh hiệu, ICD-10, CLS, đơn thuốc)
- * - GET /api/patient/prescriptions              : Lịch sử đơn thuốc của bệnh nhân
- * - GET /api/patient/prescriptions/:id          : Chi tiết đơn thuốc để xem / in
+ * - GET /api/patient/records
+ * - GET /api/patient/records/:id
+ * - GET /api/patient/prescriptions
+ * - GET /api/patient/prescriptions/:id
  *
- * [TV4 - Thanh toán QR / Tiền mặt phía Bệnh nhân (payment.service.ts)]:
- * - GET  /api/patient/invoices                  : Danh sách hóa đơn (viện phí & đơn thuốc tách riêng)
- * - GET  /api/patient/invoices/:id              : Chi tiết hóa đơn & thông tin QR
- * - POST /api/patient/payments                  : Khởi tạo thanh toán QR chuyển khoản hoặc tiền mặt tại quầy
+ * [TV4 - Thanh toán QR / Tiền mặt phía Bệnh nhân]:
+ * - GET /api/patient/invoices
+ * - GET /api/patient/invoices/:id
+ * - GET /api/patient/payments
+ * - POST /api/patient/payments
  */
 router.all('*', notImplemented);
 
