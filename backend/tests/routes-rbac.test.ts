@@ -1,0 +1,147 @@
+import request from 'supertest';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { app } from '../src/app';
+import { signAuthToken } from '../src/middleware/auth';
+import { Role } from '../src/types';
+
+function makeToken(role: Role, userId = '00000000-0000-0000-0000-000000000001') {
+  return signAuthToken({
+    userId,
+    email: `${role.toLowerCase()}@antam.vn`,
+    role
+  });
+}
+
+describe('Routes Auth & RBAC Middleware (/api)', () => {
+  let patientToken: string;
+  let doctorToken: string;
+  let nurseToken: string;
+  let adminToken: string;
+
+  beforeAll(() => {
+    patientToken = makeToken('PATIENT', '00000000-0000-0000-0000-000000000011');
+    doctorToken = makeToken('DOCTOR', '00000000-0000-0000-0000-000000000012');
+    nurseToken = makeToken('NURSE', '00000000-0000-0000-0000-000000000013');
+    adminToken = makeToken('ADMIN', '00000000-0000-0000-0000-000000000014');
+  });
+
+  describe('Public & 404 endpoints', () => {
+    it('GET /api/health returns 200 OK without authentication', async () => {
+      const res = await request(app).get('/api/health');
+      expect(res.status).toBe(200);
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.status).toBe('ok');
+    });
+
+    it('returns 404 NOT_FOUND for unknown API paths', async () => {
+      const res = await request(app).get('/api/non-existent-endpoint');
+      expect(res.status).toBe(404);
+      expect(res.body.success).toBe(false);
+      expect(res.body.error.code).toBe('NOT_FOUND');
+    });
+  });
+
+  describe('401 UNAUTHORIZED when token is missing or invalid', () => {
+    const protectedEndpoints = [
+      { method: 'get' as const, path: '/api/auth/me' },
+      { method: 'patch' as const, path: '/api/auth/profile' },
+      { method: 'get' as const, path: '/api/notifications' },
+      { method: 'get' as const, path: '/api/patient/appointments' },
+      { method: 'get' as const, path: '/api/doctor/queue' },
+      { method: 'get' as const, path: '/api/nurse/beds' },
+      { method: 'get' as const, path: '/api/nurse/payments' },
+      { method: 'post' as const, path: '/api/nurse/appointments/walk-in' },
+      { method: 'get' as const, path: '/api/admin/dashboard' }
+    ];
+
+    it.each(protectedEndpoints)(
+      'rejects unauthenticated $method $path with 401',
+      async ({ method, path }) => {
+        const res = await request(app)[method](path);
+        expect(res.status).toBe(401);
+        expect(res.body.success).toBe(false);
+        expect(res.body.error.code).toBe('UNAUTHORIZED');
+      }
+    );
+
+    it('rejects malformed or tampered JWT tokens with 401', async () => {
+      const malformedRes = await request(app)
+        .get('/api/nurse/beds')
+        .set('Authorization', 'Token abc123');
+      expect(malformedRes.status).toBe(401);
+
+      const tamperedRes = await request(app)
+        .get('/api/nurse/beds')
+        .set('Authorization', 'Bearer invalid.jwt.token');
+      expect(tamperedRes.status).toBe(401);
+      expect(tamperedRes.body.error.code).toBe('UNAUTHORIZED');
+    });
+  });
+
+  describe('403 FORBIDDEN on cross-role portal access', () => {
+    it('blocks PATIENT from DOCTOR, NURSE, and ADMIN endpoints', async () => {
+      const targets = [
+        '/api/doctor/queue',
+        '/api/nurse/beds',
+        '/api/nurse/payments',
+        '/api/nurse/patients',
+        '/api/admin/dashboard'
+      ];
+
+      for (const path of targets) {
+        const res = await request(app).get(path).set('Authorization', `Bearer ${patientToken}`);
+        expect(res.status).toBe(403);
+        expect(res.body.error.code).toBe('FORBIDDEN');
+      }
+    });
+
+    it('blocks DOCTOR from PATIENT, NURSE, and ADMIN endpoints', async () => {
+      const targets = ['/api/patient/appointments', '/api/nurse/beds', '/api/admin/dashboard'];
+
+      for (const path of targets) {
+        const res = await request(app).get(path).set('Authorization', `Bearer ${doctorToken}`);
+        expect(res.status).toBe(403);
+        expect(res.body.error.code).toBe('FORBIDDEN');
+      }
+    });
+
+    it('blocks NURSE from PATIENT, DOCTOR, and ADMIN endpoints', async () => {
+      const targets = ['/api/patient/appointments', '/api/doctor/queue', '/api/admin/dashboard'];
+
+      for (const path of targets) {
+        const res = await request(app).get(path).set('Authorization', `Bearer ${nurseToken}`);
+        expect(res.status).toBe(403);
+        expect(res.body.error.code).toBe('FORBIDDEN');
+      }
+    });
+
+    it('blocks ADMIN from PATIENT, DOCTOR, and NURSE endpoints', async () => {
+      const targets = ['/api/patient/appointments', '/api/doctor/queue', '/api/nurse/beds'];
+
+      for (const path of targets) {
+        const res = await request(app).get(path).set('Authorization', `Bearer ${adminToken}`);
+        expect(res.status).toBe(403);
+        expect(res.body.error.code).toBe('FORBIDDEN');
+      }
+    });
+  });
+
+  describe('Authorized portal pass-through', () => {
+    it('allows each role past requireRole into its own portal prefix', async () => {
+      const ownPortalChecks = [
+        { token: patientToken, path: '/api/patient/appointments' },
+        { token: doctorToken, path: '/api/doctor/queue' },
+        { token: nurseToken, path: '/api/nurse/procedures' },
+        { token: adminToken, path: '/api/admin/dashboard' }
+      ];
+
+      for (const check of ownPortalChecks) {
+        const res = await request(app)
+          .get(check.path)
+          .set('Authorization', `Bearer ${check.token}`);
+        expect(res.status).not.toBe(401);
+        expect(res.status).not.toBe(403);
+      }
+    });
+  });
+});
