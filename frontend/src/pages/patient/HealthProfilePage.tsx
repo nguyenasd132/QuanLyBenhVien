@@ -74,14 +74,20 @@ export const HealthProfilePage: React.FC = () => {
     const load = async () => {
       setLoading(true);
       try {
-        const [prof, recs, rxs] = await Promise.all([
+        const [profRes, recsRes, rxsRes] = await Promise.allSettled([
           patientApi.getProfile(),
           patientApi.getRecords(),
           patientApi.getPrescriptions(),
         ]);
+
+        if (profRes.status === 'rejected') {
+          throw profRes.reason;
+        }
+
+        const prof = profRes.value;
         setProfile(prof);
-        setRecords(recs);
-        setPrescriptions(rxs);
+        setRecords(recsRes.status === 'fulfilled' ? recsRes.value : []);
+        setPrescriptions(rxsRes.status === 'fulfilled' ? rxsRes.value : []);
 
         setFullName(prof.fullName || '');
         setPhone(prof.phone || '');

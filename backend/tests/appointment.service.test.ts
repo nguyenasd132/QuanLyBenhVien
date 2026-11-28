@@ -27,6 +27,65 @@ describe('Appointment Booking 3 Flows & Atomic STT API (TV2 / TV1-02)', () => {
     doctorId = doctor.id;
     departmentId = doctor.departmentId;
 
+    // Đảm bảo lịch khám tương lai tồn tại trong doctor_schedules cho bài test TV2-03 & TV2-04
+    await prisma.doctorSchedule.upsert({
+      where: {
+        doctorId_scheduleDate_session: {
+          doctorId,
+          scheduleDate: new Date(`${FUTURE_TEST_DATE}T00:00:00.000Z`),
+          session: 'MORNING'
+        }
+      },
+      update: {
+        startTime: '07:30',
+        endTime: '11:30',
+        maxPatients: 20,
+        avgMinutesPerPatient: 12,
+        lastQueueNumber: 0,
+        isAvailable: true
+      },
+      create: {
+        doctorId,
+        scheduleDate: new Date(`${FUTURE_TEST_DATE}T00:00:00.000Z`),
+        session: 'MORNING',
+        startTime: '07:30',
+        endTime: '11:30',
+        maxPatients: 20,
+        avgMinutesPerPatient: 12,
+        lastQueueNumber: 0,
+        isAvailable: true
+      }
+    });
+
+    await prisma.doctorSchedule.upsert({
+      where: {
+        doctorId_scheduleDate_session: {
+          doctorId,
+          scheduleDate: new Date(`${RESCHEDULE_TEST_DATE}T00:00:00.000Z`),
+          session: 'AFTERNOON'
+        }
+      },
+      update: {
+        startTime: '13:30',
+        endTime: '17:00',
+        maxPatients: 20,
+        avgMinutesPerPatient: 12,
+        lastQueueNumber: 0,
+        isAvailable: true
+      },
+      create: {
+        doctorId,
+        scheduleDate: new Date(`${RESCHEDULE_TEST_DATE}T00:00:00.000Z`),
+        session: 'AFTERNOON',
+        startTime: '13:30',
+        endTime: '17:00',
+        maxPatients: 20,
+        avgMinutesPerPatient: 12,
+        lastQueueNumber: 0,
+        isAvailable: true
+      }
+    });
+
     const reg1 = await request(app).post('/api/auth/register').send({
       email: `tv2.apt1.${TEST_STAMP}@antam.vn`,
       password: 'Password123!',
@@ -216,5 +275,20 @@ describe('Appointment Booking 3 Flows & Atomic STT API (TV2 / TV1-02)', () => {
     expect(rescheduleRes.body.data.appointmentDate).toBe(RESCHEDULE_TEST_DATE);
     expect(rescheduleRes.body.data.session).toBe('AFTERNOON');
     expect(rescheduleRes.body.data.queueNumber).toBe(1);
+
+    // 6. TV2-04: Danh sách lịch hẹn của bệnh nhân & xem chi tiết 1 lịch hẹn
+    const listRes = await request(app)
+      .get('/api/patient/appointments')
+      .set('Authorization', `Bearer ${patient1Token}`);
+    expect(listRes.status).toBe(200);
+    expect(Array.isArray(listRes.body.data)).toBe(true);
+    expect(listRes.body.data.some((a: { id: string }) => a.id === book1.body.data.id)).toBe(true);
+
+    const detailRes = await request(app)
+      .get(`/api/patient/appointments/${book1.body.data.id}`)
+      .set('Authorization', `Bearer ${patient1Token}`);
+    expect(detailRes.status).toBe(200);
+    expect(detailRes.body.data.id).toBe(book1.body.data.id);
+    expect(detailRes.body.data.appointmentDate).toBe(RESCHEDULE_TEST_DATE);
   });
 });
