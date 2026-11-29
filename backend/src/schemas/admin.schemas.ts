@@ -36,6 +36,8 @@ export const serviceCategorySchema = z.enum(SERVICE_CATEGORIES);
 
 export const idParamSchema = z.object({ id: uuidField });
 
+/* Chuyên khoa (departments)*/
+
 export const createDepartmentSchema = z.object({
   code: codeField,
   name: nameField,
@@ -53,6 +55,7 @@ export const updateDepartmentSchema = z.object({
   isActive: z.boolean().optional()
 });
 
+/* Phòng (rooms)*/
 export const listRoomsQuerySchema = z.object({
   departmentId: uuidField.optional(),
   roomType: roomTypeSchema.optional()
@@ -75,6 +78,7 @@ export const updateRoomSchema = z.object({
   isActive: z.boolean().optional()
 });
 
+/* Giường bệnh (beds)*/
 export const listBedsQuerySchema = z.object({
   departmentId: uuidField.optional(),
   status: bedStatusSchema.optional()
@@ -86,6 +90,7 @@ const bedNumberField = z
   .min(1, 'Số giường không được để trống')
   .max(30, 'Số giường tối đa 30 ký tự');
 
+/** Admin chỉ được tạo giường AVAILABLE/MAINTENANCE, OCCUPIED do luồng nhập viện của điều dưỡng. */
 const adminBedStatusSchema = z.enum(['AVAILABLE', 'MAINTENANCE']);
 
 export const createBedSchema = z.object({
@@ -103,6 +108,7 @@ export const updateBedSchema = z.object({
   notes: nullableText(500)
 });
 
+/* Thuốc (medicines) + chống chỉ định JSONB*/
 const stringList = z
   .array(z.string().trim().min(1, 'Không được có phần tử rỗng').max(100))
   .max(50, 'Tối đa 50 phần tử')
@@ -161,6 +167,8 @@ export const updateMedicineSchema = z.object({
   isActive: z.boolean().optional()
 });
 
+/* Dịch vụ kỹ thuật (services)*/
+
 export const listServicesQuerySchema = z.object({
   category: serviceCategorySchema.optional(),
   search: z.string().trim().max(100).optional(),
@@ -206,6 +214,172 @@ export const listSchedulesQuerySchema = z.object({
   to: dateString.optional()
 });
 
+/* Dashboard, tra cứu toàn viện, xuất báo cáo*/
+export const APPOINTMENT_STATUSES = ['BOOKED', 'CHECKED_IN', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED', 'NO_SHOW'] as const;
+export const RECORD_STATUSES = ['DRAFT', 'PUBLISHED'] as const;
+export const REPORT_TYPES = ['appointments', 'revenue', 'beds', 'patients'] as const;
+
+const pageField = z.coerce.number().int().min(1).max(100000).optional();
+const limitField = z.coerce.number().int().min(1).max(100).optional();
+const searchField = z.string().trim().max(100).optional();
+
+export const dashboardQuerySchema = z.object({ date: dateString.optional() });
+
+export const listAppointmentsQuerySchema = z.object({
+  date: dateString.optional(),
+  from: dateString.optional(),
+  to: dateString.optional(),
+  status: z.enum(APPOINTMENT_STATUSES).optional(),
+  departmentId: uuidField.optional(),
+  doctorId: uuidField.optional(),
+  search: searchField,
+  page: pageField,
+  limit: limitField
+});
+
+export const listPatientsQuerySchema = z.object({
+  search: searchField,
+  page: pageField,
+  limit: limitField
+});
+
+export const listRecordsQuerySchema = z.object({
+  search: searchField,
+  doctorId: uuidField.optional(),
+  departmentId: uuidField.optional(),
+  status: z.enum(RECORD_STATUSES).optional(),
+  from: dateString.optional(),
+  to: dateString.optional(),
+  page: pageField,
+  limit: limitField
+});
+
+export const exportReportQuerySchema = z.object({
+  type: z.enum(REPORT_TYPES),
+  from: dateString.optional(),
+  to: dateString.optional()
+});
+
+/* Nhân sự & Lịch trực: tạo / sửa*/
+export const sessionTypeSchema = z.enum(['MORNING', 'AFTERNOON']);
+const emailField = z.string().trim().toLowerCase().email('Email không hợp lệ').max(254);
+/** bcrypt chỉ dùng tối đa 72 byte đầu của mật khẩu. */
+const passwordField = z.string().min(6, 'Mật khẩu tối thiểu 6 ký tự').max(72, 'Mật khẩu tối đa 72 ký tự');
+/** Số điện thoại: bỏ khoảng trắng, dấu chấm, gạch ngang rồi kiểm tra 0xxxxxxxxx hoặc +84xxxxxxxxx. */
+const phoneField = z.preprocess(
+  (v) => emptyToNull(typeof v === 'string' ? v.replace(/[\s.-]/g, '') : v),
+  z
+    .string()
+    .regex(/^(\+84|0)\d{8,10}$/, 'Số điện thoại không hợp lệ')
+    .nullable()
+    .optional()
+);
+
+const fullNameField = z.string().trim().min(2, 'Họ tên quá ngắn').max(100);
+
+export const createDoctorSchema = z.object({
+  email: emailField,
+  password: passwordField.optional(),
+  fullName: fullNameField,
+  phone: phoneField,
+  doctorCode: codeField,
+  departmentId: uuidField,
+  roomId: uuidField.nullable().optional(),
+  specialty: z.string().trim().min(1, 'Chuyên môn không được để trống').max(100),
+  title: nullableText(50),
+  bio: nullableText(2000),
+  yearsOfExperience: z.number().int().min(0).max(60).optional(),
+  consultationFee: z.number().int().min(0).max(1_000_000_000).optional(),
+  isOnDuty: z.boolean().optional()
+});
+
+export const updateDoctorSchema = z.object({
+  password: passwordField.optional(), // đặt lại mật khẩu
+  fullName: fullNameField.optional(),
+  phone: phoneField,
+  doctorCode: codeField.optional(),
+  departmentId: uuidField.optional(),
+  roomId: uuidField.nullable().optional(),
+  specialty: z.string().trim().min(1).max(100).optional(),
+  title: nullableText(50),
+  bio: nullableText(2000),
+  yearsOfExperience: z.number().int().min(0).max(60).optional(),
+  consultationFee: z.number().int().min(0).max(1_000_000_000).optional(),
+  isOnDuty: z.boolean().optional(),
+  isActive: z.boolean().optional()
+});
+
+export const createNurseSchema = z.object({
+  email: emailField,
+  password: passwordField.optional(),
+  fullName: fullNameField,
+  phone: phoneField,
+  nurseCode: codeField,
+  departmentId: uuidField,
+  shift: nullableText(100)
+});
+
+export const updateNurseSchema = z.object({
+  password: passwordField.optional(),
+  fullName: fullNameField.optional(),
+  phone: phoneField,
+  nurseCode: codeField.optional(),
+  departmentId: uuidField.optional(),
+  shift: nullableText(100),
+  isActive: z.boolean().optional()
+});
+
+const MAX_SCHEDULE_RANGE_DAYS = 62;
+
+/** Tạo lịch trực cho 1 ngày (`date`) hoặc cả khoảng ngày (`fromDate` + `toDate`), theo từng buổi. */
+export const createSchedulesSchema = z
+  .object({
+    doctorId: uuidField,
+    date: dateString.optional(),
+    fromDate: dateString.optional(),
+    toDate: dateString.optional(),
+    sessions: z.array(sessionTypeSchema).min(1).max(2).optional(),
+    maxPatients: z.number().int().min(1, 'Tối thiểu 1 bệnh nhân').max(100).optional(),
+    avgMinutesPerPatient: z.number().int().min(1).max(120).optional(),
+    isAvailable: z.boolean().optional(),
+    notes: nullableText(500)
+  })
+  .superRefine((v, ctx) => {
+    const hasRange = Boolean(v.fromDate || v.toDate);
+    if (v.date && hasRange) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Chỉ chọn "date" hoặc "fromDate/toDate", không chọn cả hai' });
+      return;
+    }
+    if (!v.date && !(v.fromDate && v.toDate)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Cần "date" hoặc cả "fromDate" và "toDate"' });
+      return;
+    }
+    if (v.fromDate && v.toDate) {
+      if (v.toDate < v.fromDate) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['toDate'], message: '"toDate" phải sau hoặc bằng "fromDate"' });
+        return;
+      }
+      const days =
+        (new Date(`${v.toDate}T00:00:00.000Z`).getTime() - new Date(`${v.fromDate}T00:00:00.000Z`).getTime()) /
+          86_400_000 +
+        1;
+      if (days > MAX_SCHEDULE_RANGE_DAYS) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['toDate'],
+          message: `Tối đa ${MAX_SCHEDULE_RANGE_DAYS} ngày mỗi lần tạo`
+        });
+      }
+    }
+  });
+
+export const updateScheduleSchema = z.object({
+  isAvailable: z.boolean().optional(),
+  maxPatients: z.number().int().min(1).max(100).optional(),
+  avgMinutesPerPatient: z.number().int().min(1).max(120).optional(),
+  notes: nullableText(500)
+});
+
 export type CreateDepartmentInput = z.infer<typeof createDepartmentSchema>;
 export type UpdateDepartmentInput = z.infer<typeof updateDepartmentSchema>;
 export type CreateRoomInput = z.infer<typeof createRoomSchema>;
@@ -222,3 +396,14 @@ export type UpdateServiceInput = z.infer<typeof updateServiceSchema>;
 export type ListServicesQuery = z.infer<typeof listServicesQuerySchema>;
 export type ListStaffQuery = z.infer<typeof listStaffQuerySchema>;
 export type ListSchedulesQuery = z.infer<typeof listSchedulesQuerySchema>;
+export type DashboardQuery = z.infer<typeof dashboardQuerySchema>;
+export type ListAppointmentsQuery = z.infer<typeof listAppointmentsQuerySchema>;
+export type ListPatientsQuery = z.infer<typeof listPatientsQuerySchema>;
+export type ListRecordsQuery = z.infer<typeof listRecordsQuerySchema>;
+export type ExportReportQuery = z.infer<typeof exportReportQuerySchema>;
+export type CreateDoctorInput = z.infer<typeof createDoctorSchema>;
+export type UpdateDoctorInput = z.infer<typeof updateDoctorSchema>;
+export type CreateNurseInput = z.infer<typeof createNurseSchema>;
+export type UpdateNurseInput = z.infer<typeof updateNurseSchema>;
+export type CreateSchedulesInput = z.infer<typeof createSchedulesSchema>;
+export type UpdateScheduleInput = z.infer<typeof updateScheduleSchema>;

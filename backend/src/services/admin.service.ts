@@ -1,25 +1,59 @@
 import { Prisma } from '@prisma/client';
+import bcrypt from 'bcryptjs';
 import { prisma } from '../config/prisma';
 import {
   CreateBedInput,
   CreateDepartmentInput,
+  CreateDoctorInput,
   CreateMedicineInput,
+  CreateNurseInput,
   CreateRoomInput,
+  CreateSchedulesInput,
   CreateServiceInput,
+  ExportReportQuery,
+  ListAppointmentsQuery,
   ListBedsQuery,
   ListMedicinesQuery,
+  ListPatientsQuery,
+  ListRecordsQuery,
   ListRoomsQuery,
   ListSchedulesQuery,
   ListServicesQuery,
   ListStaffQuery,
   UpdateBedInput,
   UpdateDepartmentInput,
+  UpdateDoctorInput,
   UpdateMedicineInput,
+  UpdateNurseInput,
   UpdateRoomInput,
+  UpdateScheduleInput,
   UpdateServiceInput
 } from '../schemas/admin.schemas';
-import { formatDateOnly, getTodayDateString, toDateOnly } from '../utils/date';
+import { addDays, formatDateOnly, getSessionBounds, getTodayDateString, toDateOnly } from '../utils/date';
+import {
+  buildVisitsComparison,
+  occupancyRate,
+  percentChange,
+  vnDayStart,
+  vnMonthStart,
+  vnNextDayStart,
+  VisitsComparisonPoint
+} from '../utils/dashboard';
+import {
+  APPOINTMENT_STATUS_VI,
+  BED_STATUS_VI,
+  BOOKING_TYPE_VI,
+  buildCsv,
+  formatDateTimeVi,
+  formatDateVi,
+  GENDER_VI,
+  INVOICE_STATUS_VI,
+  INVOICE_TYPE_VI,
+  label,
+  SESSION_VI
+} from '../utils/csv';
 import { badRequest, conflict, notFound } from '../utils/errors';
+import { PaginationMeta } from '../utils/response';
 
 /** Chuyển lỗi trùng khóa duy nhất (P2002) thành 409 với thông báo cụ thể. */
 async function withUnique<T>(fn: () => Promise<T>, message: string): Promise<T> {
@@ -39,6 +73,7 @@ interface MedicineContraindications {
   warningText?: string;
 }
 
+/* Chuyên khoa (departments)*/
 export interface DepartmentDto {
   id: string;
   code: string;
@@ -128,6 +163,7 @@ export async function updateDepartment(
   return toDepartmentDto(row);
 }
 
+/** Xóa mềm: giữ toàn vẹn lịch hẹn/bệnh án cũ. */
 export async function deleteDepartment(id: string): Promise<{ deleted: boolean }> {
   const existing = await prisma.department.findUnique({ where: { id } });
   if (!existing) throw notFound('Không tìm thấy chuyên khoa');
@@ -137,6 +173,8 @@ export async function deleteDepartment(id: string): Promise<{ deleted: boolean }
   }
   return { deleted: true };
 }
+
+/* Phòng (rooms)*/
 
 export interface RoomDto {
   id: string;
@@ -224,6 +262,7 @@ export async function updateRoom(id: string, input: UpdateRoomInput): Promise<Ro
 
   if (input.departmentId && input.departmentId !== existing.departmentId) {
     await assertDepartmentActive(input.departmentId);
+    // Giường mang departmentId riêng, nên chỉ cho chuyển khoa khi phòng chưa có giường.
     const bedCount = await prisma.bed.count({ where: { roomId: id } });
     if (bedCount > 0) {
       throw conflict('Phòng đang có giường bệnh, hãy chuyển hoặc xóa giường trước khi đổi chuyên khoa');
@@ -241,6 +280,7 @@ export async function updateRoom(id: string, input: UpdateRoomInput): Promise<Ro
   return toRoomDto(row);
 }
 
+/** Xóa mềm phòng. */
 export async function deleteRoom(id: string): Promise<{ deleted: boolean }> {
   const existing = await prisma.room.findUnique({ where: { id } });
   if (!existing) throw notFound('Không tìm thấy phòng');
@@ -251,6 +291,7 @@ export async function deleteRoom(id: string): Promise<{ deleted: boolean }> {
   return { deleted: true };
 }
 
+/* Giường bệnh (beds)*/
 export interface BedDto {
   id: string;
   bedNumber: string;
@@ -342,7 +383,7 @@ export async function createBed(input: CreateBedInput): Promise<BedDto> {
         data: {
           bedNumber: input.bedNumber,
           roomId: room.id,
-          departmentId: room.departmentId, 
+          departmentId: room.departmentId, // luôn lấy theo phòng để dữ liệu nhất quán
           status: input.status ?? 'AVAILABLE',
           notes: input.notes ?? null
         },
@@ -385,6 +426,7 @@ export async function updateBed(id: string, input: UpdateBedInput): Promise<BedD
   return toBedDto(row);
 }
 
+/** Xóa cứng giường trống. Giường đang có bệnh nhân không được xóa. */
 export async function deleteBed(id: string): Promise<{ deleted: boolean }> {
   const existing = await prisma.bed.findUnique({ where: { id } });
   if (!existing) throw notFound('Không tìm thấy giường bệnh');
@@ -395,6 +437,7 @@ export async function deleteBed(id: string): Promise<{ deleted: boolean }> {
   return { deleted: true };
 }
 
+/* Thuốc (medicines) + chống chỉ định JSONB*/
 export interface MedicineDto {
   id: string;
   code: string;
@@ -481,6 +524,7 @@ export async function updateMedicine(id: string, input: UpdateMedicineInput): Pr
         where: { id },
         data: {
           ...rest,
+          // Gửi contraindications = thay toàn bộ JSONB (không merge); không gửi = giữ nguyên.
           ...(contraindications !== undefined
             ? { contraindications: contraindications as Prisma.InputJsonValue }
             : {})
@@ -491,6 +535,7 @@ export async function updateMedicine(id: string, input: UpdateMedicineInput): Pr
   return toMedicineDto(row);
 }
 
+/** Ngưng sử dụng thuốc (giữ lại để đơn thuốc/hóa đơn cũ vẫn tham chiếu được). */
 export async function deleteMedicine(id: string): Promise<{ deleted: boolean }> {
   const existing = await prisma.medicine.findUnique({ where: { id } });
   if (!existing) throw notFound('Không tìm thấy thuốc');
@@ -499,6 +544,8 @@ export async function deleteMedicine(id: string): Promise<{ deleted: boolean }> 
   }
   return { deleted: true };
 }
+
+/* Dịch vụ kỹ thuật (services)*/
 
 export interface ServiceDto {
   id: string;
@@ -754,6 +801,7 @@ function toScheduleDto(s: ScheduleRow): ScheduleDto {
 }
 
 export async function listSchedules(query: ListSchedulesQuery): Promise<ScheduleDto[]> {
+  // Không truyền from/to thì chỉ lấy lịch từ hôm nay trở đi.
   const from = query.from ?? (query.to ? undefined : getTodayDateString());
 
   const where: Prisma.DoctorScheduleWhereInput = {};
@@ -773,4 +821,1336 @@ export async function listSchedules(query: ListSchedulesQuery): Promise<Schedule
     take: 1000
   });
   return rows.map(toScheduleDto);
+}
+
+/* Lịch hẹn dạng DTO (dùng chung cho Dashboard và tra cứu toàn viện)   */
+export interface AppointmentDto {
+  id: string;
+  appointmentCode: string;
+  patientId: string;
+  patientCode: string;
+  patientName: string;
+  patientPhone: string | null;
+  patientGender: string | null;
+  patientDateOfBirth: string | null;
+  doctorId: string;
+  doctorCode: string;
+  doctorName: string;
+  doctorTitle: string | null;
+  specialty: string;
+  departmentId: string;
+  departmentName: string;
+  roomName: string | null;
+  scheduleId: string | null;
+  appointmentDate: string;
+  session: string;
+  queueNumber: number;
+  estimatedTime: string;
+  liveCurrentStt: number | null;
+  bookingType: string;
+  bookingFlow: string | null;
+  status: string;
+  isPriority: boolean;
+  chiefComplaint: string | null;
+  cancelReason: string | null;
+  checkedInAt: string | null;
+  startedAt: string | null;
+  completedAt: string | null;
+  createdAt: string;
+  hasNursingProcedure: boolean;
+  hasMedicalRecord: boolean;
+  medicalRecordId: string | null;
+}
+
+export const APPOINTMENT_INCLUDE = {
+  patient: {
+    select: {
+      patientCode: true,
+      gender: true,
+      dateOfBirth: true,
+      user: { select: { fullName: true, phone: true } }
+    }
+  },
+  doctor: {
+    select: {
+      doctorCode: true,
+      title: true,
+      specialty: true,
+      user: { select: { fullName: true } },
+      room: { select: { name: true } }
+    }
+  },
+  department: { select: { name: true } },
+  medicalRecord: { select: { id: true } }
+} satisfies Prisma.AppointmentInclude;
+
+export type AppointmentRow = Prisma.AppointmentGetPayload<{ include: typeof APPOINTMENT_INCLUDE }>;
+
+/** Điều dưỡng đã phân luồng khi cột JSONB triage_data là một object có dữ liệu. */
+function hasTriageData(value: Prisma.JsonValue | null): boolean {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length > 0;
+}
+
+export function toAppointmentDto(a: AppointmentRow, liveCurrentStt: number | null = null): AppointmentDto {
+  return {
+    id: a.id,
+    appointmentCode: a.appointmentCode,
+    patientId: a.patientId,
+    patientCode: a.patient.patientCode,
+    patientName: a.patient.user.fullName,
+    patientPhone: a.patient.user.phone,
+    patientGender: a.patient.gender,
+    patientDateOfBirth: a.patient.dateOfBirth ? formatDateOnly(a.patient.dateOfBirth) : null,
+    doctorId: a.doctorId,
+    doctorCode: a.doctor.doctorCode,
+    doctorName: a.doctor.user.fullName,
+    doctorTitle: a.doctor.title,
+    specialty: a.doctor.specialty,
+    departmentId: a.departmentId,
+    departmentName: a.department.name,
+    roomName: a.doctor.room?.name ?? null,
+    scheduleId: a.scheduleId,
+    appointmentDate: formatDateOnly(a.appointmentDate),
+    session: a.session,
+    queueNumber: a.queueNumber,
+    estimatedTime: a.estimatedTime,
+    liveCurrentStt,
+    bookingType: a.bookingType,
+    bookingFlow: a.bookingFlow,
+    status: a.status,
+    isPriority: a.isPriority,
+    chiefComplaint: a.chiefComplaint,
+    cancelReason: a.cancelReason,
+    checkedInAt: a.checkedInAt ? a.checkedInAt.toISOString() : null,
+    startedAt: a.startedAt ? a.startedAt.toISOString() : null,
+    completedAt: a.completedAt ? a.completedAt.toISOString() : null,
+    createdAt: a.createdAt.toISOString(),
+    hasNursingProcedure: hasTriageData(a.triageData),
+    hasMedicalRecord: a.medicalRecord !== null,
+    medicalRecordId: a.medicalRecord?.id ?? null
+  };
+}
+
+/* Dashboard (GET /api/admin/dashboard)*/
+export interface DepartmentBedStatsDto {
+  departmentId: string;
+  departmentCode: string;
+  departmentName: string;
+  total: number;
+  occupied: number;
+  available: number;
+  maintenance: number;
+  occupancyRate: number;
+}
+
+export interface AdminDashboardDto {
+  date: string;
+  kpis: {
+    todayVisits: { count: number; yesterdayCount: number; percentChange: number };
+    todayAppointments: { total: number; upcoming: number; inProgress: number; completed: number; cancelled: number };
+    onDutyDoctors: {
+      count: number;
+      totalDoctors: number;
+      byDepartment: { departmentName: string; count: number }[];
+    };
+    bedOccupancy: {
+      occupied: number;
+      available: number;
+      maintenance: number;
+      total: number;
+      occupancyRate: number;
+    };
+  };
+  visitsComparison7Days: VisitsComparisonPoint[];
+  onDutyDoctorsList: {
+    id: string;
+    fullName: string;
+    title: string | null;
+    specialty: string;
+    departmentName: string;
+    roomName: string | null;
+    isOnDuty: boolean;
+    todayQueueCount: number;
+  }[];
+  todayAppointmentsList: AppointmentDto[];
+  bedOccupancyByDepartment: DepartmentBedStatsDto[];
+  revenueSummary: {
+    totalPaid: number;
+    totalUnpaid: number;
+    hospitalFeesPaid: number;
+    prescriptionsPaid: number;
+    todayRevenue: number;
+    monthRevenue: number;
+  };
+}
+
+/**
+ * Quy ước số liệu (cần thống nhất với TV3/TV4 khi ghép nối):
+ * - "Lượt khám" = lịch hẹn đã khám xong (status COMPLETED), tính theo ngày hẹn.
+ * - "Sắp tới" = BOOKED + CHECKED_IN; "Hủy" gồm cả CANCELLED và NO_SHOW (để tổng các nhóm = tổng lịch hẹn).
+ * - "Bác sĩ đang trực" = bác sĩ đang hoạt động có cờ isOnDuty.
+ * - Công suất giường = occupied / tổng số giường (gồm cả giường bảo trì).
+ * - Doanh thu = tổng totalAmount (sau giảm BHYT) của hóa đơn PAID; "chưa thu" = UNPAID + PENDING_VERIFICATION.
+ * - "Hôm nay", "tháng này" tính theo giờ Việt Nam (UTC+7). Truyền ?date=YYYY-MM-DD để xem lại một ngày khác.
+ */
+export async function getDashboard(date?: string): Promise<AdminDashboardDto> {
+  const today = date ?? getTodayDateString();
+  const yesterday = addDays(today, -1);
+  const todayDate = toDateOnly(today);
+  const chartFrom = toDateOnly(addDays(today, -13)); // 7 ngày gần nhất + 7 ngày trước đó
+  const dayStart = vnDayStart(today);
+  const dayEnd = vnNextDayStart(today);
+  const monthStart = vnMonthStart(today);
+
+  const [
+    appointmentRows,
+    statusGroups,
+    visitGroups,
+    doctors,
+    bedGroups,
+    departments,
+    invoiceGroups,
+    todayRevenueAgg,
+    monthRevenueAgg
+  ] = await Promise.all([
+    prisma.appointment.findMany({
+      where: { appointmentDate: todayDate },
+      include: APPOINTMENT_INCLUDE,
+      orderBy: [{ session: 'asc' }, { estimatedTime: 'asc' }, { queueNumber: 'asc' }],
+      take: 500
+    }),
+    prisma.appointment.groupBy({
+      by: ['status'],
+      where: { appointmentDate: todayDate },
+      _count: { _all: true }
+    }),
+    prisma.appointment.groupBy({
+      by: ['appointmentDate'],
+      where: { status: 'COMPLETED', appointmentDate: { gte: chartFrom, lte: todayDate } },
+      _count: { _all: true }
+    }),
+    prisma.doctor.findMany({
+      where: { user: { isActive: true } },
+      include: DOCTOR_INCLUDE,
+      orderBy: [{ department: { code: 'asc' } }, { doctorCode: 'asc' }]
+    }),
+    prisma.bed.groupBy({ by: ['departmentId', 'status'], _count: { _all: true } }),
+    prisma.department.findMany({ select: { id: true, code: true, name: true }, orderBy: { code: 'asc' } }),
+    prisma.invoice.groupBy({ by: ['status', 'invoiceType'], _sum: { totalAmount: true } }),
+    prisma.invoice.aggregate({
+      where: { status: 'PAID', paidAt: { gte: dayStart, lt: dayEnd } },
+      _sum: { totalAmount: true }
+    }),
+    prisma.invoice.aggregate({
+      where: { status: 'PAID', paidAt: { gte: monthStart, lt: dayEnd } },
+      _sum: { totalAmount: true }
+    })
+  ]);
+
+  /* Lịch hẹn hôm nay */
+  const countByStatus = new Map<string, number>(
+    statusGroups.map((g): [string, number] => [g.status as string, g._count._all])
+  );
+  const statusCount = (...statuses: string[]) => statuses.reduce((sum, st) => sum + (countByStatus.get(st) ?? 0), 0);
+  const todayAppointments = {
+    total: statusGroups.reduce((sum, g) => sum + g._count._all, 0),
+    upcoming: statusCount('BOOKED', 'CHECKED_IN'),
+    inProgress: statusCount('IN_PROGRESS'),
+    completed: statusCount('COMPLETED'),
+    cancelled: statusCount('CANCELLED', 'NO_SHOW')
+  };
+
+  // Số thứ tự đang được khám của từng (bác sĩ, buổi) = STT lớn nhất đang IN_PROGRESS.
+  const liveStt = new Map<string, number>();
+  for (const a of appointmentRows) {
+    if (a.status !== 'IN_PROGRESS') continue;
+    const key = `${a.doctorId}|${a.session}`;
+    liveStt.set(key, Math.max(liveStt.get(key) ?? 0, a.queueNumber));
+  }
+  const todayAppointmentsList = appointmentRows.map((a) =>
+    toAppointmentDto(a, liveStt.get(`${a.doctorId}|${a.session}`) ?? null)
+  );
+
+  /* Lượt khám 7 ngày */
+  const visitsByDate = new Map<string, number>(
+    visitGroups.map((g): [string, number] => [formatDateOnly(g.appointmentDate), g._count._all])
+  );
+  const todayVisits = visitsByDate.get(today) ?? 0;
+  const yesterdayVisits = visitsByDate.get(yesterday) ?? 0;
+
+  /* Bác sĩ đang trực */
+  const queueCountByDoctor = new Map<string, number>();
+  for (const a of appointmentRows) {
+    if (a.status === 'CANCELLED' || a.status === 'NO_SHOW') continue;
+    queueCountByDoctor.set(a.doctorId, (queueCountByDoctor.get(a.doctorId) ?? 0) + 1);
+  }
+  const onDutyDoctors = doctors.filter((d) => d.isOnDuty);
+  const onDutyByDepartment = new Map<string, number>();
+  for (const d of onDutyDoctors) {
+    onDutyByDepartment.set(d.department.name, (onDutyByDepartment.get(d.department.name) ?? 0) + 1);
+  }
+
+  /* Giường bệnh */
+  const bedTotals = { occupied: 0, available: 0, maintenance: 0 };
+  const bedsByDepartment = new Map<string, { occupied: number; available: number; maintenance: number }>();
+  for (const g of bedGroups) {
+    const n = g._count._all;
+    const bucket = bedsByDepartment.get(g.departmentId) ?? { occupied: 0, available: 0, maintenance: 0 };
+    if (g.status === 'OCCUPIED') {
+      bedTotals.occupied += n;
+      bucket.occupied += n;
+    } else if (g.status === 'MAINTENANCE') {
+      bedTotals.maintenance += n;
+      bucket.maintenance += n;
+    } else {
+      bedTotals.available += n;
+      bucket.available += n;
+    }
+    bedsByDepartment.set(g.departmentId, bucket);
+  }
+  const totalBeds = bedTotals.occupied + bedTotals.available + bedTotals.maintenance;
+
+  const bedOccupancyByDepartment: DepartmentBedStatsDto[] = departments
+    .filter((d) => bedsByDepartment.has(d.id))
+    .map((d) => {
+      const b = bedsByDepartment.get(d.id)!;
+      const total = b.occupied + b.available + b.maintenance;
+      return {
+        departmentId: d.id,
+        departmentCode: d.code,
+        departmentName: d.name,
+        total,
+        occupied: b.occupied,
+        available: b.available,
+        maintenance: b.maintenance,
+        occupancyRate: occupancyRate(b.occupied, total)
+      };
+    });
+
+  /* Doanh thu */
+  let hospitalFeesPaid = 0;
+  let prescriptionsPaid = 0;
+  let totalUnpaid = 0;
+  for (const g of invoiceGroups) {
+    const amount = g._sum.totalAmount ?? 0;
+    if (g.status === 'PAID') {
+      if (g.invoiceType === 'HOSPITAL_FEE') hospitalFeesPaid += amount;
+      else prescriptionsPaid += amount;
+    } else if (g.status === 'UNPAID' || g.status === 'PENDING_VERIFICATION') {
+      totalUnpaid += amount;
+    }
+  }
+
+  return {
+    date: today,
+    kpis: {
+      todayVisits: {
+        count: todayVisits,
+        yesterdayCount: yesterdayVisits,
+        percentChange: percentChange(todayVisits, yesterdayVisits)
+      },
+      todayAppointments,
+      onDutyDoctors: {
+        count: onDutyDoctors.length,
+        totalDoctors: doctors.length,
+        byDepartment: Array.from(onDutyByDepartment, ([departmentName, count]) => ({ departmentName, count })).sort(
+          (a, b) => b.count - a.count || a.departmentName.localeCompare(b.departmentName, 'vi')
+        )
+      },
+      bedOccupancy: {
+        ...bedTotals,
+        total: totalBeds,
+        occupancyRate: occupancyRate(bedTotals.occupied, totalBeds)
+      }
+    },
+    visitsComparison7Days: buildVisitsComparison(today, visitsByDate),
+    onDutyDoctorsList: onDutyDoctors.map((d) => ({
+      id: d.id,
+      fullName: d.user.fullName,
+      title: d.title,
+      specialty: d.specialty,
+      departmentName: d.department.name,
+      roomName: d.room?.name ?? null,
+      isOnDuty: d.isOnDuty,
+      todayQueueCount: queueCountByDoctor.get(d.id) ?? 0
+    })),
+    todayAppointmentsList,
+    bedOccupancyByDepartment,
+    revenueSummary: {
+      totalPaid: hospitalFeesPaid + prescriptionsPaid,
+      totalUnpaid,
+      hospitalFeesPaid,
+      prescriptionsPaid,
+      todayRevenue: todayRevenueAgg._sum.totalAmount ?? 0,
+      monthRevenue: monthRevenueAgg._sum.totalAmount ?? 0
+    }
+  };
+}
+
+/* Tra cứu toàn viện: lịch hẹn, bệnh nhân, hồ sơ bệnh án*/
+const DEFAULT_PAGE_SIZE = 20;
+
+function pageParams(page?: number, limit?: number) {
+  const p = page ?? 1;
+  const l = limit ?? DEFAULT_PAGE_SIZE;
+  return { page: p, limit: l, skip: (p - 1) * l };
+}
+
+export interface Paged<T> {
+  data: T[];
+  meta: PaginationMeta;
+}
+
+/** Điều kiện lọc theo khoảng ngày (YYYY-MM-DD, gồm cả hai đầu); `date` ưu tiên hơn from/to. */
+function dateRangeWhere(date?: string, from?: string, to?: string): Prisma.DateTimeFilter | undefined {
+  if (date) return { gte: toDateOnly(date), lte: toDateOnly(date) };
+  if (!from && !to) return undefined;
+  return {
+    ...(from ? { gte: toDateOnly(from) } : {}),
+    ...(to ? { lte: toDateOnly(to) } : {})
+  };
+}
+
+function assertDateOrder(from?: string, to?: string) {
+  if (from && to && to < from) throw badRequest('"to" phải sau hoặc bằng "from"');
+}
+
+/* Lịch hẹn */
+
+export async function listAppointments(query: ListAppointmentsQuery): Promise<Paged<AppointmentDto>> {
+  assertDateOrder(query.from, query.to);
+  const { page, limit, skip } = pageParams(query.page, query.limit);
+
+  const where: Prisma.AppointmentWhereInput = {};
+  const dateFilter = dateRangeWhere(query.date, query.from, query.to);
+  if (dateFilter) where.appointmentDate = dateFilter;
+  if (query.status) where.status = query.status;
+  if (query.departmentId) where.departmentId = query.departmentId;
+  if (query.doctorId) where.doctorId = query.doctorId;
+  if (query.search) {
+    where.OR = [
+      { appointmentCode: { contains: query.search, mode: 'insensitive' } },
+      { patient: { patientCode: { contains: query.search, mode: 'insensitive' } } },
+      { patient: { user: { fullName: { contains: query.search, mode: 'insensitive' } } } },
+      { patient: { user: { phone: { contains: query.search } } } },
+      { doctor: { user: { fullName: { contains: query.search, mode: 'insensitive' } } } }
+    ];
+  }
+
+  const [total, rows] = await Promise.all([
+    prisma.appointment.count({ where }),
+    prisma.appointment.findMany({
+      where,
+      include: APPOINTMENT_INCLUDE,
+      orderBy: [{ appointmentDate: 'desc' }, { session: 'asc' }, { queueNumber: 'asc' }],
+      skip,
+      take: limit
+    })
+  ]);
+
+  // Số đang khám chỉ có ý nghĩa với các ca trong trang này đang IN_PROGRESS.
+  const liveStt = new Map<string, number>();
+  for (const a of rows) {
+    if (a.status !== 'IN_PROGRESS') continue;
+    const key = `${a.doctorId}|${formatDateOnly(a.appointmentDate)}|${a.session}`;
+    liveStt.set(key, Math.max(liveStt.get(key) ?? 0, a.queueNumber));
+  }
+
+  return {
+    data: rows.map((a) =>
+      toAppointmentDto(a, liveStt.get(`${a.doctorId}|${formatDateOnly(a.appointmentDate)}|${a.session}`) ?? null)
+    ),
+    meta: { total, page, limit }
+  };
+}
+
+/* Bệnh nhân */
+
+export interface PatientSummaryDto {
+  id: string;
+  userId: string;
+  patientCode: string;
+  fullName: string;
+  email: string;
+  phone: string | null;
+  dateOfBirth: string | null;
+  gender: string | null;
+  address: string | null;
+  nationalId: string | null;
+  insuranceNumber: string | null;
+  bloodType: string | null;
+  allergies: unknown[];
+  chronicConditions: unknown[];
+  emergencyContact: unknown | null;
+}
+
+const PATIENT_INCLUDE = {
+  user: { select: { email: true, fullName: true, phone: true } }
+} satisfies Prisma.PatientInclude;
+
+type PatientRow = Prisma.PatientGetPayload<{ include: typeof PATIENT_INCLUDE }>;
+
+function toPatientSummaryDto(p: PatientRow): PatientSummaryDto {
+  return {
+    id: p.id,
+    userId: p.userId,
+    patientCode: p.patientCode,
+    fullName: p.user.fullName,
+    email: p.user.email,
+    phone: p.user.phone,
+    dateOfBirth: p.dateOfBirth ? formatDateOnly(p.dateOfBirth) : null,
+    gender: p.gender,
+    address: p.address,
+    nationalId: p.nationalId,
+    insuranceNumber: p.insuranceNumber,
+    bloodType: p.bloodType,
+    allergies: Array.isArray(p.allergies) ? p.allergies : [],
+    chronicConditions: Array.isArray(p.chronicConditions) ? p.chronicConditions : [],
+    emergencyContact:
+      p.emergencyContact && typeof p.emergencyContact === 'object' && !Array.isArray(p.emergencyContact)
+        ? p.emergencyContact
+        : null
+  };
+}
+
+export async function listPatients(query: ListPatientsQuery): Promise<Paged<PatientSummaryDto>> {
+  const { page, limit, skip } = pageParams(query.page, query.limit);
+
+  const where: Prisma.PatientWhereInput = {};
+  if (query.search) {
+    where.OR = [
+      { patientCode: { contains: query.search, mode: 'insensitive' } },
+      { nationalId: { contains: query.search } },
+      { insuranceNumber: { contains: query.search, mode: 'insensitive' } },
+      { user: { fullName: { contains: query.search, mode: 'insensitive' } } },
+      { user: { phone: { contains: query.search } } },
+      { user: { email: { contains: query.search, mode: 'insensitive' } } }
+    ];
+  }
+
+  const [total, rows] = await Promise.all([
+    prisma.patient.count({ where }),
+    prisma.patient.findMany({ where, include: PATIENT_INCLUDE, orderBy: { patientCode: 'asc' }, skip, take: limit })
+  ]);
+  return { data: rows.map(toPatientSummaryDto), meta: { total, page, limit } };
+}
+
+/* Hồ sơ bệnh án (kèm đơn thuốc) */
+
+export interface PrescriptionDto {
+  id: string;
+  prescriptionCode: string;
+  medicalRecordId: string;
+  patientId: string;
+  patientCode: string;
+  patientName: string;
+  doctorId: string;
+  doctorName: string;
+  departmentName: string;
+  diagnosis: string;
+  notes: string | null;
+  allergyWarnings: unknown[];
+  totalAmount: number;
+  status: string;
+  dispensedByNurseName: string | null;
+  dispensedAt: string | null;
+  createdAt: string;
+  items: unknown[];
+  invoiceId: string | null;
+  invoiceStatus: string | null;
+}
+
+export interface MedicalRecordDto {
+  id: string;
+  recordCode: string;
+  appointmentId: string;
+  appointmentCode: string;
+  appointmentDate: string;
+  session: string;
+  queueNumber: number;
+  patientId: string;
+  patientCode: string;
+  patientName: string;
+  doctorId: string;
+  doctorName: string;
+  doctorTitle: string | null;
+  departmentName: string;
+  symptoms: string | null;
+  diagnosis: string;
+  icdCode: string | null;
+  clinicalNotes: string | null;
+  treatmentPlan: string | null;
+  specialtyResults: unknown;
+  status: string;
+  publishedAt: string | null;
+  createdAt: string;
+  vitals: unknown | null;
+  prescription: PrescriptionDto | null;
+}
+
+const RECORD_INCLUDE = {
+  appointment: {
+    select: {
+      appointmentCode: true,
+      appointmentDate: true,
+      session: true,
+      queueNumber: true,
+      triageData: true,
+      department: { select: { name: true } }
+    }
+  },
+  patient: { select: { patientCode: true, user: { select: { fullName: true } } } },
+  doctor: { select: { title: true, user: { select: { fullName: true } } } },
+  prescription: {
+    include: {
+      dispensedByNurse: { select: { user: { select: { fullName: true } } } },
+      invoice: { select: { id: true, status: true } }
+    }
+  }
+} satisfies Prisma.MedicalRecordInclude;
+
+type RecordRow = Prisma.MedicalRecordGetPayload<{ include: typeof RECORD_INCLUDE }>;
+
+function asArray(value: Prisma.JsonValue): unknown[] {
+  return Array.isArray(value) ? value : [];
+}
+
+/** Sinh hiệu do điều dưỡng ghi nằm trong triage_data.vitals. */
+function extractVitals(triage: Prisma.JsonValue | null): unknown | null {
+  if (!triage || typeof triage !== 'object' || Array.isArray(triage)) return null;
+  const vitals = (triage as Record<string, unknown>).vitals;
+  return vitals && typeof vitals === 'object' ? vitals : null;
+}
+
+function toMedicalRecordDto(r: RecordRow): MedicalRecordDto {
+  const rx = r.prescription;
+  return {
+    id: r.id,
+    recordCode: r.recordCode,
+    appointmentId: r.appointmentId,
+    appointmentCode: r.appointment.appointmentCode,
+    appointmentDate: formatDateOnly(r.appointment.appointmentDate),
+    session: r.appointment.session,
+    queueNumber: r.appointment.queueNumber,
+    patientId: r.patientId,
+    patientCode: r.patient.patientCode,
+    patientName: r.patient.user.fullName,
+    doctorId: r.doctorId,
+    doctorName: r.doctor.user.fullName,
+    doctorTitle: r.doctor.title,
+    departmentName: r.appointment.department.name,
+    symptoms: r.symptoms,
+    diagnosis: r.diagnosis,
+    icdCode: r.icdCode,
+    clinicalNotes: r.clinicalNotes,
+    treatmentPlan: r.treatmentPlan,
+    specialtyResults: r.specialtyResults,
+    status: r.status,
+    publishedAt: r.publishedAt ? r.publishedAt.toISOString() : null,
+    createdAt: r.createdAt.toISOString(),
+    vitals: extractVitals(r.appointment.triageData),
+    prescription: rx
+      ? {
+          id: rx.id,
+          prescriptionCode: rx.prescriptionCode,
+          medicalRecordId: rx.medicalRecordId,
+          patientId: rx.patientId,
+          patientCode: r.patient.patientCode,
+          patientName: r.patient.user.fullName,
+          doctorId: rx.doctorId,
+          doctorName: r.doctor.user.fullName,
+          departmentName: r.appointment.department.name,
+          diagnosis: r.diagnosis,
+          notes: rx.notes,
+          allergyWarnings: asArray(rx.allergyWarnings),
+          totalAmount: rx.totalAmount,
+          status: rx.status,
+          dispensedByNurseName: rx.dispensedByNurse?.user.fullName ?? null,
+          dispensedAt: rx.dispensedAt ? rx.dispensedAt.toISOString() : null,
+          createdAt: rx.createdAt.toISOString(),
+          items: asArray(rx.items),
+          invoiceId: rx.invoice?.id ?? null,
+          invoiceStatus: rx.invoice?.status ?? null
+        }
+      : null
+  };
+}
+
+export async function listMedicalRecords(query: ListRecordsQuery): Promise<Paged<MedicalRecordDto>> {
+  assertDateOrder(query.from, query.to);
+  const { page, limit, skip } = pageParams(query.page, query.limit);
+
+  const where: Prisma.MedicalRecordWhereInput = {};
+  if (query.doctorId) where.doctorId = query.doctorId;
+  if (query.status) where.status = query.status;
+
+  const appointmentWhere: Prisma.AppointmentWhereInput = {};
+  if (query.departmentId) appointmentWhere.departmentId = query.departmentId;
+  const dateFilter = dateRangeWhere(undefined, query.from, query.to);
+  if (dateFilter) appointmentWhere.appointmentDate = dateFilter;
+  if (Object.keys(appointmentWhere).length > 0) where.appointment = appointmentWhere;
+
+  if (query.search) {
+    where.OR = [
+      { recordCode: { contains: query.search, mode: 'insensitive' } },
+      { diagnosis: { contains: query.search, mode: 'insensitive' } },
+      { icdCode: { contains: query.search, mode: 'insensitive' } },
+      { patient: { patientCode: { contains: query.search, mode: 'insensitive' } } },
+      { patient: { user: { fullName: { contains: query.search, mode: 'insensitive' } } } },
+      { doctor: { user: { fullName: { contains: query.search, mode: 'insensitive' } } } }
+    ];
+  }
+
+  const [total, rows] = await Promise.all([
+    prisma.medicalRecord.count({ where }),
+    prisma.medicalRecord.findMany({
+      where,
+      include: RECORD_INCLUDE,
+      orderBy: { createdAt: 'desc' },
+      skip,
+      take: limit
+    })
+  ]);
+  return { data: rows.map(toMedicalRecordDto), meta: { total, page, limit } };
+}
+
+/* ---------- Chi tiết bệnh nhân (hồ sơ + lịch sử) ---------- */
+
+export interface PaymentDto {
+  id: string;
+  paymentCode: string;
+  invoiceId: string;
+  invoiceCode: string;
+  patientId: string;
+  patientCode: string;
+  patientName: string;
+  amount: number;
+  method: string;
+  status: string;
+  qrReference: string | null;
+  confirmedByNurseName: string | null;
+  confirmedAt: string | null;
+  notes: string | null;
+  createdAt: string;
+}
+
+export interface InvoiceDto {
+  id: string;
+  invoiceCode: string;
+  patientId: string;
+  patientCode: string;
+  patientName: string;
+  appointmentId: string | null;
+  appointmentCode: string | null;
+  prescriptionId: string | null;
+  prescriptionCode: string | null;
+  invoiceType: string;
+  subtotal: number;
+  insuranceDiscount: number;
+  totalAmount: number;
+  status: string;
+  paidAt: string | null;
+  createdAt: string;
+  items: unknown[];
+  payments: PaymentDto[];
+}
+
+const INVOICE_INCLUDE = {
+  patient: { select: { patientCode: true, user: { select: { fullName: true } } } },
+  appointment: { select: { appointmentCode: true } },
+  prescription: { select: { prescriptionCode: true } },
+  payments: {
+    include: { confirmedByNurse: { select: { user: { select: { fullName: true } } } } },
+    orderBy: { createdAt: 'asc' }
+  }
+} satisfies Prisma.InvoiceInclude;
+
+type InvoiceRow = Prisma.InvoiceGetPayload<{ include: typeof INVOICE_INCLUDE }>;
+
+function toInvoiceDto(i: InvoiceRow): InvoiceDto {
+  return {
+    id: i.id,
+    invoiceCode: i.invoiceCode,
+    patientId: i.patientId,
+    patientCode: i.patient.patientCode,
+    patientName: i.patient.user.fullName,
+    appointmentId: i.appointmentId,
+    appointmentCode: i.appointment?.appointmentCode ?? null,
+    prescriptionId: i.prescriptionId,
+    prescriptionCode: i.prescription?.prescriptionCode ?? null,
+    invoiceType: i.invoiceType,
+    subtotal: i.subtotal,
+    insuranceDiscount: i.insuranceDiscount,
+    totalAmount: i.totalAmount,
+    status: i.status,
+    paidAt: i.paidAt ? i.paidAt.toISOString() : null,
+    createdAt: i.createdAt.toISOString(),
+    items: asArray(i.items),
+    payments: i.payments.map((p) => ({
+      id: p.id,
+      paymentCode: p.paymentCode,
+      invoiceId: p.invoiceId,
+      invoiceCode: i.invoiceCode,
+      patientId: p.patientId,
+      patientCode: i.patient.patientCode,
+      patientName: i.patient.user.fullName,
+      amount: p.amount,
+      method: p.method,
+      status: p.status,
+      qrReference: p.qrReference,
+      confirmedByNurseName: p.confirmedByNurse?.user.fullName ?? null,
+      confirmedAt: p.confirmedAt ? p.confirmedAt.toISOString() : null,
+      notes: p.notes,
+      createdAt: p.createdAt.toISOString()
+    }))
+  };
+}
+
+const PATIENT_DETAIL_LIMIT = 100;
+
+export async function getPatientDetail(id: string) {
+  const patient = await prisma.patient.findUnique({ where: { id }, include: PATIENT_INCLUDE });
+  if (!patient) throw notFound('Không tìm thấy bệnh nhân');
+
+  const [appointments, records, invoices] = await Promise.all([
+    prisma.appointment.findMany({
+      where: { patientId: id },
+      include: APPOINTMENT_INCLUDE,
+      orderBy: [{ appointmentDate: 'desc' }, { queueNumber: 'asc' }],
+      take: PATIENT_DETAIL_LIMIT
+    }),
+    prisma.medicalRecord.findMany({
+      where: { patientId: id },
+      include: RECORD_INCLUDE,
+      orderBy: { createdAt: 'desc' },
+      take: PATIENT_DETAIL_LIMIT
+    }),
+    prisma.invoice.findMany({
+      where: { patientId: id },
+      include: INVOICE_INCLUDE,
+      orderBy: { createdAt: 'desc' },
+      take: PATIENT_DETAIL_LIMIT
+    })
+  ]);
+
+  return {
+    patient: toPatientSummaryDto(patient),
+    appointments: appointments.map((a) => toAppointmentDto(a)),
+    records: records.map(toMedicalRecordDto),
+    invoices: invoices.map(toInvoiceDto)
+  };
+}
+
+/* Xuất báo cáo CSV (GET /api/admin/reports/export)*/
+/** Giới hạn số dòng mỗi lần xuất để tránh tràn bộ nhớ*/
+const EXPORT_MAX_ROWS = 1000;
+
+export interface CsvExport {
+  filename: string;
+  content: string; 
+}
+
+/** Cận [from, to] theo ngày giờ Việt Nam cho cột thời điểm (createdAt, ...). */
+function vnTimestampRange(from?: string, to?: string): Prisma.DateTimeFilter | undefined {
+  if (!from && !to) return undefined;
+  return {
+    ...(from ? { gte: vnDayStart(from) } : {}),
+    ...(to ? { lt: vnNextDayStart(to) } : {})
+  };
+}
+
+export async function exportReportCsv(query: ExportReportQuery): Promise<CsvExport> {
+  assertDateOrder(query.from, query.to);
+  const filename = `antam-${query.type}-report.csv`;
+
+  switch (query.type) {
+    case 'appointments': {
+      const range = dateRangeWhere(undefined, query.from, query.to);
+      const rows = await prisma.appointment.findMany({
+        where: range ? { appointmentDate: range } : {},
+        include: APPOINTMENT_INCLUDE,
+        orderBy: [{ appointmentDate: 'asc' }, { session: 'asc' }, { queueNumber: 'asc' }],
+        take: EXPORT_MAX_ROWS
+      });
+      const content = buildCsv(
+        ['Mã lịch hẹn', 'Ngày khám', 'Buổi', 'STT', 'Giờ dự kiến', 'Mã bệnh nhân', 'Bệnh nhân', 'Số điện thoại',
+          'Bác sĩ', 'Chuyên khoa', 'Hình thức đặt', 'Trạng thái'],
+        rows.map((a) => [
+          a.appointmentCode,
+          formatDateVi(formatDateOnly(a.appointmentDate)),
+          label(SESSION_VI, a.session),
+          a.queueNumber,
+          a.estimatedTime,
+          a.patient.patientCode,
+          a.patient.user.fullName,
+          a.patient.user.phone,
+          a.doctor.user.fullName,
+          a.department.name,
+          label(BOOKING_TYPE_VI, a.bookingType),
+          label(APPOINTMENT_STATUS_VI, a.status)
+        ])
+      );
+      return { filename, content };
+    }
+
+    case 'revenue': {
+      const range = vnTimestampRange(query.from, query.to);
+      const rows = await prisma.invoice.findMany({
+        where: range ? { createdAt: range } : {},
+        include: INVOICE_INCLUDE,
+        orderBy: { createdAt: 'asc' },
+        take: EXPORT_MAX_ROWS
+      });
+      const content = buildCsv(
+        ['Mã hóa đơn', 'Loại', 'Mã bệnh nhân', 'Bệnh nhân', 'Tạm tính (VNĐ)', 'Giảm BHYT (VNĐ)', 'Thành tiền (VNĐ)',
+          'Trạng thái', 'Ngày tạo', 'Ngày thanh toán'],
+        rows.map((i) => [
+          i.invoiceCode,
+          label(INVOICE_TYPE_VI, i.invoiceType),
+          i.patient.patientCode,
+          i.patient.user.fullName,
+          i.subtotal,
+          i.insuranceDiscount,
+          i.totalAmount,
+          label(INVOICE_STATUS_VI, i.status),
+          formatDateTimeVi(i.createdAt),
+          formatDateTimeVi(i.paidAt)
+        ])
+      );
+      return { filename, content };
+    }
+
+    case 'beds': {
+      // Ảnh chụp tình trạng giường hiện tại, không lọc theo ngày.
+      const rows = await prisma.bed.findMany({
+        include: BED_INCLUDE,
+        orderBy: [{ department: { code: 'asc' } }, { bedNumber: 'asc' }],
+        take: EXPORT_MAX_ROWS
+      });
+      const content = buildCsv(
+        ['Chuyên khoa', 'Phòng', 'Tầng', 'Số giường', 'Trạng thái', 'Mã bệnh nhân', 'Bệnh nhân', 'Ngày nhập giường', 'Ghi chú'],
+        rows.map((b) => [
+          b.department.name,
+          b.room.name,
+          b.room.floor,
+          b.bedNumber,
+          label(BED_STATUS_VI, b.status),
+          b.currentPatient?.patientCode,
+          b.currentPatient?.user.fullName,
+          formatDateTimeVi(b.admittedAt),
+          b.notes
+        ])
+      );
+      return { filename, content };
+    }
+
+    case 'patients': {
+      const range = vnTimestampRange(query.from, query.to);
+      const rows = await prisma.patient.findMany({
+        where: range ? { createdAt: range } : {},
+        include: PATIENT_INCLUDE,
+        orderBy: { patientCode: 'asc' },
+        take: EXPORT_MAX_ROWS
+      });
+      const content = buildCsv(
+        ['Mã bệnh nhân', 'Họ tên', 'Ngày sinh', 'Giới tính', 'Số điện thoại', 'Email', 'Địa chỉ', 'CCCD', 'Số BHYT',
+          'Nhóm máu', 'Ngày tạo hồ sơ'],
+        rows.map((p) => [
+          p.patientCode,
+          p.user.fullName,
+          formatDateVi(p.dateOfBirth ? formatDateOnly(p.dateOfBirth) : null),
+          label(GENDER_VI, p.gender),
+          p.user.phone,
+          p.user.email,
+          p.address,
+          p.nationalId,
+          p.insuranceNumber,
+          p.bloodType,
+          formatDateTimeVi(p.createdAt)
+        ])
+      );
+      return { filename, content };
+    }
+
+    default:
+      throw badRequest('Loại báo cáo không hợp lệ');
+  }
+}
+
+/* Nhân sự & Lịch trực — GHI (tạo / sửa / xóa mềm)*/
+const BCRYPT_SALT_ROUNDS = 10; // cùng giá trị với auth.service
+
+/**
+ * Mật khẩu mặc định khi admin không nhập (khớp tài khoản demo trong API_CONTRACT).
+ * TODO: nên bắt nhân sự đổi mật khẩu ở lần đăng nhập đầu tiên.
+ */
+const DEFAULT_STAFF_PASSWORD = '123456';
+
+/** Lịch hẹn còn hiệu lực: chưa khám xong, chưa hủy. */
+const OPEN_APPOINTMENT_STATUSES = ['BOOKED', 'CHECKED_IN', 'IN_PROGRESS'] as const;
+
+/** Email không phân biệt hoa/thường (đăng nhập cũng so khớp không phân biệt hoa/thường). */
+async function assertEmailFree(email: string) {
+  const exists = await prisma.user.findFirst({
+    where: { email: { equals: email, mode: 'insensitive' } },
+    select: { id: true }
+  });
+  if (exists) throw conflict(`Email "${email}" đã được sử dụng`);
+}
+
+async function assertRoomInDepartment(roomId: string, departmentId: string) {
+  const room = await prisma.room.findUnique({ where: { id: roomId } });
+  if (!room) throw notFound('Không tìm thấy phòng');
+  if (!room.isActive) throw badRequest('Phòng đang ngưng hoạt động', undefined, 'INVALID_STATE');
+  if (room.departmentId !== departmentId) {
+    throw badRequest('Phòng được chọn không thuộc chuyên khoa của bác sĩ');
+  }
+}
+
+/* Bác sĩ */
+
+async function getDoctorOrThrow(id: string): Promise<DoctorRow> {
+  const row = await prisma.doctor.findUnique({ where: { id }, include: DOCTOR_INCLUDE });
+  if (!row) throw notFound('Không tìm thấy bác sĩ');
+  return row;
+}
+
+/** Không cho ngưng bác sĩ còn lịch hẹn chưa hoàn tất từ hôm nay trở đi. */
+async function assertDoctorCanDeactivate(doctorId: string) {
+  const openAppointments = await prisma.appointment.count({
+    where: {
+      doctorId,
+      status: { in: [...OPEN_APPOINTMENT_STATUSES] },
+      appointmentDate: { gte: toDateOnly(getTodayDateString()) }
+    }
+  });
+  if (openAppointments > 0) {
+    throw conflict(
+      'Bác sĩ còn lịch hẹn chưa hoàn tất, hãy hủy hoặc chuyển lịch trước khi ngưng hoạt động',
+      { openAppointments }
+    );
+  }
+}
+
+/** Đóng các lịch trực từ hôm nay trở đi của bác sĩ bị ngưng. */
+async function closeFutureSchedulesInTx(tx: Prisma.TransactionClient, doctorId: string) {
+  await tx.doctorSchedule.updateMany({
+    where: { doctorId, scheduleDate: { gte: toDateOnly(getTodayDateString()) } },
+    data: { isAvailable: false }
+  });
+}
+
+export async function createDoctor(input: CreateDoctorInput): Promise<DoctorDto> {
+  await assertDepartmentActive(input.departmentId);
+  if (input.roomId) await assertRoomInDepartment(input.roomId, input.departmentId);
+  await assertEmailFree(input.email);
+  if (await prisma.doctor.findUnique({ where: { doctorCode: input.doctorCode }, select: { id: true } })) {
+    throw conflict(`Mã bác sĩ "${input.doctorCode}" đã tồn tại`);
+  }
+
+  const passwordHash = await bcrypt.hash(input.password ?? DEFAULT_STAFF_PASSWORD, BCRYPT_SALT_ROUNDS);
+
+  const row = await withUnique(
+    () =>
+      prisma.$transaction(async (tx) => {
+        const user = await tx.user.create({
+          data: {
+            email: input.email,
+            passwordHash,
+            fullName: input.fullName,
+            phone: input.phone ?? null,
+            role: 'DOCTOR'
+          }
+        });
+        return tx.doctor.create({
+          data: {
+            userId: user.id,
+            doctorCode: input.doctorCode,
+            departmentId: input.departmentId,
+            roomId: input.roomId ?? null,
+            specialty: input.specialty,
+            title: input.title ?? null,
+            bio: input.bio ?? null,
+            ...(input.yearsOfExperience !== undefined ? { yearsOfExperience: input.yearsOfExperience } : {}),
+            ...(input.consultationFee !== undefined ? { consultationFee: input.consultationFee } : {}),
+            ...(input.isOnDuty !== undefined ? { isOnDuty: input.isOnDuty } : {})
+          },
+          include: DOCTOR_INCLUDE
+        });
+      }),
+    'Email hoặc mã bác sĩ đã tồn tại'
+  );
+  return toDoctorDto(row);
+}
+
+export async function updateDoctor(id: string, input: UpdateDoctorInput): Promise<DoctorDto> {
+  const existing = await getDoctorOrThrow(id);
+
+  const finalDepartmentId = input.departmentId ?? existing.departmentId;
+  const finalRoomId = input.roomId !== undefined ? input.roomId : existing.roomId;
+
+  if (input.departmentId && input.departmentId !== existing.departmentId) {
+    await assertDepartmentActive(input.departmentId);
+  }
+  // Đổi khoa hoặc đổi phòng thì phòng cuối cùng phải thuộc khoa cuối cùng.
+  if (finalRoomId && (input.roomId !== undefined || input.departmentId !== undefined)) {
+    await assertRoomInDepartment(finalRoomId, finalDepartmentId);
+  }
+
+  const deactivating = input.isActive === false && existing.user.isActive;
+  if (deactivating) await assertDoctorCanDeactivate(id);
+
+  const passwordHash = input.password ? await bcrypt.hash(input.password, BCRYPT_SALT_ROUNDS) : undefined;
+
+  await withUnique(
+    () =>
+      prisma.$transaction(async (tx) => {
+        const userData: Prisma.UserUpdateInput = {};
+        if (input.fullName !== undefined) userData.fullName = input.fullName;
+        if (input.phone !== undefined) userData.phone = input.phone;
+        if (input.isActive !== undefined) userData.isActive = input.isActive;
+        if (passwordHash) userData.passwordHash = passwordHash;
+        if (Object.keys(userData).length > 0) {
+          await tx.user.update({ where: { id: existing.userId }, data: userData });
+        }
+
+        const doctorData: Prisma.DoctorUncheckedUpdateInput = {};
+        if (input.doctorCode !== undefined) doctorData.doctorCode = input.doctorCode;
+        if (input.departmentId !== undefined) doctorData.departmentId = input.departmentId;
+        if (input.roomId !== undefined) doctorData.roomId = input.roomId;
+        if (input.specialty !== undefined) doctorData.specialty = input.specialty;
+        if (input.title !== undefined) doctorData.title = input.title;
+        if (input.bio !== undefined) doctorData.bio = input.bio;
+        if (input.yearsOfExperience !== undefined) doctorData.yearsOfExperience = input.yearsOfExperience;
+        if (input.consultationFee !== undefined) doctorData.consultationFee = input.consultationFee;
+        if (input.isOnDuty !== undefined) doctorData.isOnDuty = input.isOnDuty;
+        if (deactivating) doctorData.isOnDuty = false;
+        if (Object.keys(doctorData).length > 0) {
+          await tx.doctor.update({ where: { id }, data: doctorData });
+        }
+
+        if (deactivating) await closeFutureSchedulesInTx(tx, id);
+      }),
+    `Mã bác sĩ "${input.doctorCode}" đã tồn tại`
+  );
+
+  return toDoctorDto(await getDoctorOrThrow(id));
+}
+
+/** Xóa mềm: ngưng tài khoản, không xóa dữ liệu để giữ lịch sử khám/đơn thuốc. */
+export async function deleteDoctor(id: string): Promise<{ deleted: boolean }> {
+  const existing = await getDoctorOrThrow(id);
+  if (existing.user.isActive) {
+    await assertDoctorCanDeactivate(id);
+    await prisma.$transaction(async (tx) => {
+      await tx.user.update({ where: { id: existing.userId }, data: { isActive: false } });
+      await tx.doctor.update({ where: { id }, data: { isOnDuty: false } });
+      await closeFutureSchedulesInTx(tx, id);
+    });
+  }
+  return { deleted: true };
+}
+
+/* Điều dưỡng */
+
+async function getNurseOrThrow(id: string): Promise<NurseRow> {
+  const row = await prisma.nurse.findUnique({ where: { id }, include: NURSE_INCLUDE });
+  if (!row) throw notFound('Không tìm thấy điều dưỡng');
+  return row;
+}
+
+export async function createNurse(input: CreateNurseInput): Promise<NurseDto> {
+  await assertDepartmentActive(input.departmentId);
+  await assertEmailFree(input.email);
+  if (await prisma.nurse.findUnique({ where: { nurseCode: input.nurseCode }, select: { id: true } })) {
+    throw conflict(`Mã điều dưỡng "${input.nurseCode}" đã tồn tại`);
+  }
+
+  const passwordHash = await bcrypt.hash(input.password ?? DEFAULT_STAFF_PASSWORD, BCRYPT_SALT_ROUNDS);
+
+  const row = await withUnique(
+    () =>
+      prisma.$transaction(async (tx) => {
+        const user = await tx.user.create({
+          data: {
+            email: input.email,
+            passwordHash,
+            fullName: input.fullName,
+            phone: input.phone ?? null,
+            role: 'NURSE'
+          }
+        });
+        return tx.nurse.create({
+          data: {
+            userId: user.id,
+            nurseCode: input.nurseCode,
+            departmentId: input.departmentId,
+            shift: input.shift ?? null
+          },
+          include: NURSE_INCLUDE
+        });
+      }),
+    'Email hoặc mã điều dưỡng đã tồn tại'
+  );
+  return toNurseDto(row);
+}
+
+export async function updateNurse(id: string, input: UpdateNurseInput): Promise<NurseDto> {
+  const existing = await getNurseOrThrow(id);
+
+  if (input.departmentId && input.departmentId !== existing.departmentId) {
+    await assertDepartmentActive(input.departmentId);
+  }
+
+  const passwordHash = input.password ? await bcrypt.hash(input.password, BCRYPT_SALT_ROUNDS) : undefined;
+
+  await withUnique(
+    () =>
+      prisma.$transaction(async (tx) => {
+        const userData: Prisma.UserUpdateInput = {};
+        if (input.fullName !== undefined) userData.fullName = input.fullName;
+        if (input.phone !== undefined) userData.phone = input.phone;
+        if (input.isActive !== undefined) userData.isActive = input.isActive;
+        if (passwordHash) userData.passwordHash = passwordHash;
+        if (Object.keys(userData).length > 0) {
+          await tx.user.update({ where: { id: existing.userId }, data: userData });
+        }
+
+        const nurseData: Prisma.NurseUncheckedUpdateInput = {};
+        if (input.nurseCode !== undefined) nurseData.nurseCode = input.nurseCode;
+        if (input.departmentId !== undefined) nurseData.departmentId = input.departmentId;
+        if (input.shift !== undefined) nurseData.shift = input.shift;
+        if (Object.keys(nurseData).length > 0) {
+          await tx.nurse.update({ where: { id }, data: nurseData });
+        }
+      }),
+    `Mã điều dưỡng "${input.nurseCode}" đã tồn tại`
+  );
+
+  return toNurseDto(await getNurseOrThrow(id));
+}
+
+/** Xóa mềm: chỉ ngưng tài khoản, giữ nguyên lịch sử thao tác của điều dưỡng. */
+export async function deleteNurse(id: string): Promise<{ deleted: boolean }> {
+  const existing = await getNurseOrThrow(id);
+  if (existing.user.isActive) {
+    await prisma.user.update({ where: { id: existing.userId }, data: { isActive: false } });
+  }
+  return { deleted: true };
+}
+
+/* Lịch trực */
+/**
+ * Tạo lịch trực cho 1 ngày hoặc cả khoảng ngày, theo buổi.
+ * - Buổi chưa có lịch: tạo mới (giờ theo getSessionBounds: sáng 07:30–11:30, chiều 13:30–17:00).
+ * - Buổi đã có lịch: cập nhật các trường được gửi (upsert), không tạo trùng.
+ * Luôn trả về mảng các lịch thuộc khoảng vừa tạo/cập nhật.
+ */
+export async function createSchedules(input: CreateSchedulesInput): Promise<ScheduleDto[]> {
+  const doctor = await prisma.doctor.findUnique({
+    where: { id: input.doctorId },
+    include: { user: { select: { isActive: true } } }
+  });
+  if (!doctor) throw notFound('Không tìm thấy bác sĩ');
+  if (!doctor.user.isActive) {
+    throw badRequest('Bác sĩ đã ngưng hoạt động', undefined, 'INVALID_STATE');
+  }
+
+  const fromStr = (input.date ?? input.fromDate) as string;
+  const toStr = (input.date ?? input.toDate) as string;
+  if (fromStr < getTodayDateString()) {
+    throw badRequest('Không thể tạo lịch trực trong quá khứ');
+  }
+
+  const dates: string[] = [];
+  for (let d = fromStr; d <= toStr; d = addDays(d, 1)) dates.push(d);
+  const sessions = Array.from(new Set(input.sessions ?? (['MORNING', 'AFTERNOON'] as const)));
+
+  const whereKeys: Prisma.DoctorScheduleWhereInput = {
+    doctorId: input.doctorId,
+    scheduleDate: { in: dates.map((d) => toDateOnly(d)) },
+    session: { in: sessions }
+  };
+
+  await prisma.$transaction(
+    async (tx) => {
+      const existing = await tx.doctorSchedule.findMany({ where: whereKeys, include: SCHEDULE_INCLUDE });
+      const existingByKey = new Map(existing.map((e) => [`${formatDateOnly(e.scheduleDate)}|${e.session}`, e] as const));
+
+      // Kiểm tra trước toàn bộ, tránh ghi dở dang rồi mới báo lỗi.
+      if (input.maxPatients !== undefined) {
+        for (const e of existing) {
+          if (input.maxPatients < e._count.appointments) {
+            throw conflict(
+              `Ngày ${formatDateOnly(e.scheduleDate)} (${e.session}) đã có ${e._count.appointments} lịch hẹn, không thể đặt tối đa ${input.maxPatients}`
+            );
+          }
+        }
+      }
+
+      const toCreate: Prisma.DoctorScheduleCreateManyInput[] = [];
+      const updates: Promise<unknown>[] = [];
+
+      for (const date of dates) {
+        for (const session of sessions) {
+          const found = existingByKey.get(`${date}|${session}`);
+          if (found) {
+            const data: Prisma.DoctorScheduleUncheckedUpdateInput = {};
+            if (input.maxPatients !== undefined) data.maxPatients = input.maxPatients;
+            if (input.avgMinutesPerPatient !== undefined) data.avgMinutesPerPatient = input.avgMinutesPerPatient;
+            if (input.isAvailable !== undefined) data.isAvailable = input.isAvailable;
+            if (input.notes !== undefined) data.notes = input.notes;
+            if (Object.keys(data).length > 0) {
+              updates.push(tx.doctorSchedule.update({ where: { id: found.id }, data }));
+            }
+          } else {
+            const bounds = getSessionBounds(session);
+            toCreate.push({
+              doctorId: input.doctorId,
+              scheduleDate: toDateOnly(date),
+              session,
+              startTime: bounds.startTime,
+              endTime: bounds.endTime,
+              ...(input.maxPatients !== undefined ? { maxPatients: input.maxPatients } : {}),
+              ...(input.avgMinutesPerPatient !== undefined ? { avgMinutesPerPatient: input.avgMinutesPerPatient } : {}),
+              ...(input.isAvailable !== undefined ? { isAvailable: input.isAvailable } : {}),
+              notes: input.notes ?? null
+            });
+          }
+        }
+      }
+
+      if (toCreate.length > 0) await tx.doctorSchedule.createMany({ data: toCreate, skipDuplicates: true });
+      await Promise.all(updates);
+    },
+    { timeout: 15_000 } // khoảng 62 ngày x 2 buổi có thể vượt mặc định 5 giây
+  );
+
+  const rows = await prisma.doctorSchedule.findMany({
+    where: whereKeys,
+    include: SCHEDULE_INCLUDE,
+    orderBy: [{ scheduleDate: 'asc' }, { session: 'asc' }]
+  });
+  return rows.map(toScheduleDto);
+}
+
+export async function updateSchedule(id: string, input: UpdateScheduleInput): Promise<ScheduleDto> {
+  const existing = await prisma.doctorSchedule.findUnique({ where: { id }, include: SCHEDULE_INCLUDE });
+  if (!existing) throw notFound('Không tìm thấy lịch trực');
+
+  if (input.maxPatients !== undefined && input.maxPatients < existing._count.appointments) {
+    throw conflict(
+      `Lịch này đã có ${existing._count.appointments} lịch hẹn, không thể đặt tối đa ${input.maxPatients} bệnh nhân`,
+      { bookedCount: existing._count.appointments }
+    );
+  }
+
+  const data: Prisma.DoctorScheduleUncheckedUpdateInput = {};
+  if (input.isAvailable !== undefined) data.isAvailable = input.isAvailable;
+  if (input.maxPatients !== undefined) data.maxPatients = input.maxPatients;
+  if (input.avgMinutesPerPatient !== undefined) data.avgMinutesPerPatient = input.avgMinutesPerPatient;
+  if (input.notes !== undefined) data.notes = input.notes;
+
+  const row = await prisma.doctorSchedule.update({ where: { id }, data, include: SCHEDULE_INCLUDE });
+  return toScheduleDto(row);
 }
