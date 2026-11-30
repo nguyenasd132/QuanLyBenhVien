@@ -253,7 +253,11 @@ export const NurseCashierPage: React.FC = () => {
                 const canConfirm =
                   inv.status === 'UNPAID' || inv.status === 'PENDING_VERIFICATION';
                 return (
-                  <Card key={inv.id} className="overflow-hidden">
+                  <Card
+                    key={inv.id}
+                    data-testid={`cashier-invoice-${inv.invoiceCode}`}
+                    className="overflow-hidden"
+                  >
                     <CardHeader className="py-3.5 bg-[#EDF3FB]">
                       <div className="flex flex-wrap items-center gap-2">
                         <CardTitle className="text-sm font-mono">{inv.invoiceCode}</CardTitle>
@@ -411,7 +415,11 @@ export const NurseCashierPage: React.FC = () => {
           ) : (
             <div className="space-y-3">
               {prescriptions.map((rx) => (
-                <Card key={rx.id} className="overflow-hidden">
+                <Card
+                  key={rx.id}
+                  data-testid={`cashier-rx-${rx.prescriptionCode}`}
+                  className="overflow-hidden"
+                >
                   <CardHeader className="py-3.5 bg-[#EDF3FB]">
                     <div className="flex flex-wrap items-center gap-2">
                       <CardTitle className="text-sm font-mono">{rx.prescriptionCode}</CardTitle>

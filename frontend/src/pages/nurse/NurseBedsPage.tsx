@@ -420,6 +420,8 @@ export const NurseBedsPage: React.FC = () => {
                         return (
                           <div
                             key={bed.id}
+                            data-testid={`bed-card-${bed.bedNumber}`}
+                            data-bed-status={bed.status}
                             className={`rounded-2xl border p-3.5 flex flex-col justify-between gap-3 transition-all ${
                               isOccupied
                                 ? 'bg-[#EDF3FB] border-[#7BA7DF]'
