@@ -5,20 +5,31 @@ import { validateBody, validateQuery } from '../middleware/validate';
 import {
   createBedSchema,
   createDepartmentSchema,
+  createDoctorSchema,
   createMedicineSchema,
+  createNurseSchema,
   createRoomSchema,
+  createSchedulesSchema,
   createServiceSchema,
+  dashboardQuerySchema,
+  exportReportQuerySchema,
   idParamSchema,
+  listAppointmentsQuerySchema,
   listBedsQuerySchema,
   listMedicinesQuerySchema,
+  listPatientsQuerySchema,
+  listRecordsQuerySchema,
   listRoomsQuerySchema,
   listSchedulesQuerySchema,
   listServicesQuerySchema,
   listStaffQuerySchema,
   updateBedSchema,
   updateDepartmentSchema,
+  updateDoctorSchema,
   updateMedicineSchema,
+  updateNurseSchema,
   updateRoomSchema,
+  updateScheduleSchema,
   updateServiceSchema
 } from '../schemas/admin.schemas';
 import * as adminService from '../services/admin.service';
@@ -28,8 +39,62 @@ const router = Router();
 
 router.use(authenticate, requireRole('ADMIN'));
 
-/** Lấy và kiểm tra :id (UUID); ZodError sẽ được errorHandler trả về 400. */
+/** Lấy và kiểm tra :id (UUID), ZodError sẽ được errorHandler trả về 400. */
 const getId = (req: Request) => idParamSchema.parse(req.params).id;
+
+router.get(
+  '/dashboard',
+  validateQuery(dashboardQuerySchema),
+  asyncHandler(async (req: Request, res: Response) =>
+    sendSuccess(res, await adminService.getDashboard((req.query as { date?: string }).date))
+  )
+);
+
+router.get(
+  '/appointments',
+  validateQuery(listAppointmentsQuerySchema),
+  asyncHandler(async (req: Request, res: Response) => {
+    const { data, meta } = await adminService.listAppointments(req.query as never);
+    return sendSuccess(res, data, 200, meta);
+  })
+);
+
+router.get(
+  '/patients',
+  validateQuery(listPatientsQuerySchema),
+  asyncHandler(async (req: Request, res: Response) => {
+    const { data, meta } = await adminService.listPatients(req.query as never);
+    return sendSuccess(res, data, 200, meta);
+  })
+);
+
+router.get(
+  '/patients/:id',
+  asyncHandler(async (req: Request, res: Response) =>
+    sendSuccess(res, await adminService.getPatientDetail(getId(req)))
+  )
+);
+
+router.get(
+  '/medical-records',
+  validateQuery(listRecordsQuerySchema),
+  asyncHandler(async (req: Request, res: Response) => {
+    const { data, meta } = await adminService.listMedicalRecords(req.query as never);
+    return sendSuccess(res, data, 200, meta);
+  })
+);
+
+router.get(
+  '/reports/export',
+  validateQuery(exportReportQuerySchema),
+  asyncHandler(async (req: Request, res: Response) => {
+    const { filename, content } = await adminService.exportReportCsv(req.query as never);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(200).send(content);
+  })
+);
 
 router.get(
   '/departments',
@@ -209,18 +274,68 @@ router.get(
   )
 );
 
-function staffWritePending(_req: Request, res: Response) {
-  return sendError(
-    res,
-    501,
-    'NOT_IMPLEMENTED',
-    'Tạo/sửa/xóa bác sĩ, điều dưỡng và lịch trực đang chờ TV3/TV4 hoàn thiện — hiện admin chỉ xem được'
-  );
-}
+router.post(
+  '/doctors',
+  validateBody(createDoctorSchema),
+  asyncHandler(async (req: Request, res: Response) =>
+    sendSuccess(res, await adminService.createDoctor(req.body), 201)
+  )
+);
 
-router.post(['/doctors', '/nurses', '/schedules'], staffWritePending);
-router.patch(['/doctors/:id', '/nurses/:id', '/schedules/:id'], staffWritePending);
-router.delete(['/doctors/:id', '/nurses/:id'], staffWritePending);
+router.patch(
+  '/doctors/:id',
+  validateBody(updateDoctorSchema),
+  asyncHandler(async (req: Request, res: Response) =>
+    sendSuccess(res, await adminService.updateDoctor(getId(req), req.body))
+  )
+);
+
+router.delete(
+  '/doctors/:id',
+  asyncHandler(async (req: Request, res: Response) =>
+    sendSuccess(res, await adminService.deleteDoctor(getId(req)))
+  )
+);
+
+router.post(
+  '/nurses',
+  validateBody(createNurseSchema),
+  asyncHandler(async (req: Request, res: Response) =>
+    sendSuccess(res, await adminService.createNurse(req.body), 201)
+  )
+);
+
+router.patch(
+  '/nurses/:id',
+  validateBody(updateNurseSchema),
+  asyncHandler(async (req: Request, res: Response) =>
+    sendSuccess(res, await adminService.updateNurse(getId(req), req.body))
+  )
+);
+
+router.delete(
+  '/nurses/:id',
+  asyncHandler(async (req: Request, res: Response) =>
+    sendSuccess(res, await adminService.deleteNurse(getId(req)))
+  )
+);
+
+router.post(
+  '/schedules',
+  validateBody(createSchedulesSchema),
+  asyncHandler(async (req: Request, res: Response) =>
+    sendSuccess(res, await adminService.createSchedules(req.body), 201)
+  )
+);
+
+router.patch(
+  '/schedules/:id',
+  validateBody(updateScheduleSchema),
+  asyncHandler(async (req: Request, res: Response) =>
+    sendSuccess(res, await adminService.updateSchedule(getId(req), req.body))
+  )
+);
+
 
 function notImplemented(_req: Request, res: Response) {
   return sendError(
@@ -231,14 +346,7 @@ function notImplemented(_req: Request, res: Response) {
   );
 }
 
-/**
- * TODO (TV5 - phần còn lại):
- * - GET /api/admin/dashboard
- * - GET /api/admin/appointments
- * - GET /api/admin/patients, /api/admin/patients/:id
- * - GET /api/admin/medical-records
- * - GET /api/admin/reports/export (CSV)
- */
+/** Mọi đường dẫn /api/admin/* chưa được khai báo ở trên. */
 router.all('*', notImplemented);
 
 export default router;
