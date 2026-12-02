@@ -20,8 +20,6 @@ export function occupancyRate(occupied: number, total: number): number {
   return Math.round((occupied / total) * 1000) / 10;
 }
 
-/* Việt Nam là UTC+7, không có giờ mùa hè nên cộng cố định +07:00 là an toàn. */
-
 /** 00:00 giờ VN của ngày YYYY-MM-DD, dưới dạng thời điểm tuyệt đối. */
 export function vnDayStart(dateStr: string): Date {
   return new Date(`${dateStr}T00:00:00+07:00`);
