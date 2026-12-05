@@ -36,8 +36,6 @@ export const serviceCategorySchema = z.enum(SERVICE_CATEGORIES);
 
 export const idParamSchema = z.object({ id: uuidField });
 
-/* Chuyên khoa (departments)*/
-
 export const createDepartmentSchema = z.object({
   code: codeField,
   name: nameField,
@@ -78,6 +76,7 @@ export const updateRoomSchema = z.object({
   isActive: z.boolean().optional()
 });
 
+
 /* Giường bệnh (beds)*/
 export const listBedsQuerySchema = z.object({
   departmentId: uuidField.optional(),
@@ -90,7 +89,7 @@ const bedNumberField = z
   .min(1, 'Số giường không được để trống')
   .max(30, 'Số giường tối đa 30 ký tự');
 
-/** Admin chỉ được tạo giường AVAILABLE/MAINTENANCE, OCCUPIED do luồng nhập viện của điều dưỡng. */
+/** Admin chỉ được tạo giường AVAILABLE/MAINTENANCE; OCCUPIED do luồng nhập viện của điều dưỡng. */
 const adminBedStatusSchema = z.enum(['AVAILABLE', 'MAINTENANCE']);
 
 export const createBedSchema = z.object({
@@ -122,6 +121,11 @@ const stringList = z
     return Array.from(seen.values());
   });
 
+/**
+ * Cấu trúc JSONB `medicines.contraindications` (khớp MedicineContraindications trong API_CONTRACT):
+ *   { allergens?: string[]; conditions?: string[]; warningText?: string }
+ * strict(): từ chối khóa lạ để JSONB luôn sạch.
+ */
 export const contraindicationsSchema = z
   .object({
     allergens: stringList.optional(),
@@ -167,8 +171,8 @@ export const updateMedicineSchema = z.object({
   isActive: z.boolean().optional()
 });
 
-/* Dịch vụ kỹ thuật (services)*/
 
+/* Dịch vụ kỹ thuật (services)*/
 export const listServicesQuerySchema = z.object({
   category: serviceCategorySchema.optional(),
   search: z.string().trim().max(100).optional(),
@@ -194,6 +198,8 @@ export const updateServiceSchema = z.object({
   isActive: z.boolean().optional()
 });
 
+
+/* Nhân sự & Lịch trực (chỉ đọc; ghi/sửa chờ TV3/TV4)*/
 const dateString = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, 'Ngày phải có dạng YYYY-MM-DD')
@@ -214,12 +220,17 @@ export const listSchedulesQuerySchema = z.object({
   to: dateString.optional()
 });
 
+
 /* Dashboard, tra cứu toàn viện, xuất báo cáo*/
 export const APPOINTMENT_STATUSES = ['BOOKED', 'CHECKED_IN', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED', 'NO_SHOW'] as const;
 export const RECORD_STATUSES = ['DRAFT', 'PUBLISHED'] as const;
 export const REPORT_TYPES = ['appointments', 'revenue', 'beds', 'patients'] as const;
 
-const pageField = z.coerce.number().int().min(1).max(100000).optional();
+/**
+ * page/limit không dùng .default() để kiểu vào = kiểu ra (khớp validateQuery<T>(ZodSchema<T>));
+ * giá trị mặc định (page 1, limit 20) được áp dụng trong service.
+ */
+const pageField = z.coerce.number().int().min(1).max(1000).optional();
 const limitField = z.coerce.number().int().min(1).max(100).optional();
 const searchField = z.string().trim().max(100).optional();
 
@@ -260,12 +271,17 @@ export const exportReportQuerySchema = z.object({
   to: dateString.optional()
 });
 
+
 /* Nhân sự & Lịch trực: tạo / sửa*/
+
+
 export const sessionTypeSchema = z.enum(['MORNING', 'AFTERNOON']);
+
 const emailField = z.string().trim().toLowerCase().email('Email không hợp lệ').max(254);
+
 /** bcrypt chỉ dùng tối đa 72 byte đầu của mật khẩu. */
 const passwordField = z.string().min(6, 'Mật khẩu tối thiểu 6 ký tự').max(72, 'Mật khẩu tối đa 72 ký tự');
-/** Số điện thoại: bỏ khoảng trắng, dấu chấm, gạch ngang rồi kiểm tra 0xxxxxxxxx hoặc +84xxxxxxxxx. */
+/** Số điện thoại VN: bỏ khoảng trắng, dấu chấm, gạch ngang rồi kiểm tra 0xxxxxxxxx hoặc +84xxxxxxxxx. */
 const phoneField = z.preprocess(
   (v) => emptyToNull(typeof v === 'string' ? v.replace(/[\s.-]/g, '') : v),
   z

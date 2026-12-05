@@ -39,9 +39,10 @@ const router = Router();
 
 router.use(authenticate, requireRole('ADMIN'));
 
-/** Lấy và kiểm tra :id (UUID), ZodError sẽ được errorHandler trả về 400. */
+/** Lấy và kiểm tra :id (UUID); ZodError sẽ được errorHandler trả về 400. */
 const getId = (req: Request) => idParamSchema.parse(req.params).id;
 
+/* Dashboard*/
 router.get(
   '/dashboard',
   validateQuery(dashboardQuerySchema),
@@ -50,6 +51,7 @@ router.get(
   )
 );
 
+/* Tra cứu toàn viện và xuất báo cáo CSV*/
 router.get(
   '/appointments',
   validateQuery(listAppointmentsQuerySchema),
@@ -126,6 +128,7 @@ router.delete(
   )
 );
 
+/* Phòng khám / Phòng bệnh*/
 router.get(
   '/rooms',
   validateQuery(listRoomsQuerySchema),
@@ -188,6 +191,8 @@ router.delete(
   )
 );
 
+/* Danh mục Thuốc & tồn kho*/
+
 router.get(
   '/medicines',
   validateQuery(listMedicinesQuerySchema),
@@ -219,6 +224,7 @@ router.delete(
   )
 );
 
+/* Danh mục Dịch vụ kỹ thuật*/
 router.get(
   '/services',
   validateQuery(listServicesQuerySchema),
@@ -250,6 +256,8 @@ router.delete(
   )
 );
 
+/* Nhân sự & Lịch trực*/
+/* GET để xem; POST/PATCH/DELETE để tạo, sửa, ngưng hoạt động (xóa mềm).  */
 router.get(
   '/doctors',
   validateQuery(listStaffQuerySchema),
@@ -337,6 +345,7 @@ router.patch(
 );
 
 
+/* Chưa cài đặt*/
 function notImplemented(_req: Request, res: Response) {
   return sendError(
     res,
@@ -345,8 +354,6 @@ function notImplemented(_req: Request, res: Response) {
     'Chức năng Cổng Trưởng bệnh viện / Quản lý (TV5) chưa được cài đặt — xem backend/API_CONTRACT.md'
   );
 }
-
-/** Mọi đường dẫn /api/admin/* chưa được khai báo ở trên. */
 router.all('*', notImplemented);
 
 export default router;
