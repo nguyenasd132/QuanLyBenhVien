@@ -1,7 +1,7 @@
 /**
  * BỘ KIỂM THỬ TOÀN DIỆN PHẦN TV3 — Cổng Bác sĩ & Kết quả khám Bệnh nhân
  *
- * Chạy:  cd Test && npm install && npm test
+ * Chạy:  cd backend && npm test
  * Yêu cầu: backend đã `npm install` + `prisma generate`; PostgreSQL đang chạy & đã seed
  *          (DATABASE_URL đọc từ file .env ở thư mục gốc dự án).
  *
@@ -13,8 +13,8 @@
  */
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { app } from '../backend/src/app';
-import { prisma } from '../backend/src/config/prisma';
+import { app } from '../src/app';
+import { prisma } from '../src/config/prisma';
 import {
   appointmentStatusSchema,
   createRecordSchema,
@@ -22,13 +22,13 @@ import {
   prescriptionSchema,
   updateScheduleSchema,
   upsertScheduleSchema
-} from '../backend/src/schemas/doctor.schema';
+} from '../src/schemas/doctor.schema';
 import {
   buildHospitalFeeItems,
   buildPrescriptionInvoiceItems,
   computeInvoiceTotals,
   parseInvoiceItems
-} from '../backend/src/services/invoice.formatter';
+} from '../src/services/invoice.formatter';
 import {
   checkMedicineAgainstPatient,
   checkPrescriptionAllergies,
@@ -37,7 +37,7 @@ import {
   parseChronicConditions,
   parseContraindications,
   termsMatch
-} from '../backend/src/utils/allergy';
+} from '../src/utils/allergy';
 
 // ===========================================================================
 // A. UNIT TESTS (không cần DB)
