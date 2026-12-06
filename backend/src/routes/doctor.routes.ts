@@ -7,6 +7,7 @@ import {
   callNextSchema,
   checkAllergiesSchema,
   createRecordSchema,
+  dispatchClsSchema,
   followUpSchema,
   idParamSchema,
   queueQuerySchema,
@@ -62,6 +63,15 @@ router.patch(
   validateBody(appointmentStatusSchema),
   asyncHandler(async (req: Request, res: Response) => {
     const data = await recordService.updateAppointmentStatus(userId(req), paramId(req), req.body);
+    return sendSuccess(res, data);
+  })
+);
+
+router.post(
+  '/appointments/:id/dispatch-cls',
+  validateBody(dispatchClsSchema),
+  asyncHandler(async (req: Request, res: Response) => {
+    const data = await recordService.dispatchClsOrders(userId(req), paramId(req), req.body);
     return sendSuccess(res, data);
   })
 );

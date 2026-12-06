@@ -1,10 +1,12 @@
 import React from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
-import { Banknote, BedDouble, ClipboardCheck } from 'lucide-react';
+import { Banknote, BedDouble, ClipboardCheck, ClipboardList, FlaskConical } from 'lucide-react';
 import { AppShell, type NavItem } from '@/components/layout';
 import { NurseReceptionPage } from './NurseReceptionPage';
 import { NurseCashierPage } from './NurseCashierPage';
 import { NurseBedsPage } from './NurseBedsPage';
+import { NurseClsPage } from './NurseClsPage';
+import { NurseOrdersPage } from './NurseOrdersPage';
 
 const nurseNavItems: NavItem[] = [
   {
@@ -13,6 +15,18 @@ const nurseNavItems: NavItem[] = [
     shortLabel: 'Tiếp nhận',
     icon: <ClipboardCheck className="h-5 w-5" />,
     end: true,
+  },
+  {
+    to: '/nurse/cls',
+    label: 'Phòng CLS & Xét nghiệm',
+    shortLabel: 'Phòng CLS',
+    icon: <FlaskConical className="h-5 w-5" />,
+  },
+  {
+    to: '/nurse/orders',
+    label: 'Y lệnh cần thực hiện',
+    shortLabel: 'Y lệnh',
+    icon: <ClipboardList className="h-5 w-5" />,
   },
   {
     to: '/nurse/cashier',
@@ -37,6 +51,8 @@ export const NurseRoutes: React.FC = () => {
     >
       <Routes>
         <Route index element={<NurseReceptionPage />} />
+        <Route path="cls" element={<NurseClsPage />} />
+        <Route path="orders" element={<NurseOrdersPage />} />
         <Route path="cashier" element={<NurseCashierPage />} />
         <Route path="beds" element={<NurseBedsPage />} />
         <Route path="*" element={<Navigate to="/nurse" replace />} />

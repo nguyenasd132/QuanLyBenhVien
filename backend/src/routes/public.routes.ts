@@ -146,24 +146,48 @@ router.get(
       orderBy: [{ isOnDuty: 'desc' }, { doctorCode: 'asc' }]
     });
 
-    const data = doctors.map((doc) => ({
-      id: doc.id,
-      userId: doc.userId,
-      doctorCode: doc.doctorCode,
-      fullName: doc.user.fullName,
-      email: doc.user.email,
-      phone: doc.user.phone,
-      avatarUrl: doc.user.avatarUrl,
-      title: doc.title,
-      specialty: doc.specialty,
-      bio: doc.bio,
-      yearsOfExperience: doc.yearsOfExperience,
-      consultationFee: doc.consultationFee,
-      isOnDuty: doc.isOnDuty,
-      isActive: doc.user.isActive,
-      department: doc.department,
-      room: doc.room
-    }));
+    const ratingAgg = await prisma.appointmentReview.groupBy({
+      by: ['doctorId'],
+      where: { doctorId: { in: doctors.map((d) => d.id) } },
+      _avg: { doctorRating: true, overallRating: true },
+      _count: { _all: true }
+    });
+    const ratingMap = new Map(
+      ratingAgg.map((r) => [
+        r.doctorId,
+        {
+          averageRating:
+            r._avg.overallRating !== null
+              ? Math.round(r._avg.overallRating * 10) / 10
+              : null,
+          reviewCount: r._count._all
+        }
+      ])
+    );
+
+    const data = doctors.map((doc) => {
+      const rating = ratingMap.get(doc.id);
+      return {
+        id: doc.id,
+        userId: doc.userId,
+        doctorCode: doc.doctorCode,
+        fullName: doc.user.fullName,
+        email: doc.user.email,
+        phone: doc.user.phone,
+        avatarUrl: doc.user.avatarUrl,
+        title: doc.title,
+        specialty: doc.specialty,
+        bio: doc.bio,
+        yearsOfExperience: doc.yearsOfExperience,
+        consultationFee: doc.consultationFee,
+        isOnDuty: doc.isOnDuty,
+        isActive: doc.user.isActive,
+        department: doc.department,
+        room: doc.room,
+        averageRating: rating?.averageRating ?? null,
+        reviewCount: rating?.reviewCount ?? 0
+      };
+    });
 
     return sendSuccess(res, data, 200);
   })

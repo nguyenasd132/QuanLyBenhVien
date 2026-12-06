@@ -7,6 +7,8 @@ import {
   CheckCircle2,
   Clock,
   MapPin,
+  MessageSquare,
+  ShieldCheck,
   Stethoscope,
   Sun,
   Sunset,
@@ -24,6 +26,7 @@ import {
 } from '@/lib/format';
 import type {
   AppointmentDto,
+  BhytVerificationDto,
   BookingFlow,
   DepartmentDto,
   DoctorDto,
@@ -42,6 +45,26 @@ import {
   Textarea,
   useToast,
 } from '@/components/ui';
+
+const TIME_SLOTS_BY_SESSION: Record<'MORNING' | 'AFTERNOON', string[]> = {
+  MORNING: [
+    '07:30 - 08:00',
+    '08:00 - 08:30',
+    '08:30 - 09:00',
+    '09:00 - 09:30',
+    '09:30 - 10:00',
+    '10:00 - 10:30',
+    '10:30 - 11:00',
+  ],
+  AFTERNOON: [
+    '13:30 - 14:00',
+    '14:00 - 14:30',
+    '14:30 - 15:00',
+    '15:00 - 15:30',
+    '15:30 - 16:00',
+    '16:00 - 16:30',
+  ],
+};
 
 function getNext7Days(): { value: string; weekday: string; label: string }[] {
   const days: { value: string; weekday: string; label: string }[] = [];
@@ -88,7 +111,12 @@ export const BookingWizardPage: React.FC = () => {
   const [availabilities, setAvailabilities] = useState<ScheduleAvailabilityDto[]>([]);
   const [availLoading, setAvailLoading] = useState(false);
   const [selectedSchedule, setSelectedSchedule] = useState<ScheduleAvailabilityDto | null>(null);
+  const [selectedTimeSlot, setSelectedTimeSlot] = useState<string>('');
   const [chiefComplaint, setChiefComplaint] = useState('');
+  const [useBhyt, setUseBhyt] = useState<boolean>(false);
+  const [insuranceNumber, setInsuranceNumber] = useState<string>('');
+  const [bhytCheckResult, setBhytCheckResult] = useState<BhytVerificationDto | null>(null);
+  const [checkingBhyt, setCheckingBhyt] = useState<boolean>(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmedTicket, setConfirmedTicket] = useState<AppointmentDto | null>(null);
@@ -99,12 +127,16 @@ export const BookingWizardPage: React.FC = () => {
     const loadCatalog = async () => {
       setCatalogLoading(true);
       try {
-        const [depts, docs] = await Promise.all([
+        const [depts, docs, profile] = await Promise.all([
           publicApi.getDepartments(),
           publicApi.getDoctors(),
+          patientApi.getProfile().catch(() => null),
         ]);
         setDepartments(depts);
         setDoctors(docs);
+        if (profile?.insuranceNumber) {
+          setInsuranceNumber(profile.insuranceNumber);
+        }
 
         if (!initialDeptId && depts.length > 0) {
           const noiTongQuat = depts.find((d) =>
@@ -195,6 +227,32 @@ export const BookingWizardPage: React.FC = () => {
     });
   }, [doctors, doctorSearch]);
 
+  const handleVerifyBhyt = async () => {
+    setError(null);
+    if (!insuranceNumber.trim()) {
+      setError('Vui lòng nhập mã thẻ BHYT để kiểm tra quyền lợi.');
+      return;
+    }
+    setCheckingBhyt(true);
+    try {
+      const res = await patientApi.verifyBhyt(insuranceNumber.trim());
+      setBhytCheckResult(res);
+      if (res.valid) {
+        setInsuranceNumber(res.cardNumber);
+        toast.success('Thẻ BHYT hợp lệ', res.benefitGroup);
+      } else {
+        toast.warning('Thẻ BHYT không hợp lệ', res.message);
+      }
+    } catch (err) {
+      toast.error(
+        'Kiểm tra BHYT thất bại',
+        err instanceof ApiError ? err.message : 'Vui lòng thử lại'
+      );
+    } finally {
+      setCheckingBhyt(false);
+    }
+  };
+
   const handleConfirmBooking = async () => {
     if (!selectedSchedule) return;
     setSubmitting(true);
@@ -205,6 +263,9 @@ export const BookingWizardPage: React.FC = () => {
         date: selectedSchedule.scheduleDate,
         session: selectedSchedule.session,
         bookingFlow: flow,
+        timeSlot: selectedTimeSlot || undefined,
+        useBhyt,
+        insuranceNumber: useBhyt ? insuranceNumber.trim() || undefined : undefined,
         chiefComplaint: chiefComplaint.trim() || undefined,
       });
       setConfirmedTicket(created);
@@ -231,7 +292,10 @@ export const BookingWizardPage: React.FC = () => {
             <div className="h-14 w-14 rounded-2xl bg-emerald-100 text-emerald-700 border border-emerald-300 flex items-center justify-center mx-auto mb-3">
               <CheckCircle2 className="h-8 w-8" />
             </div>
-            <Badge variant="emerald">Đặt lịch khám thành công</Badge>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <Badge variant="emerald">Đặt lịch khám thành công</Badge>
+              <Badge variant="blue">Trạng thái: Chờ tiếp nhận</Badge>
+            </div>
             <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 mt-2">
               Phiếu khám ngoại trú An Tâm
             </h1>
@@ -247,7 +311,9 @@ export const BookingWizardPage: React.FC = () => {
                 {formatQueueNumber(confirmedTicket.queueNumber)}
               </p>
               <p className="text-xs font-semibold text-slate-700 mb-3">
-                Dự kiến: {confirmedTicket.estimatedTime}
+                {confirmedTicket.timeSlot
+                  ? `Khung giờ: ${confirmedTicket.timeSlot}`
+                  : `Dự kiến: ${confirmedTicket.estimatedTime}`}
               </p>
               <QrCodeBox value={confirmedTicket.appointmentCode} size={132} />
               <p className="text-xs font-bold text-slate-900 mt-2">
@@ -282,11 +348,28 @@ export const BookingWizardPage: React.FC = () => {
                 </div>
               </div>
 
-              <div className="p-3 rounded-xl bg-[#EDF3FB] border border-[#C7D6EA]">
-                <p className="text-xs text-slate-600">Buổi khám</p>
-                <p className="font-bold text-slate-900">
-                  {getSessionLabel(confirmedTicket.session)}
-                </p>
+              <div className="p-3 rounded-xl bg-[#EDF3FB] border border-[#C7D6EA] flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs text-slate-600">Buổi khám & Giờ hẹn</p>
+                  <p className="font-bold text-slate-900">
+                    {getSessionLabel(confirmedTicket.session)}
+                    {confirmedTicket.timeSlot ? ` • ${confirmedTicket.timeSlot}` : ''}
+                  </p>
+                </div>
+                {confirmedTicket.bhytApplied && (
+                  <Badge variant="emerald" size="sm">
+                    <ShieldCheck className="h-3.5 w-3.5 mr-1" />
+                    BHYT chi trả {confirmedTicket.bhytCoverageRate}%
+                  </Badge>
+                )}
+              </div>
+
+              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-300 text-xs text-emerald-900 flex items-start gap-2">
+                <MessageSquare className="h-4 w-4 text-emerald-700 shrink-0 mt-0.5" />
+                <span>
+                  Đã gửi thông báo qua Web và tin nhắn SMS xác nhận hồ sơ{' '}
+                  <strong>{confirmedTicket.appointmentCode}</strong> (Trạng thái: Chờ tiếp nhận).
+                </span>
               </div>
             </div>
           </div>
@@ -297,6 +380,7 @@ export const BookingWizardPage: React.FC = () => {
               onClick={() => {
                 setConfirmedTicket(null);
                 setSelectedSchedule(null);
+                setSelectedTimeSlot('');
                 setChiefComplaint('');
               }}
             >
@@ -694,7 +778,7 @@ export const BookingWizardPage: React.FC = () => {
                       <span className="text-slate-600">Giờ dự kiến</span>
                       <span className="font-bold text-slate-900 inline-flex items-center gap-1">
                         <Clock className="h-3.5 w-3.5 text-[#1D5BB8]" />
-                        {selectedSchedule.estimatedTime}
+                        {selectedTimeSlot || selectedSchedule.estimatedTime}
                       </span>
                     </div>
                     <div className="pt-2 border-t border-[#C7D6EA] space-y-1">
@@ -718,6 +802,93 @@ export const BookingWizardPage: React.FC = () => {
                         {formatCurrencyVND(selectedSchedule.consultationFee)}
                       </span>
                     </div>
+                  </div>
+
+                  {/* Khung giờ 30 phút */}
+                  <div className="space-y-1.5">
+                    <p className="text-xs font-bold text-slate-800">Khung giờ ưu tiên (tùy chọn)</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {TIME_SLOTS_BY_SESSION[selectedSchedule.session].map((slotStr) => {
+                        const active = selectedTimeSlot === slotStr;
+                        return (
+                          <button
+                            key={slotStr}
+                            type="button"
+                            onClick={() =>
+                              setSelectedTimeSlot((cur) => (cur === slotStr ? '' : slotStr))
+                            }
+                            className={`px-2.5 py-1 rounded-xl text-[11px] font-bold border transition-all ${
+                              active
+                                ? 'bg-[#1D5BB8] text-white border-[#1D5BB8]'
+                                : 'bg-white text-slate-700 border-[#C7D6EA] hover:bg-[#EDF3FB]'
+                            }`}
+                          >
+                            {slotStr}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Thông tin BHYT */}
+                  <div className="p-3 rounded-2xl border border-[#C7D6EA] bg-[#F6FAFF] space-y-2.5">
+                    <label className="flex items-center gap-2 cursor-pointer text-xs sm:text-sm font-bold text-slate-900">
+                      <input
+                        type="checkbox"
+                        checked={useBhyt}
+                        onChange={(e) => {
+                          setUseBhyt(e.target.checked);
+                          if (!e.target.checked) setBhytCheckResult(null);
+                        }}
+                        className="h-4 w-4 rounded text-[#1D5BB8]"
+                      />
+                      <ShieldCheck className="h-4 w-4 text-[#1D5BB8]" />
+                      Có BHYT (Tự động giảm trừ viện phí & thuốc)
+                    </label>
+
+                    {useBhyt && (
+                      <div className="space-y-2">
+                        <div className="flex items-end gap-2">
+                          <div className="flex-1">
+                            <Input
+                              label="Mã thẻ BHYT"
+                              placeholder="VD: GD4791234567890"
+                              value={insuranceNumber}
+                              onChange={(e) => {
+                                setInsuranceNumber(e.target.value.toUpperCase());
+                                setBhytCheckResult(null);
+                              }}
+                            />
+                          </div>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            loading={checkingBhyt}
+                            onClick={() => void handleVerifyBhyt()}
+                          >
+                            Kiểm tra quyền lợi BHYT
+                          </Button>
+                        </div>
+
+                        {bhytCheckResult && (
+                          <div
+                            className={`p-2.5 rounded-xl border text-xs ${
+                              bhytCheckResult.valid
+                                ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                                : 'bg-rose-50 border-rose-300 text-rose-900'
+                            }`}
+                          >
+                            <p className="font-bold">
+                              {bhytCheckResult.valid
+                                ? `${bhytCheckResult.benefitGroup} • ${bhytCheckResult.registeredFacility}`
+                                : 'Thẻ không hợp lệ'}
+                            </p>
+                            <p className="mt-0.5">{bhytCheckResult.message}</p>
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   <Textarea

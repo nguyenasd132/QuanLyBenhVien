@@ -213,6 +213,7 @@ model Patient {
   prescriptions  Prescription[]
   invoices       Invoice[]
   payments       Payment[]
+  reviews        AppointmentReview[]
   currentBed     Bed?            @relation("CurrentBedOccupant")
 
   @@map("patients")
@@ -240,6 +241,7 @@ model Doctor {
   appointments   Appointment[]
   medicalRecords MedicalRecord[]
   prescriptions  Prescription[]
+  reviews        AppointmentReview[]
 
   @@index([departmentId, isOnDuty])
   @@map("doctors")
@@ -299,6 +301,10 @@ model Appointment {
   estimatedTime   String            @map("estimated_time")
   bookingType     BookingType       @default(ONLINE) @map("booking_type")
   bookingFlow     String?           @map("booking_flow")
+  timeSlot        String?           @map("time_slot")
+  bhytApplied     Boolean           @default(false) @map("bhyt_applied")
+  bhytCoverageRate Int              @default(0) @map("bhyt_coverage_rate")
+  clinicalStage   String?           @map("clinical_stage")
   status          AppointmentStatus @default(BOOKED)
   isPriority      Boolean           @default(false) @map("is_priority")
   chiefComplaint  String?           @map("chief_complaint")
@@ -313,12 +319,13 @@ model Appointment {
   // NOTE: Partial unique indexes enforced in raw SQL migration:
   // 1) (doctor_id, appointment_date, session, queue_number) WHERE status <> 'CANCELLED'
   // 2) (patient_id, doctor_id, appointment_date, session) WHERE status <> 'CANCELLED'
-  patient       Patient         @relation(fields: [patientId], references: [id])
-  doctor        Doctor          @relation(fields: [doctorId], references: [id])
-  department    Department      @relation(fields: [departmentId], references: [id])
-  schedule      DoctorSchedule? @relation(fields: [scheduleId], references: [id])
+  patient       Patient            @relation(fields: [patientId], references: [id])
+  doctor        Doctor             @relation(fields: [doctorId], references: [id])
+  department    Department         @relation(fields: [departmentId], references: [id])
+  schedule      DoctorSchedule?    @relation(fields: [scheduleId], references: [id])
   medicalRecord MedicalRecord?
   invoices      Invoice[]
+  review        AppointmentReview?
 
   @@index([doctorId, appointmentDate, session, queueNumber])
   @@index([patientId, appointmentDate, status])
@@ -496,4 +503,25 @@ model AuditLog {
   @@index([entityType, entityId])
   @@index([createdAt])
   @@map("audit_logs")
+}
+
+model AppointmentReview {
+  id              String   @id @default(uuid())
+  appointmentId   String   @unique @map("appointment_id")
+  patientId       String   @map("patient_id")
+  doctorId        String   @map("doctor_id")
+  receptionRating Int      @map("reception_rating")
+  doctorRating    Int      @map("doctor_rating")
+  overallRating   Int      @map("overall_rating")
+  comment         String?
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  appointment Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  patient     Patient     @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  doctor      Doctor      @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+
+  @@index([doctorId, createdAt])
+  @@index([patientId, createdAt])
+  @@map("appointment_reviews")
 }

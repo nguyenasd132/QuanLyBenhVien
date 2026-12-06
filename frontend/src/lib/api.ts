@@ -7,29 +7,38 @@ import type {
   ApiErrorResponse,
   ApiSuccessResponse,
   AppointmentDto,
+  AppointmentReviewDto,
   AppointmentStatus,
   AuthUserDto,
   BedDto,
   BedStatus,
+  BhytVerificationDto,
   BookingFlow,
   ChecklistData,
   ChronicConditionItem,
+  ClinicLoadDto,
+  ClsOrderTicketDto,
   DepartmentBedStatsDto,
   DepartmentDto,
   DoctorDto,
   DoctorQueueResponseDto,
   DoctorScheduleDto,
+  EInvoiceDto,
   EmergencyContact,
   Gender,
   InvoiceDto,
   InvoiceStatus,
   InvoiceType,
+  LabMetricItem,
+  LabOrderItem,
   MedicalRecordDto,
+  MedicationReminderSlot,
   MedicineContraindications,
   MedicineDto,
   NotificationDto,
   NurseBedsResponseDto,
   NurseDto,
+  NursingOrderTicketDto,
   NursingProcedureDto,
   PaginationMeta,
   PatientSummaryDto,
@@ -123,7 +132,12 @@ async function request<T>(
     headers,
   });
 
-  if (response.status === 401 && unauthorizedHandler && !path.startsWith('/auth/login')) {
+  if (
+    response.status === 401 &&
+    unauthorizedHandler &&
+    !path.startsWith('/auth/login') &&
+    !path.startsWith('/auth/otp/')
+  ) {
     unauthorizedHandler();
   }
 
@@ -212,6 +226,16 @@ export interface RegisterPayload {
 export const authApi = {
   login: (email: string, password: string) =>
     apiClient.post<{ token: string; user: AuthUserDto }>('/auth/login', { email, password }),
+  requestOtp: (phone: string) =>
+    apiClient.post<{
+      phone: string;
+      expiresInSeconds: number;
+      maskedName: string;
+      demoOtp: string;
+      message: string;
+    }>('/auth/otp/request', { phone }),
+  verifyOtp: (phone: string, otp: string) =>
+    apiClient.post<{ token: string; user: AuthUserDto }>('/auth/otp/verify', { phone, otp }),
   register: (payload: RegisterPayload) =>
     apiClient.post<{ token: string; user: AuthUserDto }>('/auth/register', payload),
   me: () => apiClient.get<{ user: AuthUserDto }>('/auth/me'),
@@ -279,8 +303,13 @@ export const patientApi = {
     date: string;
     session: SessionType;
     bookingFlow?: BookingFlow;
+    timeSlot?: string;
+    useBhyt?: boolean;
+    insuranceNumber?: string;
     chiefComplaint?: string;
   }) => apiClient.post<AppointmentDto>('/patient/appointments', payload),
+  verifyBhyt: (insuranceNumber: string) =>
+    apiClient.post<BhytVerificationDto>('/patient/bhyt/verify', { insuranceNumber }),
   getAppointmentDetail: (id: string) =>
     apiClient.get<AppointmentDto & { medicalRecord?: MedicalRecordDto | null }>(
       `/patient/appointments/${id}`
@@ -296,9 +325,32 @@ export const patientApi = {
   getPrescriptions: () => apiClient.get<PrescriptionDto[]>('/patient/prescriptions'),
   getPrescriptionDetail: (id: string) =>
     apiClient.get<PrescriptionDto>(`/patient/prescriptions/${id}`),
+  activatePrescriptionReminders: (id: string) =>
+    apiClient.post<{
+      prescriptionId: string;
+      prescriptionCode: string;
+      slots: MedicationReminderSlot[];
+      icsContent: string;
+    }>(`/patient/prescriptions/${id}/reminders`),
   getInvoices: (params?: { type?: InvoiceType; status?: InvoiceStatus }) =>
     apiClient.get<InvoiceDto[]>('/patient/invoices', params),
   getInvoiceDetail: (id: string) => apiClient.get<InvoiceDto>(`/patient/invoices/${id}`),
+  confirmVietQrInstant: (invoiceId: string) =>
+    apiClient.post<{ invoice: InvoiceDto; payment: PaymentDto; eInvoice: EInvoiceDto }>(
+      `/patient/invoices/${invoiceId}/confirm-vietqr`
+    ),
+  getEInvoice: (invoiceId: string) =>
+    apiClient.get<EInvoiceDto>(`/patient/invoices/${invoiceId}/e-invoice`),
+  getReviews: () => apiClient.get<AppointmentReviewDto[]>('/patient/reviews'),
+  submitAppointmentReview: (
+    appointmentId: string,
+    payload: {
+      receptionRating: number;
+      doctorRating: number;
+      overallRating?: number;
+      comment?: string;
+    }
+  ) => apiClient.post<AppointmentReviewDto>(`/patient/appointments/${appointmentId}/review`, payload),
   getPayments: () => apiClient.get<PaymentDto[]>('/patient/payments'),
   createPayment: (payload: {
     invoiceId: string;
@@ -364,6 +416,16 @@ export const doctorApi = {
       action?: 'START' | 'COMPLETE' | 'NO_SHOW' | 'CALL_NEXT';
     }
   ) => apiClient.patch<AppointmentDto>(`/doctor/appointments/${id}/status`, payload),
+  dispatchCls: (
+    appointmentId: string,
+    payload: {
+      labOrders?: LabOrderItem[];
+      orderedServiceIds?: string[];
+      symptoms?: string;
+      examFindings?: string;
+      clinicalNotes?: string;
+    }
+  ) => apiClient.post<MedicalRecordDto>(`/doctor/appointments/${appointmentId}/dispatch-cls`, payload),
   getPatientHistory: (patientId: string) =>
     apiClient.get<{
       patient: PatientSummaryDto;
@@ -424,6 +486,18 @@ export const nurseApi = {
     status?: AppointmentStatus;
     search?: string;
   }) => apiClient.get<AppointmentDto[]>('/nurse/appointments', params),
+  getClinicsLoad: (params?: { date?: string; session?: SessionType; departmentId?: string }) =>
+    apiClient.get<ClinicLoadDto[]>('/nurse/clinics/load', params),
+  routeAppointment: (appointmentId: string, doctorId: string) =>
+    apiClient.post<{
+      appointmentId: string;
+      doctorId: string;
+      doctorName: string;
+      departmentName: string;
+      roomName: string | null;
+      queueNumber: number;
+      waitingPosition: number;
+    }>(`/nurse/appointments/${appointmentId}/route`, { doctorId }),
   checkInLookup: (payload: {
     appointmentId?: string;
     appointmentCode?: string;
@@ -459,7 +533,41 @@ export const nurseApi = {
     vitals: VitalsData;
     checklistData: ChecklistData;
     triageNotes?: string;
+    allergies?: AllergyItem[];
+    targetDoctorId?: string;
   }) => apiClient.post<NursingProcedureDto>('/nurse/procedures', payload),
+  getClsOrders: (params?: { status?: string; category?: string; search?: string }) =>
+    apiClient.get<ClsOrderTicketDto[]>('/nurse/cls/orders', params),
+  submitClsResult: (
+    recordId: string,
+    orderKey: string,
+    payload: {
+      status?: 'IN_PROGRESS' | 'COMPLETED';
+      result?: string;
+      normalRange?: string;
+      unit?: string;
+      notes?: string;
+      imageUrl?: string;
+      imageCaption?: string;
+      metrics?: LabMetricItem[];
+    }
+  ) =>
+    apiClient.patch<{ ticket: ClsOrderTicketDto; allCompleted: boolean }>(
+      `/nurse/cls/orders/${recordId}/${encodeURIComponent(orderKey)}/result`,
+      payload
+    ),
+  getNursingOrders: (params?: { status?: 'ALL' | 'PENDING' | 'COMPLETED'; search?: string }) =>
+    apiClient.get<NursingOrderTicketDto[]>('/nurse/nursing-orders', params),
+  executeNursingOrder: (
+    recordId: string,
+    payload: {
+      orderId?: string;
+      followUpTemperature?: number;
+      followUpVitals?: Partial<VitalsData>;
+      executionNotes?: string;
+      completeVisit?: boolean;
+    }
+  ) => apiClient.post<NursingOrderTicketDto>(`/nurse/nursing-orders/${recordId}/execute`, payload),
   getPayments: (params?: { status?: string; search?: string }) =>
     apiClient.get<InvoiceDto[]>('/nurse/payments', params),
   confirmPayment: (id: string, payload?: { method?: PaymentMethod; notes?: string }) =>

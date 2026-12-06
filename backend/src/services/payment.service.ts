@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import {
   InvoiceStatus,
   InvoiceType,
@@ -76,6 +77,26 @@ export interface QrInfoDto {
   amount: number;
   transferContent: string;
   qrDataString: string;
+}
+
+export interface EInvoiceDto {
+  eInvoiceNumber: string;
+  invoiceId: string;
+  invoiceCode: string;
+  invoiceType: InvoiceType;
+  issuedAt: string;
+  hospitalName: string;
+  taxCode: string;
+  hospitalAddress: string;
+  buyerName: string;
+  buyerCode: string;
+  buyerPhone: string | null;
+  paymentMethod: PaymentMethod;
+  subtotal: number;
+  insuranceDiscount: number;
+  totalAmount: number;
+  verificationCode: string;
+  items: InvoiceItemDto[];
 }
 
 export interface PrescriptionItemDto {
@@ -517,6 +538,202 @@ export async function createPatientPayment(
   });
 
   return result;
+}
+
+function buildEInvoiceDto(
+  inv: InvoiceWithDetails & { patient: { user: { fullName: string; phone?: string | null } } },
+  paymentMethod: PaymentMethod
+): EInvoiceDto {
+  const mapped = mapInvoiceToDto(inv);
+  const issuedDate = mapped.paidAt || new Date().toISOString();
+  const verificationCode = crypto
+    .createHash('sha256')
+    .update(`${inv.id}:${inv.invoiceCode}:${issuedDate}`)
+    .digest('hex')
+    .slice(0, 12)
+    .toUpperCase();
+
+  return {
+    eInvoiceNumber: `HDĐT-${inv.invoiceCode.replace(/^HD-/, '')}`,
+    invoiceId: mapped.id,
+    invoiceCode: mapped.invoiceCode,
+    invoiceType: mapped.invoiceType,
+    issuedAt: issuedDate,
+    hospitalName: 'Bệnh viện Đa khoa An Tâm',
+    taxCode: '0312889900',
+    hospitalAddress: '280 Nguyễn Văn Cừ, Quận 5, TP. Hồ Chí Minh',
+    buyerName: mapped.patientName,
+    buyerCode: mapped.patientCode,
+    buyerPhone: inv.patient.user.phone ?? null,
+    paymentMethod,
+    subtotal: mapped.subtotal,
+    insuranceDiscount: mapped.insuranceDiscount,
+    totalAmount: mapped.totalAmount,
+    verificationCode,
+    items: mapped.items
+  };
+}
+
+/**
+ * Bệnh nhân xác nhận đã quét VietQR trên cổng cá nhân -> hoàn tất thanh toán nguyên tử,
+ * mở khóa đơn thuốc (nếu có) và tự động xuất Hóa đơn điện tử.
+ */
+export async function confirmPatientVietQrInstant(
+  patientUserId: string,
+  invoiceId: string
+): Promise<{ invoice: InvoiceDto; payment: PaymentDto; eInvoice: EInvoiceDto }> {
+  const patient = await getPatientByUserId(patientUserId);
+
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM invoices WHERE id = ${invoiceId} FOR UPDATE`;
+
+    const invoice = await tx.invoice.findFirst({
+      where: {
+        id: invoiceId,
+        patientId: patient.id
+      },
+      include: {
+        ...INVOICE_DETAIL_INCLUDE,
+        patient: {
+          include: {
+            user: { select: { id: true, fullName: true, phone: true } }
+          }
+        }
+      }
+    });
+
+    if (!invoice) {
+      throw notFound('Không tìm thấy hóa đơn cần thanh toán');
+    }
+    if (invoice.status === 'PAID') {
+      throw conflict('Hóa đơn này đã được thanh toán hoàn tất');
+    }
+    if (invoice.status === 'CANCELLED') {
+      throw conflict('Hóa đơn đã bị hủy, không thể thanh toán');
+    }
+
+    const now = new Date();
+    const qrInfo = buildQrInfoForInvoice(invoice);
+    const pendingPayment = invoice.payments.find((p) => p.status === 'PENDING');
+    let confirmedPaymentId: string;
+
+    if (pendingPayment) {
+      const updatedPay = await tx.payment.update({
+        where: { id: pendingPayment.id },
+        data: {
+          method: 'QR_TRANSFER',
+          status: 'CONFIRMED',
+          qrReference: qrInfo.qrDataString,
+          confirmedAt: now,
+          notes: `Thanh toán VietQR trực tuyến cho hóa đơn ${invoice.invoiceCode}`
+        }
+      });
+      confirmedPaymentId = updatedPay.id;
+    } else {
+      const createdPay = await tx.payment.create({
+        data: {
+          paymentCode: generateHospitalCode('TT'),
+          invoiceId: invoice.id,
+          patientId: patient.id,
+          amount: invoice.totalAmount,
+          method: 'QR_TRANSFER',
+          status: 'CONFIRMED',
+          qrReference: qrInfo.qrDataString,
+          confirmedAt: now,
+          notes: `Thanh toán VietQR trực tuyến cho hóa đơn ${invoice.invoiceCode}`
+        }
+      });
+      confirmedPaymentId = createdPay.id;
+    }
+
+    await tx.invoice.update({
+      where: { id: invoice.id },
+      data: { status: 'PAID', paidAt: now }
+    });
+
+    if (invoice.prescriptionId) {
+      await tx.prescription.updateMany({
+        where: { id: invoice.prescriptionId, status: 'PENDING_PAYMENT' },
+        data: { status: 'PAID' }
+      });
+    }
+
+    await tx.notification.create({
+      data: {
+        userId: patientUserId,
+        title: `Thanh toán VietQR thành công • ${invoice.invoiceCode}`,
+        message: `Hệ thống đã ghi nhận thanh toán ${invoice.totalAmount.toLocaleString('vi-VN')}đ cho hóa đơn ${invoice.invoiceCode} và tự động phát hành hóa đơn điện tử.`,
+        type: 'PAYMENT',
+        payload: {
+          invoiceId: invoice.id,
+          invoiceCode: invoice.invoiceCode,
+          amount: invoice.totalAmount,
+          eInvoiceIssued: true
+        }
+      }
+    });
+
+    await tx.auditLog.create({
+      data: {
+        actorUserId: patientUserId,
+        action: 'E_INVOICE_ISSUED',
+        entityType: 'Invoice',
+        entityId: invoice.id,
+        metadata: {
+          invoiceCode: invoice.invoiceCode,
+          method: 'QR_TRANSFER',
+          amount: invoice.totalAmount
+        }
+      }
+    });
+
+    const refreshed = await tx.invoice.findUniqueOrThrow({
+      where: { id: invoice.id },
+      include: {
+        ...INVOICE_DETAIL_INCLUDE,
+        patient: {
+          include: {
+            user: { select: { id: true, fullName: true, phone: true } }
+          }
+        }
+      }
+    });
+
+    const mappedInv = mapInvoiceToDto(refreshed);
+    const mappedPay = mappedInv.payments.find((p) => p.id === confirmedPaymentId) ?? mappedInv.payments[0];
+    return {
+      invoice: mappedInv,
+      payment: mappedPay,
+      eInvoice: buildEInvoiceDto(refreshed, 'QR_TRANSFER')
+    };
+  });
+}
+
+/** Xuất dữ liệu Hóa đơn điện tử cho hóa đơn ĐÃ THANH TOÁN của bệnh nhân. */
+export async function getPatientEInvoice(
+  patientUserId: string,
+  invoiceId: string
+): Promise<EInvoiceDto> {
+  const patient = await getPatientByUserId(patientUserId);
+  const invoice = await prisma.invoice.findFirst({
+    where: { id: invoiceId, patientId: patient.id },
+    include: {
+      ...INVOICE_DETAIL_INCLUDE,
+      patient: {
+        include: {
+          user: { select: { id: true, fullName: true, phone: true } }
+        }
+      }
+    }
+  });
+  if (!invoice) {
+    throw notFound('Không tìm thấy hóa đơn yêu cầu');
+  }
+  if (invoice.status !== 'PAID') {
+    throw conflict('Chỉ hóa đơn đã thanh toán mới có thể xuất hóa đơn điện tử');
+  }
+  const confirmedPay = invoice.payments.find((p) => p.status === 'CONFIRMED');
+  return buildEInvoiceDto(invoice, confirmedPay?.method ?? 'QR_TRANSFER');
 }
 
 // ---------------------------------------------------------------------------

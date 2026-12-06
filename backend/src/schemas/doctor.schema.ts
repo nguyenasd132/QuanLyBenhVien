@@ -47,15 +47,40 @@ export const appointmentStatusSchema = z
 // ---------------------------------------------------------------------------
 // Bệnh án & đơn thuốc
 // ---------------------------------------------------------------------------
+export const labMetricSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  value: z.string().trim().min(1).max(120),
+  unit: z.string().trim().max(50).optional(),
+  normalRange: z.string().trim().max(120).optional(),
+  flag: z.enum(['NORMAL', 'HIGH', 'LOW']).optional()
+});
+
 export const labOrderSchema = z.object({
+  id: z.string().trim().max(100).optional(),
   serviceId: uuidSchema.optional(),
   testName: z.string().trim().min(1, 'Tên xét nghiệm không được để trống').max(200),
   category: z.string().trim().max(100).optional(),
-  status: z.enum(['ORDERED', 'COMPLETED']).default('ORDERED'),
+  status: z.enum(['ORDERED', 'IN_PROGRESS', 'COMPLETED']).default('ORDERED'),
   result: z.string().trim().max(2000).optional(),
-  normalRange: z.string().trim().max(100).optional(),
+  normalRange: z.string().trim().max(200).optional(),
   unit: z.string().trim().max(50).optional(),
-  notes: z.string().trim().max(1000).optional()
+  notes: z.string().trim().max(1000).optional(),
+  orderedAt: z.string().trim().max(60).optional(),
+  completedAt: z.string().trim().max(60).optional(),
+  technicianName: z.string().trim().max(120).optional(),
+  imageUrl: z.string().trim().max(2_000_000).optional(),
+  imageCaption: z.string().trim().max(300).optional(),
+  metrics: z.array(labMetricSchema).max(30).optional()
+});
+
+export const nursingOrderInputSchema = z.object({
+  id: z.string().trim().max(100).optional(),
+  title: z.string().trim().min(1, 'Nội dung y lệnh không được để trống').max(300),
+  medicationName: optionalText(200),
+  dosage: optionalText(200),
+  monitoringMinutes: z.coerce.number().int().min(1).max(1440).optional().nullable(),
+  instructions: optionalText(1000),
+  status: z.enum(['PENDING', 'COMPLETED']).optional().default('PENDING')
 });
 
 export const admissionOrderInputSchema = z.object({
@@ -74,7 +99,17 @@ export const specialtyResultsSchema = z.object({
   examFindings: z.string().trim().max(5000).optional(),
   imagingNotes: z.string().trim().max(5000).optional(),
   labOrders: z.array(labOrderSchema).max(50).optional().default([]),
+  nursingOrders: z.array(nursingOrderInputSchema).max(20).optional(),
+  followUpDate: optionalText(40),
   admission: admissionOrderInputSchema.optional().nullable()
+});
+
+export const dispatchClsSchema = z.object({
+  labOrders: z.array(labOrderSchema).max(50).optional().default([]),
+  orderedServiceIds: z.array(uuidSchema).max(50).optional().default([]),
+  symptoms: optionalText(2000),
+  examFindings: optionalText(5000),
+  clinicalNotes: optionalText(5000)
 });
 
 export const prescriptionItemSchema = z.object({
@@ -172,6 +207,8 @@ export const updateScheduleSchema = z
 export type QueueQuery = z.infer<typeof queueQuerySchema>;
 export type CallNextInput = z.infer<typeof callNextSchema>;
 export type AppointmentStatusInput = z.infer<typeof appointmentStatusSchema>;
+export type DispatchClsInput = z.infer<typeof dispatchClsSchema>;
+export type NursingOrderInput = z.infer<typeof nursingOrderInputSchema>;
 export type AdmissionOrderInput = z.infer<typeof admissionOrderInputSchema>;
 export type UpdateRecordAdmissionInput = z.infer<typeof updateRecordAdmissionSchema>;
 export type CreateRecordInput = z.infer<typeof createRecordSchema>;

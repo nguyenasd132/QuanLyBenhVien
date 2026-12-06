@@ -1,4 +1,4 @@
-import { AppointmentStatus, Gender, Prisma } from '@prisma/client';
+import { AppointmentStatus, Gender, NotificationType, Prisma } from '@prisma/client';
 import { Request, Response, Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../config/prisma';
@@ -11,10 +11,13 @@ import * as paymentService from '../services/payment.service';
 import {
   AllergyItem,
   ChronicConditionItem,
-  EmergencyContact
+  EmergencyContact,
+  PrescriptionItemJson
 } from '../types';
+import { verifyBhytCard } from '../utils/bhyt';
 import { formatDateOnly, toDateOnly } from '../utils/date';
-import { badRequest, notFound } from '../utils/errors';
+import { badRequest, conflict, notFound } from '../utils/errors';
+import { buildMedicationSchedule, buildMedicationScheduleIcs } from '../utils/medication-schedule';
 import { sendError, sendSuccess } from '../utils/response';
 
 const router = Router();
@@ -458,6 +461,230 @@ router.post(
   asyncHandler(async (req: Request, res: Response) => {
     const result = await paymentService.createPatientPayment(req.user!.userId, req.body);
     return sendSuccess(res, result, 201);
+  })
+);
+
+router.post(
+  '/invoices/:id/confirm-vietqr',
+  asyncHandler(async (req: Request, res: Response) => {
+    const result = await paymentService.confirmPatientVietQrInstant(
+      req.user!.userId,
+      String(req.params.id)
+    );
+    return sendSuccess(res, result, 200);
+  })
+);
+
+router.get(
+  '/invoices/:id/e-invoice',
+  asyncHandler(async (req: Request, res: Response) => {
+    const eInvoice = await paymentService.getPatientEInvoice(
+      req.user!.userId,
+      String(req.params.id)
+    );
+    return sendSuccess(res, eInvoice, 200);
+  })
+);
+
+const verifyBhytSchema = z.object({
+  insuranceNumber: z
+    .string({ required_error: 'Vui lòng nhập mã thẻ BHYT' })
+    .trim()
+    .min(6, 'Mã thẻ BHYT không hợp lệ')
+    .max(40, 'Mã thẻ BHYT tối đa 40 ký tự')
+});
+
+router.post(
+  '/bhyt/verify',
+  validateBody(verifyBhytSchema),
+  asyncHandler(async (req: Request, res: Response) => {
+    const { insuranceNumber } = req.body as z.infer<typeof verifyBhytSchema>;
+    const result = verifyBhytCard(insuranceNumber);
+    return sendSuccess(res, result, 200);
+  })
+);
+
+router.post(
+  '/prescriptions/:id/reminders',
+  asyncHandler(async (req: Request, res: Response) => {
+    const patient = await prisma.patient.findUnique({
+      where: { userId: req.user!.userId },
+      select: { id: true, userId: true }
+    });
+    if (!patient) {
+      throw notFound('Không tìm thấy hồ sơ bệnh nhân của tài khoản hiện tại');
+    }
+
+    const prescription = await prisma.prescription.findFirst({
+      where: {
+        id: String(req.params.id),
+        patientId: patient.id,
+        medicalRecord: { status: 'PUBLISHED' }
+      }
+    });
+    if (!prescription) {
+      throw notFound('Không tìm thấy đơn thuốc');
+    }
+
+    const items = Array.isArray(prescription.items)
+      ? (prescription.items as unknown as PrescriptionItemJson[])
+      : [];
+    const schedule = buildMedicationSchedule(items);
+    const icsContent = buildMedicationScheduleIcs(prescription.prescriptionCode, schedule);
+
+    await prisma.notification.create({
+      data: {
+        userId: patient.userId,
+        type: NotificationType.PRESCRIPTION,
+        title: `Đã bật lịch nhắc uống thuốc tự động • ${prescription.prescriptionCode}`,
+        message: `Hệ thống đã thiết lập ${schedule.length} khung giờ nhắc uống thuốc mỗi ngày (Sáng/Trưa/Tối) cho đơn thuốc ${prescription.prescriptionCode}.`,
+        payload: {
+          prescriptionId: prescription.id,
+          prescriptionCode: prescription.prescriptionCode,
+          slotsCount: schedule.length
+        }
+      }
+    });
+
+    return sendSuccess(
+      res,
+      {
+        prescriptionId: prescription.id,
+        prescriptionCode: prescription.prescriptionCode,
+        slots: schedule,
+        icsContent
+      },
+      200
+    );
+  })
+);
+
+const createReviewSchema = z.object({
+  receptionRating: z.coerce.number().int().min(1).max(5),
+  doctorRating: z.coerce.number().int().min(1).max(5),
+  overallRating: z.coerce.number().int().min(1).max(5).optional(),
+  comment: z
+    .string()
+    .trim()
+    .max(1000, 'Nội dung đánh giá tối đa 1000 ký tự')
+    .optional()
+    .or(z.literal(''))
+    .transform((v) => (v ? v : undefined))
+});
+
+router.get(
+  '/reviews',
+  asyncHandler(async (req: Request, res: Response) => {
+    const patient = await prisma.patient.findUnique({
+      where: { userId: req.user!.userId },
+      select: { id: true }
+    });
+    if (!patient) {
+      throw notFound('Không tìm thấy hồ sơ bệnh nhân');
+    }
+
+    const reviews = await prisma.appointmentReview.findMany({
+      where: { patientId: patient.id },
+      orderBy: { createdAt: 'desc' }
+    });
+
+    return sendSuccess(
+      res,
+      reviews.map((r) => ({
+        id: r.id,
+        appointmentId: r.appointmentId,
+        patientId: r.patientId,
+        doctorId: r.doctorId,
+        receptionRating: r.receptionRating,
+        doctorRating: r.doctorRating,
+        overallRating: r.overallRating,
+        comment: r.comment,
+        createdAt: r.createdAt.toISOString()
+      })),
+      200
+    );
+  })
+);
+
+router.post(
+  '/appointments/:id/review',
+  validateBody(createReviewSchema),
+  asyncHandler(async (req: Request, res: Response) => {
+    const patient = await prisma.patient.findUnique({
+      where: { userId: req.user!.userId },
+      select: { id: true, userId: true }
+    });
+    if (!patient) {
+      throw notFound('Không tìm thấy hồ sơ bệnh nhân');
+    }
+
+    const appointment = await prisma.appointment.findFirst({
+      where: { id: String(req.params.id), patientId: patient.id },
+      include: {
+        doctor: { include: { user: { select: { fullName: true } } } }
+      }
+    });
+    if (!appointment) {
+      throw notFound('Không tìm thấy lịch khám cần đánh giá');
+    }
+    if (appointment.status !== 'COMPLETED') {
+      throw conflict('Chỉ có thể gửi đánh giá sau khi hoàn tất quy trình khám');
+    }
+
+    const body = req.body as z.infer<typeof createReviewSchema>;
+    const overall =
+      body.overallRating ?? Math.round((body.receptionRating + body.doctorRating) / 2);
+
+    const saved = await prisma.appointmentReview.upsert({
+      where: { appointmentId: appointment.id },
+      create: {
+        appointmentId: appointment.id,
+        patientId: patient.id,
+        doctorId: appointment.doctorId,
+        receptionRating: body.receptionRating,
+        doctorRating: body.doctorRating,
+        overallRating: overall,
+        comment: body.comment ?? null
+      },
+      update: {
+        receptionRating: body.receptionRating,
+        doctorRating: body.doctorRating,
+        overallRating: overall,
+        comment: body.comment ?? null
+      }
+    });
+
+    await prisma.notification.create({
+      data: {
+        userId: patient.userId,
+        type: NotificationType.SYSTEM,
+        title: `Cảm ơn bạn đã đánh giá (${overall}/5 sao)`,
+        message: `Bệnh viện An Tâm đã tiếp nhận đánh giá của bạn cho lượt khám ${appointment.appointmentCode} (${appointment.doctor.user.fullName}).`,
+        payload: {
+          appointmentId: appointment.id,
+          reviewId: saved.id,
+          receptionRating: saved.receptionRating,
+          doctorRating: saved.doctorRating,
+          overallRating: saved.overallRating
+        }
+      }
+    });
+
+    return sendSuccess(
+      res,
+      {
+        id: saved.id,
+        appointmentId: saved.appointmentId,
+        patientId: saved.patientId,
+        doctorId: saved.doctorId,
+        receptionRating: saved.receptionRating,
+        doctorRating: saved.doctorRating,
+        overallRating: saved.overallRating,
+        comment: saved.comment,
+        createdAt: saved.createdAt.toISOString()
+      },
+      201
+    );
   })
 );
 

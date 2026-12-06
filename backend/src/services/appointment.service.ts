@@ -8,12 +8,16 @@ import {
 import { z } from 'zod';
 import { prisma } from '../config/prisma';
 import {
+  AllergyItem,
+  AppointmentReviewDto,
   BookingFlow,
   ChecklistData,
   Gender,
   TriageDataJson,
   VitalsData
 } from '../types';
+import { parseAllergies } from '../utils/allergy';
+import { verifyBhytCard } from '../utils/bhyt';
 import { generateHospitalCode } from '../utils/codes';
 import {
   computeEstimatedTime,
@@ -60,7 +64,8 @@ const APPOINTMENT_INCLUDE = {
     select: {
       id: true
     }
-  }
+  },
+  review: true
 } satisfies Prisma.AppointmentInclude;
 
 type AppointmentWithRelations = Prisma.AppointmentGetPayload<{
@@ -100,6 +105,8 @@ export interface AppointmentDto {
   patientPhone: string | null;
   patientGender: Gender | null;
   patientDateOfBirth: string | null;
+  patientInsuranceNumber: string | null;
+  patientAllergies: AllergyItem[];
   doctorId: string;
   doctorCode: string;
   doctorName: string;
@@ -113,7 +120,12 @@ export interface AppointmentDto {
   session: SessionType;
   queueNumber: number;
   estimatedTime: string;
+  timeSlot: string | null;
+  bhytApplied: boolean;
+  bhytCoverageRate: number;
+  clinicalStage: string | null;
   liveCurrentStt: number | null;
+  waitingPosition: number | null;
   bookingType: BookingType;
   bookingFlow: string | null;
   status: AppointmentStatus;
@@ -128,6 +140,7 @@ export interface AppointmentDto {
   hasMedicalRecord: boolean;
   nursingProcedure?: NursingProcedureDto | null;
   medicalRecordId?: string | null;
+  review?: AppointmentReviewDto | null;
 }
 
 export const createAppointmentSchema = z.object({
@@ -146,6 +159,21 @@ export const createAppointmentSchema = z.object({
   bookingFlow: z
     .enum(['BY_DEPARTMENT', 'BY_DOCTOR', 'BY_DATE', 'WALK_IN', 'FOLLOW_UP'])
     .optional(),
+  timeSlot: z
+    .string()
+    .trim()
+    .max(40, 'Khung giờ tối đa 40 ký tự')
+    .optional()
+    .or(z.literal(''))
+    .transform((v) => (v ? v : undefined)),
+  useBhyt: z.boolean().optional(),
+  insuranceNumber: z
+    .string()
+    .trim()
+    .max(40, 'Số thẻ BHYT tối đa 40 ký tự')
+    .optional()
+    .or(z.literal(''))
+    .transform((v) => (v ? v : undefined)),
   chiefComplaint: z
     .string()
     .trim()
@@ -217,7 +245,8 @@ function sessionKey(doctorId: string, dateStr: string, session: SessionType): st
 
 export function mapAppointmentToDto(
   appt: AppointmentWithRelations,
-  liveCurrentStt: number | null = null
+  liveCurrentStt: number | null = null,
+  waitingPosition: number | null = null
 ): AppointmentDto {
   const triage = parseTriageData(appt.triageData);
   const nursingProcedure: NursingProcedureDto | null = triage
@@ -227,6 +256,7 @@ export function mapAppointmentToDto(
         nurseId: triage.nurseId,
         nurseName: triage.nurseName,
         vitals: triage.vitals ?? {},
+        ...(Array.isArray(triage.vitalsHistory) ? { vitalsHistory: triage.vitalsHistory } : {}),
         checklistData: triage.checklistData ?? {},
         triageNotes: triage.triageNotes ?? null,
         recordedAt: triage.recordedAt
@@ -244,6 +274,8 @@ export function mapAppointmentToDto(
     patientDateOfBirth: appt.patient.dateOfBirth
       ? formatDateOnly(appt.patient.dateOfBirth)
       : null,
+    patientInsuranceNumber: appt.patient.insuranceNumber ?? null,
+    patientAllergies: parseAllergies(appt.patient.allergies),
     doctorId: appt.doctorId,
     doctorCode: appt.doctor.doctorCode,
     doctorName: appt.doctor.user.fullName,
@@ -257,7 +289,12 @@ export function mapAppointmentToDto(
     session: appt.session,
     queueNumber: appt.queueNumber,
     estimatedTime: appt.estimatedTime,
+    timeSlot: appt.timeSlot ?? null,
+    bhytApplied: appt.bhytApplied,
+    bhytCoverageRate: appt.bhytCoverageRate,
+    clinicalStage: appt.clinicalStage ?? null,
     liveCurrentStt,
+    waitingPosition,
     bookingType: appt.bookingType,
     bookingFlow: appt.bookingFlow,
     status: appt.status,
@@ -271,7 +308,20 @@ export function mapAppointmentToDto(
     hasNursingProcedure: Boolean(nursingProcedure),
     hasMedicalRecord: Boolean(appt.medicalRecord),
     nursingProcedure,
-    medicalRecordId: appt.medicalRecord?.id ?? null
+    medicalRecordId: appt.medicalRecord?.id ?? null,
+    review: appt.review
+      ? {
+          id: appt.review.id,
+          appointmentId: appt.review.appointmentId,
+          patientId: appt.review.patientId,
+          doctorId: appt.review.doctorId,
+          receptionRating: appt.review.receptionRating,
+          doctorRating: appt.review.doctorRating,
+          overallRating: appt.review.overallRating,
+          comment: appt.review.comment,
+          createdAt: appt.review.createdAt.toISOString()
+        }
+      : null
   };
 }
 
@@ -331,6 +381,55 @@ async function getLiveCurrentSttMap(
   return result;
 }
 
+async function getWaitingPositionMap(
+  appointments: Pick<AppointmentWithRelations, 'id' | 'doctorId' | 'appointmentDate' | 'session' | 'status'>[]
+): Promise<Map<string, number>> {
+  const posMap = new Map<string, number>();
+  const active = appointments.filter(
+    (a) => a.status === AppointmentStatus.BOOKED || a.status === AppointmentStatus.CHECKED_IN
+  );
+  if (active.length === 0) return posMap;
+
+  const uniqueConditions = new Map<
+    string,
+    { doctorId: string; appointmentDate: Date; session: SessionType }
+  >();
+  for (const appt of active) {
+    const key = sessionKey(appt.doctorId, formatDateOnly(appt.appointmentDate), appt.session);
+    if (!uniqueConditions.has(key)) {
+      uniqueConditions.set(key, {
+        doctorId: appt.doctorId,
+        appointmentDate: appt.appointmentDate,
+        session: appt.session
+      });
+    }
+  }
+
+  const queued = await prisma.appointment.findMany({
+    where: {
+      status: { in: [AppointmentStatus.BOOKED, AppointmentStatus.CHECKED_IN] },
+      OR: Array.from(uniqueConditions.values())
+    },
+    select: {
+      id: true,
+      doctorId: true,
+      appointmentDate: true,
+      session: true
+    },
+    orderBy: [{ isPriority: 'desc' }, { queueNumber: 'asc' }]
+  });
+
+  const sessionCounters = new Map<string, number>();
+  for (const row of queued) {
+    const key = sessionKey(row.doctorId, formatDateOnly(row.appointmentDate), row.session);
+    const nextPos = (sessionCounters.get(key) ?? 0) + 1;
+    sessionCounters.set(key, nextPos);
+    posMap.set(row.id, nextPos);
+  }
+
+  return posMap;
+}
+
 async function lockDoctorScheduleForUpdate(
   tx: Prisma.TransactionClient,
   doctorId: string,
@@ -378,10 +477,31 @@ export async function createAppointmentForPatient(
   const created = await prisma.$transaction(async (tx) => {
     const patient = await tx.patient.findUnique({
       where: { id: patientId },
-      select: { id: true, userId: true }
+      select: { id: true, userId: true, insuranceNumber: true }
     });
     if (!patient) {
       throw notFound('Không tìm thấy hồ sơ bệnh nhân');
+    }
+
+    let bhytApplied = false;
+    let bhytCoverageRate = 0;
+    if (input.useBhyt) {
+      const cardToVerify = (input.insuranceNumber || patient.insuranceNumber || '').trim();
+      if (!cardToVerify) {
+        throw badRequest('Vui lòng nhập mã thẻ BHYT để kiểm tra quyền lợi');
+      }
+      const bhytResult = verifyBhytCard(cardToVerify);
+      if (!bhytResult.valid) {
+        throw badRequest(bhytResult.message);
+      }
+      bhytApplied = true;
+      bhytCoverageRate = bhytResult.coverageRate;
+      if (bhytResult.cardNumber !== patient.insuranceNumber) {
+        await tx.patient.update({
+          where: { id: patient.id },
+          data: { insuranceNumber: bhytResult.cardNumber }
+        });
+      }
     }
 
     const doctor = await tx.doctor.findUnique({
@@ -451,11 +571,10 @@ export async function createAppointmentForPatient(
 
     const nextQueueNumber =
       Math.max(schedule.last_queue_number, activeStats._max.queueNumber ?? 0) + 1;
-    const estimatedTime = computeEstimatedTime(
-      input.session,
-      nextQueueNumber,
-      schedule.avg_minutes_per_patient
-    );
+    const slotStartMatch = input.timeSlot?.match(/^(\d{2}:\d{2})\s*-\s*(\d{2}:\d{2})$/);
+    const estimatedTime = slotStartMatch
+      ? slotStartMatch[1]
+      : computeEstimatedTime(input.session, nextQueueNumber, schedule.avg_minutes_per_patient);
 
     await tx.doctorSchedule.update({
       where: { id: schedule.id },
@@ -474,6 +593,10 @@ export async function createAppointmentForPatient(
         session: input.session,
         queueNumber: nextQueueNumber,
         estimatedTime,
+        timeSlot: input.timeSlot ?? null,
+        bhytApplied,
+        bhytCoverageRate,
+        clinicalStage: 'PENDING_RECEPTION',
         bookingType: options.bookingType ?? BookingType.ONLINE,
         bookingFlow: options.bookingFlow ?? input.bookingFlow ?? 'BY_DEPARTMENT',
         status: AppointmentStatus.BOOKED,
@@ -487,14 +610,19 @@ export async function createAppointmentForPatient(
       data: {
         userId: patient.userId,
         title: `Đặt lịch khám thành công • STT #${String(nextQueueNumber).padStart(2, '0')}`,
-        message: `Bạn đã đặt lịch khám với ${doctor.user.fullName} (${doctor.department.name}) vào ${getSessionLabel(input.session)} ngày ${dateStr}. Giờ khám dự kiến: ${estimatedTime}.`,
+        message: `Bạn đã đặt lịch khám với ${doctor.user.fullName} (${doctor.department.name}) vào ${getSessionLabel(input.session)}${input.timeSlot ? ` (${input.timeSlot})` : ''} ngày ${dateStr}. Mã hồ sơ: ${appointmentCode}.${bhytApplied ? ` BHYT chi trả ${bhytCoverageRate}%.` : ''}`,
         type: NotificationType.APPOINTMENT,
         payload: {
           appointmentId: appointment.id,
           appointmentCode: appointment.appointmentCode,
           queueNumber: nextQueueNumber,
           appointmentDate: dateStr,
-          session: input.session
+          session: input.session,
+          timeSlot: input.timeSlot ?? null,
+          bhytApplied,
+          bhytCoverageRate,
+          smsSent: true,
+          smsPreview: `[An Tam Hospital] Xac nhan dat lich ${appointmentCode}, STT ${String(nextQueueNumber).padStart(2, '0')}, ngay ${dateStr} (${input.timeSlot || getSessionLabel(input.session)}).`
         }
       }
     });
@@ -502,13 +630,16 @@ export async function createAppointmentForPatient(
     return appointment;
   });
 
-  const liveMap = await getLiveCurrentSttMap([created]);
+  const [liveMap, waitMap] = await Promise.all([
+    getLiveCurrentSttMap([created]),
+    getWaitingPositionMap([created])
+  ]);
   const liveCurrentStt =
     liveMap.get(
       sessionKey(created.doctorId, formatDateOnly(created.appointmentDate), created.session)
     ) ?? null;
 
-  return mapAppointmentToDto(created, liveCurrentStt);
+  return mapAppointmentToDto(created, liveCurrentStt, waitMap.get(created.id) ?? null);
 }
 
 export async function createAppointment(
@@ -556,11 +687,14 @@ export async function listPatientAppointments(
     orderBy: [{ appointmentDate: 'desc' }, { session: 'asc' }, { queueNumber: 'asc' }]
   });
 
-  const liveMap = await getLiveCurrentSttMap(appointments);
+  const [liveMap, waitMap] = await Promise.all([
+    getLiveCurrentSttMap(appointments),
+    getWaitingPositionMap(appointments)
+  ]);
 
   return appointments.map((appt) => {
     const key = sessionKey(appt.doctorId, formatDateOnly(appt.appointmentDate), appt.session);
-    return mapAppointmentToDto(appt, liveMap.get(key) ?? null);
+    return mapAppointmentToDto(appt, liveMap.get(key) ?? null, waitMap.get(appt.id) ?? null);
   });
 }
 
@@ -582,7 +716,10 @@ export async function getPatientAppointmentById(
     throw notFound('Không tìm thấy lịch hẹn yêu cầu');
   }
 
-  const liveMap = await getLiveCurrentSttMap([appointment]);
+  const [liveMap, waitMap] = await Promise.all([
+    getLiveCurrentSttMap([appointment]),
+    getWaitingPositionMap([appointment])
+  ]);
   const liveCurrentStt =
     liveMap.get(
       sessionKey(
@@ -592,7 +729,7 @@ export async function getPatientAppointmentById(
       )
     ) ?? null;
 
-  return mapAppointmentToDto(appointment, liveCurrentStt);
+  return mapAppointmentToDto(appointment, liveCurrentStt, waitMap.get(appointment.id) ?? null);
 }
 
 export async function cancelAppointment(

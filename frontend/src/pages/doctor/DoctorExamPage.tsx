@@ -8,12 +8,17 @@ import {
   CalendarPlus,
   CheckCircle2,
   ClipboardList,
+  Clock,
   FileCheck2,
+  FileImage,
+  FileSignature,
   FlaskConical,
   HeartPulse,
   History,
+  Lock,
   Pill,
   Plus,
+  RefreshCw,
   Save,
   Search,
   Send,
@@ -21,10 +26,13 @@ import {
   Stethoscope,
   Trash2,
   User,
+  X,
 } from 'lucide-react';
-import { doctorApi, publicApi } from '@/lib/api';
+import { ApiError, doctorApi, publicApi } from '@/lib/api';
+import { searchIcd10Catalog } from '@/lib/icd10';
 import {
   formatCurrencyVND,
+  formatDateTimeVN,
   formatDateVN,
   formatQueueNumber,
   getSessionShortLabel,
@@ -36,11 +44,13 @@ import type {
   AllergyWarningDto,
   AppointmentDto,
   DepartmentBedStatsDto,
+  DigitalSignatureDto,
   DoctorDto,
   InvoiceDto,
   LabOrderItem,
   MedicalRecordDto,
   MedicineDto,
+  NursingOrderItem,
   PatientSummaryDto,
   ScheduleAvailabilityDto,
   ServiceDto,
@@ -80,6 +90,7 @@ interface RxDraftItem {
 }
 
 const QUICK_ICD10 = [
+  { code: 'J20.9', label: 'Viêm phế quản cấp, không đặc hiệu' },
   { code: 'J02.9', label: 'Viêm họng cấp' },
   { code: 'J06.9', label: 'Nhiễm khuẩn hô hấp trên' },
   { code: 'I10', label: 'Tăng huyết áp vô căn' },
@@ -116,6 +127,7 @@ export const DoctorExamPage: React.FC = () => {
   const [symptoms, setSymptoms] = useState<string>('');
   const [diagnosis, setDiagnosis] = useState<string>('');
   const [icdCode, setIcdCode] = useState<string>('');
+  const [icdQuery, setIcdQuery] = useState<string>('');
   const [clinicalNotes, setClinicalNotes] = useState<string>('');
   const [treatmentPlan, setTreatmentPlan] = useState<string>('');
   const [examFindings, setExamFindings] = useState<string>('');
@@ -129,16 +141,26 @@ export const DoctorExamPage: React.FC = () => {
   const [existingAdmission, setExistingAdmission] = useState<AdmissionOrderDto | null>(null);
   const [updatingAdmission, setUpdatingAdmission] = useState<boolean>(false);
 
-  // Lab orders
+  // Lab orders & X-Ray viewer
   const [labOrders, setLabOrders] = useState<LabOrderItem[]>([]);
   const [selectedServiceToAdd, setSelectedServiceToAdd] = useState<string>('');
+  const [dispatchingCls, setDispatchingCls] = useState<boolean>(false);
+  const [xrayPreview, setXrayPreview] = useState<{ url: string; caption?: string } | null>(null);
 
-  // Prescription builder
+  // Nursing orders, follow-up date & digital signature
+  const [nursingOrders, setNursingOrders] = useState<NursingOrderItem[]>([]);
+  const [followUpDate, setFollowUpDate] = useState<string>('');
+  const [digitalSignature, setDigitalSignature] = useState<DigitalSignatureDto | null>(null);
+  const [customOrderTitle, setCustomOrderTitle] = useState<string>('');
+
+  // Prescription builder & Allergy popup/blocking
   const [rxNotes, setRxNotes] = useState<string>('');
   const [rxItems, setRxItems] = useState<RxDraftItem[]>([]);
   const [medSearch, setMedSearch] = useState<string>('');
   const [allergyWarnings, setAllergyWarnings] = useState<AllergyWarningDto[]>([]);
   const [checkingAllergy, setCheckingAllergy] = useState<boolean>(false);
+  const [allergyPopupDismissedKey, setAllergyPopupDismissedKey] = useState<string>('');
+  const [allergyBlockModalOpen, setAllergyBlockModalOpen] = useState<boolean>(false);
 
   // Result feedback
   const [createdInvoices, setCreatedInvoices] = useState<InvoiceDto[]>([]);
@@ -170,6 +192,9 @@ export const DoctorExamPage: React.FC = () => {
     setExamFindings(rec.specialtyResults?.examFindings || '');
     setImagingNotes(rec.specialtyResults?.imagingNotes || '');
     setLabOrders(rec.specialtyResults?.labOrders || []);
+    setNursingOrders(rec.specialtyResults?.nursingOrders || []);
+    setFollowUpDate(rec.specialtyResults?.followUpDate || '');
+    setDigitalSignature(rec.specialtyResults?.digitalSignature || null);
     const adm = rec.specialtyResults?.admission || null;
     setExistingAdmission(adm);
     setAdmissionRequired(Boolean(adm?.required));
@@ -207,14 +232,21 @@ export const DoctorExamPage: React.FC = () => {
       setSymptoms(apt.chiefComplaint || '');
       setDiagnosis('');
       setIcdCode('');
+      setIcdQuery('');
       setClinicalNotes('');
       setTreatmentPlan('');
       setExamFindings('');
       setImagingNotes('');
       setLabOrders([]);
+      setNursingOrders([]);
+      setFollowUpDate('');
+      setDigitalSignature(null);
+      setCustomOrderTitle('');
       setRxNotes('');
       setRxItems([]);
       setAllergyWarnings([]);
+      setAllergyPopupDismissedKey('');
+      setAllergyBlockModalOpen(false);
       setCreatedInvoices([]);
       setExistingAdmission(null);
       setAdmissionRequired(false);
@@ -458,10 +490,96 @@ export const DoctorExamPage: React.FC = () => {
     });
   };
 
+  const highAllergyWarnings = useMemo(
+    () => allergyWarnings.filter((w) => w.severity === 'HIGH'),
+    [allergyWarnings]
+  );
+
+  const highAllergyKey = useMemo(
+    () =>
+      highAllergyWarnings
+        .map((w) => w.medicineId)
+        .sort()
+        .join(','),
+    [highAllergyWarnings]
+  );
+
+  const icdMatches = useMemo(() => searchIcd10Catalog(icdQuery).slice(0, 8), [icdQuery]);
+
+  const handleDispatchCls = async () => {
+    if (!selectedAppointment) return;
+    if (labOrders.length === 0) {
+      toast.warning('Chưa có dịch vụ CLS', 'Vui lòng chọn ít nhất 1 dịch vụ cận lâm sàng trước khi gửi.');
+      return;
+    }
+    setDispatchingCls(true);
+    try {
+      const orderedServiceIds = labOrders
+        .map((o) => o.serviceId)
+        .filter((id): id is string => Boolean(id));
+      const rec = await doctorApi.dispatchCls(selectedAppointment.id, {
+        labOrders,
+        orderedServiceIds,
+        symptoms: symptoms.trim() || undefined,
+        examFindings: examFindings.trim() || undefined,
+        clinicalNotes: clinicalNotes.trim() || undefined,
+      });
+      setExistingRecordId(rec.id);
+      if (rec.specialtyResults?.labOrders) {
+        setLabOrders(rec.specialtyResults.labOrders);
+      }
+      toast.success(
+        'Đã gửi phiếu chỉ định CLS sang Phòng Xét nghiệm & CĐHA',
+        'Trạng thái hồ sơ tạm chuyển sang Chờ kết quả CLS.'
+      );
+      await loadWorkspace();
+    } catch (err) {
+      toast.error(
+        'Gửi phiếu chỉ định CLS thất bại',
+        err instanceof Error ? err.message : 'Vui lòng thử lại'
+      );
+    } finally {
+      setDispatchingCls(false);
+    }
+  };
+
+  const handleRemoveHighAllergyDrugs = () => {
+    const blockedIds = new Set(highAllergyWarnings.map((w) => w.medicineId));
+    setRxItems((prev) => prev.filter((item) => !blockedIds.has(item.medicineId)));
+    setAllergyBlockModalOpen(false);
+    toast.info('Đã gỡ thuốc gây dị ứng khỏi đơn thuốc');
+  };
+
+  const handleAddAntipyreticOrder = () => {
+    const alreadyExists = nursingOrders.some((o) =>
+      o.title.toLowerCase().includes('hạ sốt')
+    );
+    if (alreadyExists) {
+      toast.info('Y lệnh hạ sốt theo dõi tại chỗ đã được đính kèm');
+      return;
+    }
+    setNursingOrders((prev) => [
+      ...prev,
+      {
+        id: `YL-${Date.now()}`,
+        title: 'Uống 1 liều hạ sốt & Theo dõi tại chỗ 30 phút',
+        medicationName: 'Paracetamol 500mg',
+        dosage: '1 viên uống tại chỗ',
+        monitoringMinutes: 30,
+        instructions: 'Cho bệnh nhân uống nước ấm, đo lại thân nhiệt sau 30 phút trước khi bàn giao.',
+        status: 'PENDING',
+      },
+    ]);
+  };
+
   const handleSaveOrPublish = async (publish: boolean) => {
     if (!selectedAppointment) return;
     if (!diagnosis.trim()) {
       toast.warning('Thiếu chẩn đoán', 'Vui lòng nhập chẩn đoán bệnh trước khi lưu.');
+      return;
+    }
+    if (publish && highAllergyWarnings.length > 0) {
+      setAllergyBlockModalOpen(true);
       return;
     }
     if (publish) setPublishing(true);
@@ -483,6 +601,8 @@ export const DoctorExamPage: React.FC = () => {
           examFindings: examFindings.trim() || undefined,
           imagingNotes: imagingNotes.trim() || undefined,
           labOrders,
+          nursingOrders: nursingOrders.length > 0 ? nursingOrders : undefined,
+          followUpDate: followUpDate || undefined,
         },
         admissionOrder:
           existingAdmission?.status === 'ASSIGNED'
@@ -523,6 +643,7 @@ export const DoctorExamPage: React.FC = () => {
 
       setExistingRecordId(res.medicalRecord.id);
       setRecordStatus(res.medicalRecord.status);
+      setDigitalSignature(res.medicalRecord.specialtyResults?.digitalSignature ?? null);
       setCreatedInvoices(res.invoices || []);
       if (res.allergyWarnings) {
         setAllergyWarnings(res.allergyWarnings);
@@ -536,10 +657,17 @@ export const DoctorExamPage: React.FC = () => {
       );
       await loadWorkspace();
     } catch (err) {
-      toast.error(
-        'Lưu hồ sơ khám thất bại',
-        err instanceof Error ? err.message : 'Vui lòng kiểm tra dữ liệu'
-      );
+      if (
+        err instanceof ApiError &&
+        (err.code === 'ALLERGY_BLOCKED' || err.status === 409)
+      ) {
+        setAllergyBlockModalOpen(true);
+      } else {
+        toast.error(
+          'Lưu hồ sơ khám thất bại',
+          err instanceof Error ? err.message : 'Vui lòng kiểm tra dữ liệu'
+        );
+      }
     } finally {
       setSaving(false);
       setPublishing(false);
@@ -654,9 +782,19 @@ export const DoctorExamPage: React.FC = () => {
               </h2>
               <span className="text-xs font-mono text-slate-600">({patient.patientCode})</span>
               <AppointmentStatusBadge status={selectedAppointment.status} />
+              {selectedAppointment.bhytApplied && (
+                <Badge variant="blue" size="sm">
+                  BHYT {selectedAppointment.bhytCoverageRate ?? 80}%
+                </Badge>
+              )}
               {recordStatus && (
                 <Badge variant={recordStatus === 'PUBLISHED' ? 'emerald' : 'amber'} size="sm">
                   {recordStatus === 'PUBLISHED' ? 'Đã công bố kết quả' : 'Bản nháp'}
+                </Badge>
+              )}
+              {recordStatus === 'PUBLISHED' && (
+                <Badge variant="slate" size="sm">
+                  <Lock className="h-3 w-3" /> EMR đã khóa chỉnh sửa
                 </Badge>
               )}
             </div>
@@ -664,6 +802,7 @@ export const DoctorExamPage: React.FC = () => {
               Mã hẹn: {selectedAppointment.appointmentCode} •{' '}
               {formatDateVN(selectedAppointment.appointmentDate)} •{' '}
               {getSessionShortLabel(selectedAppointment.session)}
+              {selectedAppointment.timeSlot ? ` • Khung giờ ${selectedAppointment.timeSlot}` : ''}
             </p>
           </div>
         </div>
@@ -711,7 +850,7 @@ export const DoctorExamPage: React.FC = () => {
             loading={publishing}
             onClick={() => void handleSaveOrPublish(true)}
           >
-            Công bố & Gửi kết quả
+            Công bố & Gửi kết quả • Ký số
           </Button>
         </div>
       </div>
@@ -762,6 +901,27 @@ export const DoctorExamPage: React.FC = () => {
         </Alert>
       )}
 
+      {/* Digital Signature Certificate & BHYT Summary */}
+      {digitalSignature && (
+        <div
+          data-testid="doctor-digital-signature-banner"
+          className="p-3.5 rounded-2xl bg-emerald-50/80 border border-emerald-300 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-950"
+        >
+          <div className="flex items-center gap-2">
+            <FileSignature className="h-4 w-4 text-emerald-700 shrink-0" />
+            <span>
+              <strong>Chứng thư Ký số Bác sĩ:</strong> {digitalSignature.signedByDoctorName} (
+              {digitalSignature.doctorCode}) • Serial:{' '}
+              <strong className="font-mono">{digitalSignature.certificateSerial}</strong> • Ký lúc{' '}
+              {formatDateTimeVN(digitalSignature.signedAt)}
+            </span>
+          </div>
+          <Badge variant="emerald" size="sm">
+            EMR đã khóa chỉnh sửa • Viện phí đã áp dụng BHYT
+          </Badge>
+        </div>
+      )}
+
       {/* Created invoices confirmation */}
       {createdInvoices.length > 0 && (
         <Alert variant="success" title="Đã đồng bộ hóa đơn thanh toán">
@@ -770,6 +930,9 @@ export const DoctorExamPage: React.FC = () => {
               <span key={inv.id} className="font-semibold">
                 {inv.invoiceCode} ({inv.invoiceType === 'HOSPITAL_FEE' ? 'Viện phí' : 'Đơn thuốc'}):{' '}
                 {formatCurrencyVND(inv.totalAmount)}
+                {inv.insuranceDiscount > 0
+                  ? ` (Đã trừ BHYT ${formatCurrencyVND(inv.insuranceDiscount)})`
+                  : ''}
               </span>
             ))}
           </div>
@@ -869,11 +1032,30 @@ export const DoctorExamPage: React.FC = () => {
                         {vitals.heartRate ?? '--'} bpm
                       </span>
                     </div>
-                    <div className="p-2.5 rounded-xl bg-[#EDF3FB] border border-[#C7D6EA]">
+                    <div
+                      className={`p-2.5 rounded-xl border ${
+                        typeof vitals.temperature === 'number' && vitals.temperature >= 38
+                          ? 'bg-rose-100 border-rose-400 text-rose-900'
+                          : 'bg-[#EDF3FB] border-[#C7D6EA]'
+                      }`}
+                    >
                       <span className="text-slate-600 block">Nhiệt độ</span>
-                      <span className="text-sm font-extrabold text-slate-900">
-                        {vitals.temperature ?? '--'} °C
-                      </span>
+                      <div className="flex items-center justify-between gap-1">
+                        <span
+                          className={`text-sm font-extrabold ${
+                            typeof vitals.temperature === 'number' && vitals.temperature >= 38
+                              ? 'text-rose-900'
+                              : 'text-slate-900'
+                          }`}
+                        >
+                          {vitals.temperature ?? '--'} °C
+                        </span>
+                        {typeof vitals.temperature === 'number' && vitals.temperature >= 38 && (
+                          <Badge variant="rose" size="sm">
+                            Sốt cao
+                          </Badge>
+                        )}
+                      </div>
                     </div>
                     <div className="p-2.5 rounded-xl bg-[#EDF3FB] border border-[#C7D6EA]">
                       <span className="text-slate-600 block">SpO2</span>
@@ -999,23 +1181,57 @@ export const DoctorExamPage: React.FC = () => {
                 />
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] font-semibold text-slate-600 mr-1">
-                  Gợi ý nhanh ICD-10:
-                </span>
-                {QUICK_ICD10.map((item) => (
-                  <button
-                    key={item.code}
-                    type="button"
-                    onClick={() => {
-                      setIcdCode(item.code);
-                      if (!diagnosis.trim()) setDiagnosis(item.label);
-                    }}
-                    className="px-2 py-1 rounded-lg bg-[#EDF3FB] hover:bg-[#DCEAFB] border border-[#C7D6EA] text-[11px] font-semibold text-slate-700 hover:text-[#1D5BB8] transition-colors"
-                  >
-                    {item.code} • {item.label}
-                  </button>
-                ))}
+              <div className="p-3 rounded-xl bg-[#F8FBFF] border border-[#C7D6EA] space-y-2">
+                <Input
+                  label="Tra cứu nhanh danh mục ICD-10 chuẩn (Tiếng Việt)"
+                  placeholder="Tra cứu danh mục ICD-10 (VD: J20.9, Viêm phế quản)..."
+                  value={icdQuery}
+                  onChange={(e) => setIcdQuery(e.target.value)}
+                  leftIcon={<Search className="h-4 w-4" />}
+                />
+                {icdQuery.trim() && (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {icdMatches.length === 0 ? (
+                      <span className="text-xs text-slate-500">
+                        Không tìm thấy mã ICD-10 khớp "{icdQuery}"
+                      </span>
+                    ) : (
+                      icdMatches.map((item) => (
+                        <button
+                          key={item.code}
+                          type="button"
+                          onClick={() => {
+                            setIcdCode(item.code);
+                            setDiagnosis(item.label);
+                            setIcdQuery('');
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-white hover:bg-[#DCEAFB] border border-[#9EC0EC] text-xs font-semibold text-[#15458E] transition-colors text-left"
+                        >
+                          <strong>{item.code}</strong> – {item.label}{' '}
+                          <span className="text-[10px] text-slate-500">({item.group})</span>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                )}
+                <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                  <span className="text-[11px] font-semibold text-slate-600 mr-1">
+                    Gợi ý nhanh ICD-10:
+                  </span>
+                  {QUICK_ICD10.map((item) => (
+                    <button
+                      key={item.code}
+                      type="button"
+                      onClick={() => {
+                        setIcdCode(item.code);
+                        if (!diagnosis.trim()) setDiagnosis(item.label);
+                      }}
+                      className="px-2 py-1 rounded-lg bg-[#EDF3FB] hover:bg-[#DCEAFB] border border-[#C7D6EA] text-[11px] font-semibold text-slate-700 hover:text-[#1D5BB8] transition-colors"
+                    >
+                      {item.code} • {item.label}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1172,17 +1388,44 @@ export const DoctorExamPage: React.FC = () => {
           {/* Lab Tests & Services */}
           <Card>
             <CardHeader className="py-3.5">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <FlaskConical className="h-4 w-4 text-[#1D5BB8]" />
                 <CardTitle className="text-sm sm:text-base">
                   Chỉ định Cận lâm sàng & Dịch vụ
                 </CardTitle>
+                {selectedAppointment.clinicalStage === 'WAITING_CLS' && (
+                  <Badge variant="amber" size="sm">
+                    Chờ kết quả CLS
+                  </Badge>
+                )}
+                {selectedAppointment.clinicalStage === 'CLS_READY' && (
+                  <Badge variant="emerald" size="sm">
+                    Đã có kết quả CLS
+                  </Badge>
+                )}
               </div>
-              {labTotalAmount > 0 && (
-                <Badge variant="blue">Phí DV: {formatCurrencyVND(labTotalAmount)}</Badge>
-              )}
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+                  onClick={() => void loadWorkspace()}
+                >
+                  Tải kết quả CLS
+                </Button>
+                {labTotalAmount > 0 && (
+                  <Badge variant="blue">Phí DV: {formatCurrencyVND(labTotalAmount)}</Badge>
+                )}
+              </div>
             </CardHeader>
             <CardContent className="p-5 space-y-4">
+              {selectedAppointment.clinicalStage === 'CLS_READY' && (
+                <Alert variant="success" title="Đã có kết quả CLS">
+                  Phòng Xét nghiệm & Chẩn đoán hình ảnh đã trả đầy đủ kết quả. Vui lòng xem chỉ số và phim chụp bên dưới.
+                </Alert>
+              )}
+
               <div className="flex flex-col sm:flex-row gap-2.5">
                 <div className="flex-1">
                   <Select
@@ -1206,6 +1449,16 @@ export const DoctorExamPage: React.FC = () => {
                   disabled={!selectedServiceToAdd}
                 >
                   Thêm chỉ định
+                </Button>
+                <Button
+                  type="button"
+                  variant="primary"
+                  leftIcon={<Send className="h-4 w-4" />}
+                  loading={dispatchingCls}
+                  disabled={labOrders.length === 0 || recordStatus === 'PUBLISHED'}
+                  onClick={() => void handleDispatchCls()}
+                >
+                  Gửi phiếu chỉ định CLS
                 </Button>
               </div>
 
@@ -1260,6 +1513,59 @@ export const DoctorExamPage: React.FC = () => {
                         </div>
                       </div>
 
+                      {order.metrics && order.metrics.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {order.metrics.map((m, mIdx) => (
+                            <span
+                              key={mIdx}
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11px] font-semibold ${
+                                m.flag === 'HIGH' || m.flag === 'LOW'
+                                  ? 'bg-rose-100 text-rose-800 border-rose-300'
+                                  : 'bg-white text-slate-700 border-slate-300'
+                              }`}
+                            >
+                              {m.name}: <strong>{m.value}</strong>
+                              {m.unit ? ` ${m.unit}` : ''}
+                              {m.flag === 'HIGH' ? ' ↑ Cao' : m.flag === 'LOW' ? ' ↓ Thấp' : ''}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
+                      {order.imageUrl && (
+                        <div className="flex flex-wrap items-center gap-3 p-2.5 rounded-xl bg-white border border-[#C7D6EA]">
+                          <img
+                            src={order.imageUrl}
+                            alt={order.imageCaption || order.testName}
+                            className="h-16 w-20 object-cover rounded border border-slate-300 bg-slate-900"
+                          />
+                          <div className="flex-1 min-w-0">
+                            <p className="text-xs font-bold text-slate-900 truncate">
+                              {order.imageCaption || 'Phim chụp chẩn đoán hình ảnh'}
+                            </p>
+                            {order.technicianName && (
+                              <p className="text-[11px] text-slate-500">
+                                KTV thực hiện: {order.technicianName}
+                              </p>
+                            )}
+                          </div>
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant="secondary"
+                            leftIcon={<FileImage className="h-3.5 w-3.5" />}
+                            onClick={() =>
+                              setXrayPreview({
+                                url: order.imageUrl!,
+                                caption: order.imageCaption || order.testName,
+                              })
+                            }
+                          >
+                            Xem phim X-quang
+                          </Button>
+                        </div>
+                      )}
+
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                         <Input
                           placeholder="Kết quả (VD: 6.2)"
@@ -1306,6 +1612,142 @@ export const DoctorExamPage: React.FC = () => {
                 value={imagingNotes}
                 onChange={(e) => setImagingNotes(e.target.value)}
               />
+            </CardContent>
+          </Card>
+
+          {/* Outpatient Nursing Orders & Follow-up Date Card */}
+          <Card>
+            <CardHeader className="py-3.5">
+              <div className="flex items-center gap-2">
+                <Clock className="h-4 w-4 text-[#1D5BB8]" />
+                <CardTitle className="text-sm sm:text-base">
+                  Y lệnh Điều dưỡng theo dõi tại chỗ & Hẹn tái khám
+                </CardTitle>
+              </div>
+              <Button
+                type="button"
+                size="xs"
+                variant="secondary"
+                disabled={recordStatus === 'PUBLISHED'}
+                onClick={handleAddAntipyreticOrder}
+              >
+                + Y lệnh hạ sốt theo dõi tại chỗ 30 phút
+              </Button>
+            </CardHeader>
+            <CardContent className="p-5 space-y-4">
+              {nursingOrders.length > 0 && (
+                <div className="space-y-2">
+                  {nursingOrders.map((ord, idx) => (
+                    <div
+                      key={ord.id}
+                      className="p-3 rounded-xl bg-amber-50/70 border border-amber-300 flex items-start justify-between gap-2 text-xs"
+                    >
+                      <div className="space-y-0.5">
+                        <p className="font-bold text-slate-900">
+                          {ord.title}{' '}
+                          {ord.monitoringMinutes ? (
+                            <span className="text-[#15458E]">
+                              ({ord.monitoringMinutes} phút)
+                            </span>
+                          ) : null}
+                        </p>
+                        {ord.medicationName && (
+                          <p className="text-slate-700">
+                            Thuốc: <strong>{ord.medicationName}</strong>{' '}
+                            {ord.dosage ? `— ${ord.dosage}` : ''}
+                          </p>
+                        )}
+                        {ord.instructions && <p className="text-slate-600">{ord.instructions}</p>}
+                      </div>
+                      {recordStatus !== 'PUBLISHED' && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setNursingOrders((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          className="p-1 rounded text-rose-600 hover:bg-rose-100"
+                          aria-label="Xóa y lệnh"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                <div className="md:col-span-9">
+                  <Input
+                    label="Thêm y lệnh điều dưỡng khác (tùy chọn)"
+                    placeholder="VD: Chườm ấm, uống bù điện giải Oresol..."
+                    value={customOrderTitle}
+                    onChange={(e) => setCustomOrderTitle(e.target.value)}
+                    disabled={recordStatus === 'PUBLISHED'}
+                  />
+                </div>
+                <div className="md:col-span-3">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="w-full"
+                    disabled={!customOrderTitle.trim() || recordStatus === 'PUBLISHED'}
+                    onClick={() => {
+                      if (!customOrderTitle.trim()) return;
+                      setNursingOrders((prev) => [
+                        ...prev,
+                        {
+                          id: `YL-${Date.now()}`,
+                          title: customOrderTitle.trim(),
+                          monitoringMinutes: 30,
+                          status: 'PENDING',
+                        },
+                      ]);
+                      setCustomOrderTitle('');
+                    }}
+                  >
+                    Thêm y lệnh
+                  </Button>
+                </div>
+              </div>
+
+              <div className="pt-2 border-t border-[#C7D6EA] grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                <div className="sm:col-span-6">
+                  <Input
+                    label="Ngày tái khám dự kiến"
+                    type="date"
+                    min={getTodayISODate()}
+                    value={followUpDate}
+                    onChange={(e) => setFollowUpDate(e.target.value)}
+                  />
+                </div>
+                <div className="sm:col-span-6 flex flex-wrap gap-2">
+                  {[5, 7].map((days) => (
+                    <Button
+                      key={days}
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => {
+                        const d = new Date();
+                        d.setDate(d.getDate() + days);
+                        const iso = d.toISOString().slice(0, 10);
+                        setFollowUpDate(iso);
+                        setFuDate(iso);
+                        if (!treatmentPlan.includes(`sau ${days} ngày`)) {
+                          setTreatmentPlan((prev) =>
+                            prev.trim()
+                              ? `${prev.trim()} • Tái khám sau ${days} ngày (${formatDateVN(iso)}).`
+                              : `Uống thuốc đủ liều, tái khám sau ${days} ngày (${formatDateVN(iso)}).`
+                          );
+                        }
+                      }}
+                    >
+                      +{days} ngày
+                    </Button>
+                  ))}
+                </div>
+              </div>
             </CardContent>
           </Card>
 
@@ -1357,16 +1799,18 @@ export const DoctorExamPage: React.FC = () => {
                         <p className="text-[11px] text-slate-600 truncate">
                           {med.genericName || med.code} • {med.dosageForm || med.unit}
                         </p>
-                        <div className="flex items-center justify-between mt-1 text-[11px]">
+                        <div className="flex items-center justify-between mt-1.5 text-[11px]">
                           <span className="font-bold text-[#1D5BB8]">
                             {formatCurrencyVND(med.unitPrice)}/{med.unit}
                           </span>
                           <span
                             className={
-                              outOfStock ? 'text-rose-800 font-bold' : 'text-slate-600'
+                              outOfStock
+                                ? 'px-1.5 py-0.5 rounded-md bg-rose-100 text-rose-800 border border-rose-300 font-bold'
+                                : 'px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold'
                             }
                           >
-                            Kho: {med.stockQuantity}
+                            {outOfStock ? 'Hết hàng' : `Còn hàng (${med.stockQuantity})`}
                           </span>
                         </div>
                         {hasAllergenMeta && (
@@ -1646,6 +2090,114 @@ export const DoctorExamPage: React.FC = () => {
               </Button>
             </div>
           </form>
+        )}
+      </Modal>
+
+      {/* Non-backdrop Floating Red Allergy Alert Popup */}
+      {highAllergyWarnings.length > 0 && allergyPopupDismissedKey !== highAllergyKey && (
+        <div
+          data-testid="allergy-block-popup"
+          role="alert"
+          className="fixed bottom-5 right-5 z-40 max-w-md w-[calc(100vw-2.5rem)] p-4 rounded-2xl bg-rose-600 text-white shadow-2xl border-2 border-rose-200 animate-in fade-in slide-in-from-bottom-4 duration-150"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-2 font-extrabold text-sm">
+              <ShieldAlert className="h-5 w-5 shrink-0 text-white" />
+              <span>CẢNH BÁO DỊ ỨNG NGHIÊM TRỌNG — CHẶN KÊ ĐƠN</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setAllergyPopupDismissedKey(highAllergyKey)}
+              className="p-1 rounded-lg hover:bg-rose-700 text-rose-100"
+              aria-label="Ẩn popup cảnh báo"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <div className="mt-2 space-y-1 text-xs text-rose-50">
+            {highAllergyWarnings.map((w) => (
+              <p key={w.medicineId}>
+                • <strong>{w.medicineName}</strong> trùng khớp tiền sử dị ứng:{' '}
+                <strong>{w.matchedAllergens.join(', ')}</strong>. Không được phép kê cho bệnh nhân!
+              </p>
+            ))}
+          </div>
+          <div className="mt-3 flex justify-end gap-2">
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              className="bg-white text-rose-700 border-white hover:bg-rose-50 font-bold"
+              onClick={handleRemoveHighAllergyDrugs}
+            >
+              Gỡ thuốc dị ứng ngay
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* Hard-Blocking Red Modal if Doctor Attempts to Publish with HIGH-risk Allergy */}
+      <Modal
+        open={allergyBlockModalOpen}
+        onClose={() => setAllergyBlockModalOpen(false)}
+        title="CHẶN THAO TÁC: THUỐC TRÙNG KHỚP DỊ ỨNG NẶNG"
+        description="Hệ thống an toàn thuốc nghiêm cấm ký số & công bố đơn thuốc chứa hoạt chất bệnh nhân dị ứng."
+        size="md"
+      >
+        <div data-testid="allergy-hard-block-modal" className="space-y-4">
+          <Alert variant="error" title="Phát hiện dị ứng mức độ NẶNG (HIGH)">
+            <ul className="space-y-1 list-disc list-inside text-xs mt-1">
+              {highAllergyWarnings.map((w) => (
+                <li key={w.medicineId}>
+                  <strong>{w.medicineName}</strong> — Dị nguyên khớp:{' '}
+                  <strong>{w.matchedAllergens.join(', ') || 'Không rõ'}</strong>
+                </li>
+              ))}
+            </ul>
+          </Alert>
+          <p className="text-xs text-slate-700">
+            Vui lòng bấm <strong>Gỡ thuốc gây dị ứng ngay</strong> và đổi sang phác đồ thay thế an toàn (ví dụ: nhóm Macrolide như Azithromycin) trước khi ký số hoàn tất khám.
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setAllergyBlockModalOpen(false)}
+            >
+              Đóng
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              onClick={handleRemoveHighAllergyDrugs}
+            >
+              Gỡ thuốc gây dị ứng ngay
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Zoomable X-Ray Film Viewer Modal */}
+      <Modal
+        open={Boolean(xrayPreview)}
+        onClose={() => setXrayPreview(null)}
+        title={xrayPreview?.caption || 'Xem phim Chẩn đoán hình ảnh'}
+        size="xl"
+      >
+        {xrayPreview && (
+          <div
+            data-testid="xray-viewer-modal"
+            className="bg-slate-950 rounded-2xl p-4 flex flex-col items-center justify-center gap-3"
+          >
+            <img
+              src={xrayPreview.url}
+              alt={xrayPreview.caption || 'Phim X-Quang'}
+              className="max-h-[75vh] w-auto object-contain rounded-lg border border-slate-700"
+            />
+            {xrayPreview.caption && (
+              <p className="text-xs text-slate-300 font-medium">{xrayPreview.caption}</p>
+            )}
+          </div>
         )}
       </Modal>
     </div>

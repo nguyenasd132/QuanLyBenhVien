@@ -87,15 +87,171 @@ export interface ChecklistData {
   items?: { label: string; checked: boolean }[];
 }
 
+export interface VitalsHistoryEntry {
+  recordedAt: string;
+  recordedByName: string;
+  note?: string | null;
+  vitals: VitalsData;
+}
+
+export interface LabMetricItem {
+  name: string;
+  value: string;
+  unit?: string;
+  normalRange?: string;
+  flag?: 'NORMAL' | 'HIGH' | 'LOW';
+}
+
 export interface LabOrderItem {
+  id?: string;
   serviceId?: string;
   testName: string;
   category?: string;
-  status: 'ORDERED' | 'COMPLETED';
+  status: 'ORDERED' | 'IN_PROGRESS' | 'COMPLETED';
   result?: string;
   normalRange?: string;
   unit?: string;
   notes?: string;
+  orderedAt?: string;
+  completedAt?: string;
+  technicianName?: string;
+  imageUrl?: string;
+  imageCaption?: string;
+  metrics?: LabMetricItem[];
+}
+
+export interface NursingOrderItem {
+  id: string;
+  title: string;
+  medicationName?: string | null;
+  dosage?: string | null;
+  monitoringMinutes?: number | null;
+  instructions?: string | null;
+  status: 'PENDING' | 'COMPLETED';
+  orderedAt?: string;
+  orderedByDoctorName?: string | null;
+  completedAt?: string | null;
+  completedByNurseName?: string | null;
+  executionNotes?: string | null;
+  followUpTemperature?: number | null;
+}
+
+export interface DigitalSignatureDto {
+  signedByDoctorId: string;
+  signedByDoctorName: string;
+  doctorCode: string;
+  signedAt: string;
+  certificateSerial: string;
+  signatureHash: string;
+}
+
+export interface AppointmentReviewDto {
+  id: string;
+  appointmentId: string;
+  patientId: string;
+  doctorId: string;
+  receptionRating: number;
+  doctorRating: number;
+  overallRating: number;
+  comment: string | null;
+  createdAt: string;
+}
+
+export interface BhytVerificationDto {
+  valid: boolean;
+  cardNumber: string;
+  coverageRate: number;
+  benefitGroup: string;
+  registeredFacility: string;
+  validFrom: string;
+  validTo: string;
+  message: string;
+}
+
+export interface ClinicLoadDto {
+  doctorId: string;
+  doctorCode: string;
+  doctorName: string;
+  doctorTitle: string | null;
+  specialty: string;
+  departmentId: string;
+  departmentName: string;
+  roomId: string | null;
+  roomName: string | null;
+  floor: string | null;
+  waitingCount: number;
+  inProgressCount: number;
+  completedCount: number;
+  totalCount: number;
+  maxPatients: number;
+  isAvailable: boolean;
+  loadStatus: 'LOW' | 'MEDIUM' | 'HIGH';
+}
+
+export interface ClsOrderTicketDto {
+  recordId: string;
+  recordCode: string;
+  orderKey: string;
+  orderIndex: number;
+  appointmentId: string;
+  appointmentCode: string;
+  appointmentDate: string;
+  patientId: string;
+  patientCode: string;
+  patientName: string;
+  patientPhone: string | null;
+  doctorId: string;
+  doctorName: string;
+  departmentName: string;
+  serviceId: string | null;
+  testName: string;
+  category: string;
+  status: 'ORDERED' | 'IN_PROGRESS' | 'COMPLETED';
+  result: string;
+  normalRange: string;
+  unit: string;
+  notes: string;
+  orderedAt: string | null;
+  completedAt: string | null;
+  technicianName: string | null;
+  imageUrl: string | null;
+  imageCaption: string | null;
+  metrics: LabMetricItem[];
+}
+
+export interface NursingOrderTicketDto {
+  recordId: string;
+  recordCode: string;
+  appointmentId: string;
+  appointmentCode: string;
+  appointmentDate: string;
+  appointmentStatus: string;
+  clinicalStage: string | null;
+  patientId: string;
+  patientCode: string;
+  patientName: string;
+  patientPhone: string | null;
+  doctorName: string;
+  departmentName: string;
+  diagnosis: string;
+  initialVitals: VitalsData | null;
+  vitalsHistory: VitalsHistoryEntry[];
+  nursingOrders: NursingOrderItem[];
+  invoicePaidCount: number;
+  invoiceTotalCount: number;
+}
+
+export interface MedicationReminderSlot {
+  id: string;
+  medicineName: string;
+  dosage: string;
+  frequencyLabel: string;
+  timeOfDay: string;
+  sessionLabel: 'Sáng' | 'Trưa' | 'Tối';
+  durationDays: number;
+  startDate: string;
+  endDate: string;
+  instructions: string;
 }
 
 export type AdmissionOrderStatus = 'PENDING' | 'ASSIGNED' | 'CANCELLED';
@@ -125,6 +281,9 @@ export interface SpecialtyResultsData {
   examFindings?: string;
   imagingNotes?: string;
   labOrders?: LabOrderItem[];
+  nursingOrders?: NursingOrderItem[];
+  digitalSignature?: DigitalSignatureDto | null;
+  followUpDate?: string | null;
   admission?: AdmissionOrderDto | null;
 }
 
@@ -233,6 +392,8 @@ export interface DoctorDto {
     name: string;
     floor: string | null;
   } | null;
+  averageRating?: number | null;
+  reviewCount?: number;
 }
 
 export interface NurseDto {
@@ -317,9 +478,19 @@ export interface NursingProcedureDto {
   nurseId: string;
   nurseName: string;
   vitals: VitalsData;
+  vitalsHistory?: VitalsHistoryEntry[];
   checklistData: ChecklistData;
   triageNotes: string | null;
   recordedAt: string;
+  routedAppointment?: {
+    appointmentId: string;
+    doctorId: string;
+    doctorName: string;
+    departmentName: string;
+    roomName: string | null;
+    queueNumber: number;
+    waitingPosition: number;
+  };
 }
 
 export interface AppointmentDto {
@@ -331,6 +502,8 @@ export interface AppointmentDto {
   patientPhone: string | null;
   patientGender: Gender | null;
   patientDateOfBirth: string | null;
+  patientInsuranceNumber?: string | null;
+  patientAllergies?: AllergyItem[];
   doctorId: string;
   doctorCode: string;
   doctorName: string;
@@ -344,7 +517,12 @@ export interface AppointmentDto {
   session: SessionType;
   queueNumber: number;
   estimatedTime: string;
+  timeSlot?: string | null;
+  bhytApplied?: boolean;
+  bhytCoverageRate?: number;
+  clinicalStage?: string | null;
   liveCurrentStt: number | null;
+  waitingPosition?: number | null;
   bookingType: BookingType;
   bookingFlow: string | null;
   status: AppointmentStatus;
@@ -359,6 +537,7 @@ export interface AppointmentDto {
   hasMedicalRecord: boolean;
   nursingProcedure?: NursingProcedureDto | null;
   medicalRecordId?: string | null;
+  review?: AppointmentReviewDto | null;
 }
 
 export interface MedicineDto {
@@ -451,6 +630,12 @@ export interface MedicalRecordDto {
   publishedAt: string | null;
   createdAt: string;
   vitals?: VitalsData | null;
+  vitalsHistory?: VitalsHistoryEntry[];
+  appointmentStatus?: AppointmentStatus;
+  clinicalStage?: string | null;
+  bhytApplied?: boolean;
+  bhytCoverageRate?: number;
+  review?: AppointmentReviewDto | null;
   prescription?: PrescriptionDto | null;
 }
 
@@ -510,6 +695,26 @@ export interface QrInfoDto {
   amount: number;
   transferContent: string;
   qrDataString: string;
+}
+
+export interface EInvoiceDto {
+  eInvoiceNumber: string;
+  invoiceId: string;
+  invoiceCode: string;
+  invoiceType: InvoiceType;
+  issuedAt: string;
+  hospitalName: string;
+  taxCode: string;
+  hospitalAddress: string;
+  buyerName: string;
+  buyerCode: string;
+  buyerPhone: string | null;
+  paymentMethod: PaymentMethod;
+  subtotal: number;
+  insuranceDiscount: number;
+  totalAmount: number;
+  verificationCode: string;
+  items: InvoiceItemDto[];
 }
 
 export interface BedDto {

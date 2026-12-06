@@ -11,7 +11,8 @@ export interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> 
 
 export const Input = React.forwardRef<HTMLInputElement, InputProps>(
   ({ label, error, hint, leftIcon, rightElement, className, id, ...props }, ref) => {
-    const inputId = id || props.name;
+    const autoId = React.useId();
+    const inputId = id || props.name || autoId;
     return (
       <div className="w-full">
         {label && (
@@ -65,7 +66,8 @@ export interface SelectProps extends React.SelectHTMLAttributes<HTMLSelectElemen
 
 export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
   ({ label, error, hint, options, children, className, id, ...props }, ref) => {
-    const selectId = id || props.name;
+    const autoId = React.useId();
+    const selectId = id || props.name || autoId;
     return (
       <div className="w-full">
         {label && (
@@ -110,7 +112,8 @@ export interface TextareaProps extends React.TextareaHTMLAttributes<HTMLTextArea
 
 export const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(
   ({ label, error, hint, className, id, ...props }, ref) => {
-    const textareaId = id || props.name;
+    const autoId = React.useId();
+    const textareaId = id || props.name || autoId;
     return (
       <div className="w-full">
         {label && (

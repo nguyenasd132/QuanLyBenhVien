@@ -66,15 +66,74 @@ export interface ChecklistData {
   items?: { label: string; checked: boolean }[];
 }
 
+export interface VitalsHistoryEntry {
+  recordedAt: string;
+  recordedByName: string;
+  note?: string | null;
+  vitals: VitalsData;
+}
+
+export interface LabMetricItem {
+  name: string;
+  value: string;
+  unit?: string;
+  normalRange?: string;
+  flag?: 'NORMAL' | 'HIGH' | 'LOW';
+}
+
 export interface LabOrderItem {
+  id?: string;
   serviceId?: string;
   testName: string;
   category?: string;
-  status: 'ORDERED' | 'COMPLETED';
+  status: 'ORDERED' | 'IN_PROGRESS' | 'COMPLETED';
   result?: string;
   normalRange?: string;
   unit?: string;
   notes?: string;
+  orderedAt?: string;
+  completedAt?: string;
+  technicianName?: string;
+  imageUrl?: string;
+  imageCaption?: string;
+  metrics?: LabMetricItem[];
+}
+
+export interface NursingOrderItem {
+  id: string;
+  title: string;
+  medicationName?: string | null;
+  dosage?: string | null;
+  monitoringMinutes?: number | null;
+  instructions?: string | null;
+  status: 'PENDING' | 'COMPLETED';
+  orderedAt: string;
+  orderedByDoctorName?: string | null;
+  completedAt?: string | null;
+  completedByNurseName?: string | null;
+  executionNotes?: string | null;
+  followUpTemperature?: number | null;
+}
+
+export interface DigitalSignatureJson {
+  signedByDoctorId: string;
+  signedByDoctorName: string;
+  doctorCode: string;
+  signedAt: string;
+  certificateSerial: string;
+  signatureHash: string;
+}
+
+export interface AppointmentReviewDto {
+  id: string;
+  appointmentId: string;
+  patientId: string;
+  doctorId: string;
+  receptionRating: number;
+  doctorRating: number;
+  overallRating: number;
+  comment: string | null;
+  createdAt: string;
 }
 
 export type AdmissionOrderStatus = 'PENDING' | 'ASSIGNED' | 'CANCELLED';
@@ -104,6 +163,9 @@ export interface SpecialtyResultsData {
   examFindings?: string;
   imagingNotes?: string;
   labOrders?: LabOrderItem[];
+  nursingOrders?: NursingOrderItem[];
+  digitalSignature?: DigitalSignatureJson | null;
+  followUpDate?: string | null;
   admission?: AdmissionOrderJson | null;
 }
 
@@ -133,6 +195,7 @@ export interface TriageDataJson {
   nurseId: string;
   nurseName: string;
   vitals: VitalsData;
+  vitalsHistory?: VitalsHistoryEntry[];
   checklistData: ChecklistData;
   triageNotes: string | null;
   recordedAt: string;

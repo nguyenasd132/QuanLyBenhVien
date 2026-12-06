@@ -58,6 +58,7 @@ interface AuthContextValue {
   isLoading: boolean;
   isAuthenticated: boolean;
   login: (email: string, password: string) => Promise<AuthUserDto>;
+  loginWithOtp: (phone: string, otp: string) => Promise<AuthUserDto>;
   register: (payload: RegisterPayload) => Promise<AuthUserDto>;
   logout: () => void;
   refreshUser: () => Promise<AuthUserDto | null>;
@@ -131,6 +132,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return res.user;
   }, []);
 
+  const loginWithOtp = useCallback(async (phone: string, otp: string) => {
+    const res = await authApi.verifyOtp(phone, otp);
+    setStoredToken(res.token);
+    setToken(res.token);
+    setUser(res.user);
+    return res.user;
+  }, []);
+
   const register = useCallback(async (payload: RegisterPayload) => {
     const res = await authApi.register(payload);
     setStoredToken(res.token);
@@ -146,11 +155,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       isLoading,
       isAuthenticated: Boolean(user && token),
       login,
+      loginWithOtp,
       register,
       logout,
       refreshUser,
     }),
-    [user, token, isLoading, login, register, logout, refreshUser]
+    [user, token, isLoading, login, loginWithOtp, register, logout, refreshUser]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

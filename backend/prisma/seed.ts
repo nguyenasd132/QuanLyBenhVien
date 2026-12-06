@@ -125,6 +125,15 @@ async function main() {
       departmentId: deptNoi.id
     }
   });
+  const room204 = await prisma.room.create({
+    data: {
+      code: 'P-204',
+      name: 'Phòng 204',
+      roomType: 'EXAMINATION',
+      floor: 'Tầng 2 - Khu A',
+      departmentId: deptNoi.id
+    }
+  });
   const room305 = await prisma.room.create({
     data: {
       code: 'P-305',
@@ -291,6 +300,19 @@ async function main() {
       yearsOfExperience: 10,
       consultationFee: 150000,
       bio: 'Nội soi Tai Mũi Họng, điều trị viêm xoang và viêm họng mạn tính.'
+    },
+    {
+      email: 'nam.doctor@antam.vn',
+      fullName: 'BS. Lê Hoàng Nam',
+      phone: '0909100008',
+      doctorCode: 'BS-008',
+      departmentId: deptNoi.id,
+      roomId: room204.id,
+      specialty: 'Nội tổng quát',
+      title: 'BS.CKI',
+      yearsOfExperience: 10,
+      consultationFee: 150000,
+      bio: 'Khám và điều trị bệnh lý hô hấp, nhiễm khuẩn nội khoa tổng quát tại Phòng 204.'
     }
   ];
 
@@ -951,6 +973,21 @@ async function main() {
         allergens: ['Corticosteroid'],
         conditions: ['Loét dạ dày', 'Đái tháo đường type 2'],
         warningText: 'Thận trọng bệnh nhân loét dạ dày hoặc tiểu đường'
+      }
+    },
+    {
+      code: 'TH-016',
+      name: 'Dextromethorphan 15mg (Giảm ho)',
+      genericName: 'Dextromethorphan HBr',
+      unit: 'viên',
+      unitPrice: 2000,
+      stockQuantity: 450,
+      dosageForm: 'Viên nén',
+      manufacturer: 'DHG Pharma',
+      contraindications: {
+        allergens: [],
+        conditions: ['Hen phế quản nặng'],
+        warningText: 'Thận trọng khi đang dùng thuốc ức chế MAO'
       }
     }
   ];

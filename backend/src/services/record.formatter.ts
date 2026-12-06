@@ -7,11 +7,15 @@ import { Prisma } from '@prisma/client';
 import {
   AdmissionOrderJson,
   AllergyWarningDto,
+  AppointmentReviewDto,
+  DigitalSignatureJson,
   EmergencyContact,
+  NursingOrderItem,
   PrescriptionItemJson,
   SpecialtyResultsData,
   TriageDataJson,
-  VitalsData
+  VitalsData,
+  VitalsHistoryEntry
 } from '../types';
 import { parseAllergies, parseChronicConditions } from '../utils/allergy';
 import { formatDateOnly } from '../utils/date';
@@ -35,7 +39,8 @@ export const APPOINTMENT_INCLUDE = {
     }
   },
   department: { select: { name: true } },
-  medicalRecord: { select: { id: true } }
+  medicalRecord: { select: { id: true } },
+  review: true
 } satisfies Prisma.AppointmentInclude;
 
 export type AppointmentWithRelations = Prisma.AppointmentGetPayload<{
@@ -66,7 +71,12 @@ export const RECORD_INCLUDE = {
       appointmentDate: true,
       session: true,
       queueNumber: true,
-      triageData: true
+      triageData: true,
+      status: true,
+      clinicalStage: true,
+      bhytApplied: true,
+      bhytCoverageRate: true,
+      review: true
     }
   },
   patient: { include: { user: { select: { fullName: true } } } },
@@ -94,6 +104,9 @@ export function parseTriageData(value: unknown): TriageDataJson | null {
     nurseId: typeof value.nurseId === 'string' ? value.nurseId : '',
     nurseName: typeof value.nurseName === 'string' ? value.nurseName : '',
     vitals: isRecord(value.vitals) ? (value.vitals as VitalsData) : {},
+    ...(Array.isArray(value.vitalsHistory)
+      ? { vitalsHistory: value.vitalsHistory.filter(isRecord) as unknown as VitalsHistoryEntry[] }
+      : {}),
     checklistData: isRecord(value.checklistData) ? value.checklistData : {},
     triageNotes: typeof value.triageNotes === 'string' ? value.triageNotes : null,
     recordedAt: typeof value.recordedAt === 'string' ? value.recordedAt : ''
@@ -133,15 +146,38 @@ export function parseAdmissionOrder(value: unknown): AdmissionOrderJson | undefi
   };
 }
 
+export function parseDigitalSignature(value: unknown): DigitalSignatureJson | undefined {
+  if (!isRecord(value) || typeof value.signatureHash !== 'string') return undefined;
+  return {
+    signedByDoctorId:
+      typeof value.signedByDoctorId === 'string' ? value.signedByDoctorId : '',
+    signedByDoctorName:
+      typeof value.signedByDoctorName === 'string' ? value.signedByDoctorName : '',
+    doctorCode: typeof value.doctorCode === 'string' ? value.doctorCode : '',
+    signedAt: typeof value.signedAt === 'string' ? value.signedAt : '',
+    certificateSerial: typeof value.certificateSerial === 'string' ? value.certificateSerial : '',
+    signatureHash: value.signatureHash
+  };
+}
+
 export function parseSpecialtyResults(value: unknown): SpecialtyResultsData {
   if (!isRecord(value)) return { labOrders: [] };
   const admission = parseAdmissionOrder(value.admission);
+  const digitalSignature = parseDigitalSignature(value.digitalSignature);
+  const nursingOrders = Array.isArray(value.nursingOrders)
+    ? (value.nursingOrders.filter(isRecord) as unknown as NursingOrderItem[])
+    : undefined;
   return {
     ...(typeof value.examFindings === 'string' ? { examFindings: value.examFindings } : {}),
     ...(typeof value.imagingNotes === 'string' ? { imagingNotes: value.imagingNotes } : {}),
     labOrders: Array.isArray(value.labOrders)
       ? (value.labOrders.filter(isRecord) as unknown as SpecialtyResultsData['labOrders'])
       : [],
+    ...(nursingOrders && nursingOrders.length > 0 ? { nursingOrders } : {}),
+    ...(digitalSignature ? { digitalSignature } : {}),
+    ...(typeof value.followUpDate === 'string' && value.followUpDate
+      ? { followUpDate: value.followUpDate }
+      : {}),
     ...(admission ? { admission } : {})
   };
 }
@@ -172,6 +208,8 @@ export function formatAppointment(
     patientPhone: apt.patient.user.phone,
     patientGender: apt.patient.gender,
     patientDateOfBirth: apt.patient.dateOfBirth ? formatDateOnly(apt.patient.dateOfBirth) : null,
+    patientInsuranceNumber: apt.patient.insuranceNumber ?? null,
+    patientAllergies: parseAllergies(apt.patient.allergies),
     doctorId: apt.doctorId,
     doctorCode: apt.doctor.doctorCode,
     doctorName: apt.doctor.user.fullName,
@@ -185,7 +223,12 @@ export function formatAppointment(
     session: apt.session,
     queueNumber: apt.queueNumber,
     estimatedTime: apt.estimatedTime,
+    timeSlot: apt.timeSlot ?? null,
+    bhytApplied: apt.bhytApplied,
+    bhytCoverageRate: apt.bhytCoverageRate,
+    clinicalStage: apt.clinicalStage ?? null,
     liveCurrentStt: options.liveCurrentStt ?? null,
+    waitingPosition: null,
     bookingType: apt.bookingType,
     bookingFlow: apt.bookingFlow,
     status: apt.status,
@@ -205,12 +248,26 @@ export function formatAppointment(
           nurseId: triage.nurseId,
           nurseName: triage.nurseName,
           vitals: triage.vitals,
+          ...(triage.vitalsHistory ? { vitalsHistory: triage.vitalsHistory } : {}),
           checklistData: triage.checklistData,
           triageNotes: triage.triageNotes,
           recordedAt: triage.recordedAt
         }
       : null,
-    medicalRecordId: apt.medicalRecord?.id ?? null
+    medicalRecordId: apt.medicalRecord?.id ?? null,
+    review: apt.review
+      ? ({
+          id: apt.review.id,
+          appointmentId: apt.review.appointmentId,
+          patientId: apt.review.patientId,
+          doctorId: apt.review.doctorId,
+          receptionRating: apt.review.receptionRating,
+          doctorRating: apt.review.doctorRating,
+          overallRating: apt.review.overallRating,
+          comment: apt.review.comment,
+          createdAt: apt.review.createdAt.toISOString()
+        } satisfies AppointmentReviewDto)
+      : null
   };
 }
 
@@ -314,6 +371,24 @@ export function formatMedicalRecord(r: RecordWithRelations) {
     publishedAt: toIso(r.publishedAt),
     createdAt: r.createdAt.toISOString(),
     vitals: triage?.vitals ?? null,
+    vitalsHistory: triage?.vitalsHistory ?? [],
+    appointmentStatus: r.appointment.status,
+    clinicalStage: r.appointment.clinicalStage ?? null,
+    bhytApplied: r.appointment.bhytApplied,
+    bhytCoverageRate: r.appointment.bhytCoverageRate,
+    review: r.appointment.review
+      ? {
+          id: r.appointment.review.id,
+          appointmentId: r.appointment.review.appointmentId,
+          patientId: r.appointment.review.patientId,
+          doctorId: r.appointment.review.doctorId,
+          receptionRating: r.appointment.review.receptionRating,
+          doctorRating: r.appointment.review.doctorRating,
+          overallRating: r.appointment.review.overallRating,
+          comment: r.appointment.review.comment,
+          createdAt: r.appointment.review.createdAt.toISOString()
+        }
+      : null,
     prescription: r.prescription ? formatPrescription(r.prescription) : null
   };
 }
