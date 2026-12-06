@@ -650,13 +650,19 @@ export const DoctorExamPage: React.FC = () => {
       {/* Real-time Drug Allergy Warning Alert */}
       {allergyWarnings.length > 0 && (
         <Alert
-          variant="error"
+          variant={allergyWarnings.some((w) => w.severity === 'HIGH') ? 'error' : 'warning'}
           title={`CẢNH BÁO TƯƠNG TÁC / DỊ ỨNG THUỐC (${allergyWarnings.length})`}
         >
           <ul className="space-y-1 mt-1 list-disc list-inside text-xs">
             {allergyWarnings.map((w) => (
-              <li key={w.medicineId}>
-                <strong>{w.medicineName}</strong> [{w.severity}]: {w.message}
+              <li
+                key={w.medicineId}
+                data-severity={w.severity}
+                className={w.severity === 'HIGH' ? 'text-rose-800' : 'text-amber-800'}
+              >
+                <strong>{w.medicineName}</strong>{' '}
+                [{w.severity === 'HIGH' ? 'NẶNG - Dị ứng' : 'TRUNG BÌNH - Chống chỉ định'}]:{' '}
+                {w.message}
                 {w.matchedAllergens.length > 0 && (
                   <span className="ml-1 font-semibold">
                     (Dị nguyên khớp: {w.matchedAllergens.join(', ')})
@@ -1165,13 +1171,18 @@ export const DoctorExamPage: React.FC = () => {
                     const hasWarn = allergyWarnings.find(
                       (w) => w.medicineId === item.medicineId
                     );
+                    const isHigh = hasWarn?.severity === 'HIGH';
                     return (
                       <div
                         key={item.medicineId}
+                        data-testid={`rx-item-${item.medicineId}`}
+                        data-severity={hasWarn?.severity ?? 'NONE'}
                         className={`p-3.5 rounded-xl border space-y-2.5 ${
-                          hasWarn
-                            ? 'bg-rose-50/70 border-rose-300'
-                            : 'bg-white border-[#C7D6EA]'
+                          !hasWarn
+                            ? 'bg-white border-[#C7D6EA]'
+                            : isHigh
+                              ? 'bg-rose-50/70 border-rose-300'
+                              : 'bg-amber-50/70 border-amber-300'
                         }`}
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1183,9 +1194,9 @@ export const DoctorExamPage: React.FC = () => {
                               ({formatCurrencyVND(item.unitPrice)}/{item.unit})
                             </span>
                             {hasWarn && (
-                              <Badge variant="rose" size="sm">
+                              <Badge variant={isHigh ? 'rose' : 'amber'} size="sm">
                                 <AlertTriangle className="h-3 w-3 mr-1" />
-                                Cảnh báo dị ứng
+                                {isHigh ? 'Dị ứng - Nặng' : 'Chống chỉ định - Trung bình'}
                               </Badge>
                             )}
                           </div>

@@ -6,6 +6,7 @@ import { authenticate, requireRole } from '../middleware/auth';
 import { asyncHandler } from '../middleware/errorHandler';
 import { validateBody, validateQuery } from '../middleware/validate';
 import * as appointmentService from '../services/appointment.service';
+import * as patientResultService from '../services/patient-result.service';
 import * as paymentService from '../services/payment.service';
 import {
   AllergyItem,
@@ -380,15 +381,44 @@ router.patch(
   })
 );
 
-/**
- * TODO - Các endpoint Cổng Bệnh nhân (`/api/patient`) còn lại:
- *
- * [TV3 - Kết quả khám & Đơn thuốc phía Bệnh nhân]:
- * - GET /api/patient/records
- * - GET /api/patient/records/:id
- * - GET /api/patient/prescriptions
- * - GET /api/patient/prescriptions/:id
- */
+// --- [TV3-05] Kết quả khám & Đơn thuốc phía Bệnh nhân (chỉ bệnh án đã công bố) ---
+router.get(
+  '/records',
+  asyncHandler(async (req: Request, res: Response) => {
+    const records = await patientResultService.listPatientRecords(req.user!.userId);
+    return sendSuccess(res, records, 200);
+  })
+);
+
+router.get(
+  '/records/:id',
+  asyncHandler(async (req: Request, res: Response) => {
+    const record = await patientResultService.getPatientRecordDetail(
+      req.user!.userId,
+      String(req.params.id)
+    );
+    return sendSuccess(res, record, 200);
+  })
+);
+
+router.get(
+  '/prescriptions',
+  asyncHandler(async (req: Request, res: Response) => {
+    const prescriptions = await patientResultService.listPatientPrescriptions(req.user!.userId);
+    return sendSuccess(res, prescriptions, 200);
+  })
+);
+
+router.get(
+  '/prescriptions/:id',
+  asyncHandler(async (req: Request, res: Response) => {
+    const prescription = await patientResultService.getPatientPrescriptionDetail(
+      req.user!.userId,
+      String(req.params.id)
+    );
+    return sendSuccess(res, prescription, 200);
+  })
+);
 
 // --- [TV4-04] Thanh toán QR / Tiền mặt phía Bệnh nhân ---
 router.get(

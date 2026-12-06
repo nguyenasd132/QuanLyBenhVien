@@ -294,7 +294,12 @@ export const BillingPage: React.FC = () => {
       ) : (
         <div className="space-y-4">
           {filteredInvoices.map((inv) => (
-            <Card key={inv.id} padding="md" className="space-y-4">
+            <Card
+              key={inv.id}
+              data-testid={`patient-invoice-${inv.invoiceCode}`}
+              padding="md"
+              className="space-y-4"
+            >
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">

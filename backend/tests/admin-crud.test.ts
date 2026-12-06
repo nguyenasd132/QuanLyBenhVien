@@ -197,7 +197,7 @@ describe('Admin Master Catalog & Facilities CRUD API (TV5-02 / TV5-03)', () => {
     expect(srvDelete.status).toBe(200);
   });
 
-  it('reads Doctors, Nurses & Schedules (TV5-03 GET) and confirms pending TV5 endpoints return 501', async () => {
+  it('reads Doctors, Nurses & Schedules (TV5-03 GET) and verifies TV5 dashboard, lookup & CSV export endpoints', async () => {
     const [docsRes, nursesRes, schedsRes] = await Promise.all([
       request(app).get('/api/admin/doctors').set(adminAuth()),
       request(app).get('/api/admin/nurses').set(adminAuth()),
@@ -214,17 +214,19 @@ describe('Admin Master Catalog & Facilities CRUD API (TV5-02 / TV5-03)', () => {
     expect(schedsRes.status).toBe(200);
     expect(Array.isArray(schedsRes.body.data)).toBe(true);
 
-    const pendingEndpoints = [
-      request(app).post('/api/admin/doctors').set(adminAuth()).send({}),
+    const [dashRes, apptsRes, patientsRes, csvRes, invalidDocCreate] = await Promise.all([
       request(app).get('/api/admin/dashboard').set(adminAuth()),
       request(app).get('/api/admin/appointments').set(adminAuth()),
       request(app).get('/api/admin/patients').set(adminAuth()),
-      request(app).get('/api/admin/reports/export').set(adminAuth())
-    ];
-    const pendingResults = await Promise.all(pendingEndpoints);
-    for (const r of pendingResults) {
-      expect(r.status).toBe(501);
-      expect(r.body.error.code).toBe('NOT_IMPLEMENTED');
-    }
+      request(app).get('/api/admin/reports/export?type=appointments').set(adminAuth()),
+      request(app).post('/api/admin/doctors').set(adminAuth()).send({})
+    ]);
+
+    expect(dashRes.status).toBe(200);
+    expect(dashRes.body.data.kpis).toBeDefined();
+    expect(apptsRes.status).toBe(200);
+    expect(patientsRes.status).toBe(200);
+    expect(csvRes.status).toBe(200);
+    expect(invalidDocCreate.status).toBe(400);
   });
 });

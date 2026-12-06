@@ -125,7 +125,7 @@ export const followUpSchema = z.object({
   date: dateStringSchema,
   session: sessionSchema,
   doctorId: uuidSchema.optional(),
-  chiefComplaint: optionalText(1000)
+  chiefComplaint: optionalText(500)
 });
 
 // ---------------------------------------------------------------------------

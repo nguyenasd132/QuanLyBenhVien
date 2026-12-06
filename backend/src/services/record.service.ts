@@ -3,9 +3,9 @@
  * bệnh án (specialty_results JSONB), kê đơn có cảnh báo dị ứng, tái khám, lịch trực.
  * Đối chiếu: backend/API_CONTRACT.md mục 3.5.
  *
- * Đã cài đặt: hàng đợi, gọi số tiếp theo (+ thông báo), cập nhật trạng thái lượt khám,
- * tiền sử bệnh nhân, đối chiếu dị ứng, xem/lưu/cập nhật bệnh án nháp + đơn thuốc.
- * Còn TODO (501): công bố kết quả + sinh hóa đơn, tái khám, lịch trực.
+ * Đã cài đặt đầy đủ 13 endpoint: hàng đợi, gọi số (+ thông báo), trạng thái lượt khám,
+ * tiền sử bệnh nhân, đối chiếu dị ứng, bệnh án + đơn thuốc, công bố nguyên tử sinh 2 hóa đơn,
+ * tái khám/chuyển khoa cấp STT, lịch trực theo buổi.
  */
 import { AppointmentStatus, Prisma } from '@prisma/client';
 import { prisma } from '../config/prisma';
@@ -31,8 +31,23 @@ import {
 } from '../types';
 import { checkPrescriptionAllergies } from '../utils/allergy';
 import { generateHospitalCode } from '../utils/codes';
-import { getTodayDateString, toDateOnly } from '../utils/date';
-import { AppError, badRequest, conflict, forbidden, notFound } from '../utils/errors';
+import {
+  addDays,
+  formatDateOnly,
+  getSessionBounds,
+  getTodayDateString,
+  toDateOnly
+} from '../utils/date';
+import { badRequest, conflict, forbidden, notFound } from '../utils/errors';
+import { createAppointmentForPatient } from './appointment.service';
+import {
+  buildHospitalFeeItems,
+  buildPrescriptionInvoiceItems,
+  computeInvoiceTotals,
+  formatInvoice,
+  INVOICE_INCLUDE,
+  InvoiceDto
+} from './invoice.formatter';
 import {
   APPOINTMENT_INCLUDE,
   AppointmentWithRelations,
@@ -41,15 +56,12 @@ import {
   formatPatientSummary,
   formatSchedule,
   parseAllergyWarnings,
+  parsePrescriptionItems,
   parseSpecialtyResults,
   RECORD_INCLUDE
 } from './record.formatter';
 
 type Tx = Prisma.TransactionClient;
-
-function notImplemented(feature: string): never {
-  throw new AppError(501, 'NOT_IMPLEMENTED', `${feature} (TV3) chưa được cài đặt`);
-}
 
 const WAITING_STATUSES: AppointmentStatus[] = ['BOOKED', 'CHECKED_IN'];
 const SESSIONS: SessionType[] = ['MORNING', 'AFTERNOON'];
@@ -486,7 +498,12 @@ async function savePrescription(
   return warnings;
 }
 
-async function buildSaveResponse(tx: Tx, recordId: string, allergyWarnings: AllergyWarningDto[]) {
+async function buildSaveResponse(
+  tx: Tx,
+  recordId: string,
+  allergyWarnings: AllergyWarningDto[],
+  invoices: InvoiceDto[] = []
+) {
   const record = await tx.medicalRecord.findUniqueOrThrow({
     where: { id: recordId },
     include: RECORD_INCLUDE
@@ -495,7 +512,7 @@ async function buildSaveResponse(tx: Tx, recordId: string, allergyWarnings: Alle
   return {
     medicalRecord,
     prescription: medicalRecord.prescription,
-    invoices: [] as unknown[],
+    invoices,
     allergyWarnings
   };
 }
@@ -515,11 +532,10 @@ export async function getRecordById(doctorUserId: string, recordId: string) {
 }
 
 /**
- * POST /api/doctor/records — lưu bệnh án nháp (triệu chứng, chẩn đoán ICD-10, kết quả chuyên khoa
+ * POST /api/doctor/records — lưu bệnh án (nháp, hoặc công bố luôn nếu `publish: true`) (triệu chứng, chẩn đoán ICD-10, kết quả chuyên khoa
  * & CLS JSONB) kèm đơn thuốc có cảnh báo dị ứng. Lượt khám đang chờ sẽ chuyển sang IN_PROGRESS.
  */
 export async function createRecord(doctorUserId: string, input: CreateRecordInput) {
-  if (input.publish) notImplemented('Công bố kết quả khám & sinh hóa đơn');
   const doctor = await getDoctorByUserId(doctorUserId);
 
   return prisma.$transaction(async (tx) => {
@@ -571,6 +587,10 @@ export async function createRecord(doctorUserId: string, input: CreateRecordInpu
         ? await savePrescription(tx, record, input.prescription)
         : [];
 
+    if (input.publish) {
+      const invoices = await publishInTx(tx, doctor, record.id);
+      return buildSaveResponse(tx, record.id, warnings, invoices);
+    }
     return buildSaveResponse(tx, record.id, warnings);
   });
 }
@@ -580,7 +600,6 @@ export async function createRecord(doctorUserId: string, input: CreateRecordInpu
  * `prescription`: bỏ qua = giữ nguyên; `null` hoặc `items: []` = xóa đơn; có items = thay thế đơn.
  */
 export async function updateRecord(doctorUserId: string, recordId: string, input: UpdateRecordInput) {
-  if (input.publish) notImplemented('Công bố kết quả khám & sinh hóa đơn');
   const doctor = await getDoctorByUserId(doctorUserId);
 
   return prisma.$transaction(async (tx) => {
@@ -629,65 +648,346 @@ export async function updateRecord(doctorUserId: string, recordId: string, input
       }
     }
 
+    if (input.publish) {
+      const invoices = await publishInTx(tx, doctor, record.id);
+      return buildSaveResponse(tx, record.id, warnings, invoices);
+    }
     return buildSaveResponse(tx, record.id, warnings);
   });
 }
 
+// ---------------------------------------------------------------------------
+// Công bố kết quả (nguyên tử)
+// ---------------------------------------------------------------------------
+
+type DoctorProfile = Awaited<ReturnType<typeof getDoctorByUserId>>;
+
 /**
- * POST /api/doctor/records/:id/publish
- * TODO (transaction):
- * - record.status → PUBLISHED, publishedAt = now
- * - Hóa đơn HOSPITAL_FEE: buildHospitalFeeItems(phí khám bác sĩ, dịch vụ trong specialtyResults.labOrders)
- * - Hóa đơn PRESCRIPTION (nếu có đơn): buildPrescriptionInvoiceItems(prescription.items)
- * - Tổng tiền: computeInvoiceTotals; trả về bằng formatInvoice (invoice.formatter.ts)
- * - appointment.status → COMPLETED; notification EXAM_RESULT cho bệnh nhân
+ * Công bố bệnh án trong transaction đang mở (dùng chung cho /publish và `publish: true`):
+ * 1. Khóa dòng bệnh án (FOR UPDATE) để chống công bố 2 lần đồng thời
+ * 2. Hóa đơn HOSPITAL_FEE: phí khám bác sĩ + dịch vụ CLS trong specialtyResults.labOrders
+ * 3. Hóa đơn PRESCRIPTION (nếu có đơn thuốc) — tách biệt, gắn prescriptionId để TV4 mở khóa đơn khi thu tiền
+ * 4. Bệnh án → PUBLISHED, lượt khám → COMPLETED, gửi thông báo EXAM_RESULT cho bệnh nhân
+ * Lỗi ở bất kỳ bước nào → rollback toàn bộ.
  */
-export async function publishRecord(doctorUserId: string, recordId: string): Promise<unknown> {
-  void doctorUserId;
-  void recordId;
-  return notImplemented('Công bố kết quả khám & sinh hóa đơn');
+async function publishInTx(tx: Tx, doctor: DoctorProfile, recordId: string): Promise<InvoiceDto[]> {
+  await tx.$queryRaw`SELECT id FROM medical_records WHERE id = ${recordId} FOR UPDATE`;
+
+  const record = await tx.medicalRecord.findUnique({
+    where: { id: recordId },
+    include: {
+      prescription: true,
+      appointment: { select: { id: true, status: true, startedAt: true } },
+      patient: { select: { userId: true } }
+    }
+  });
+  if (!record) throw notFound('Không tìm thấy hồ sơ khám');
+  if (record.doctorId !== doctor.id) throw forbidden('Bệnh án không thuộc bác sĩ này');
+  if (record.status === 'PUBLISHED') {
+    throw conflict('Bệnh án đã được công bố trước đó', { medicalRecordId: record.id }, 'ALREADY_PUBLISHED');
+  }
+  if (!record.diagnosis.trim()) throw badRequest('Cần nhập chẩn đoán trước khi công bố');
+  if (record.appointment.status === 'CANCELLED' || record.appointment.status === 'NO_SHOW') {
+    throw conflict(`Không thể công bố kết quả cho lượt khám ở trạng thái ${record.appointment.status}`);
+  }
+
+  const invoiceIds: string[] = [];
+
+  // (2) Hóa đơn viện phí
+  const existingFee = await tx.invoice.findFirst({
+    where: { appointmentId: record.appointmentId, invoiceType: 'HOSPITAL_FEE', status: { not: 'CANCELLED' } },
+    select: { id: true }
+  });
+  if (existingFee) {
+    invoiceIds.push(existingFee.id);
+  } else {
+    const labOrders = parseSpecialtyResults(record.specialtyResults).labOrders ?? [];
+    const serviceIds = [
+      ...new Set(labOrders.map((o) => o.serviceId).filter((id): id is string => Boolean(id)))
+    ];
+    const services = serviceIds.length
+      ? await tx.service.findMany({
+          where: { id: { in: serviceIds } },
+          select: { id: true, name: true, unitPrice: true }
+        })
+      : [];
+    const byId = new Map(services.map((sv) => [sv.id, sv]));
+    const items = buildHospitalFeeItems(
+      {
+        description: `Phí khám ${doctor.department.name} - ${doctor.doctorCode}`,
+        fee: doctor.consultationFee
+      },
+      serviceIds.map((id) => byId.get(id)).filter((sv): sv is NonNullable<typeof sv> => Boolean(sv))
+    );
+    const fee = await tx.invoice.create({
+      data: {
+        invoiceCode: generateHospitalCode('HD'),
+        patientId: record.patientId,
+        appointmentId: record.appointmentId,
+        invoiceType: 'HOSPITAL_FEE',
+        items: items as unknown as Prisma.InputJsonValue,
+        ...computeInvoiceTotals(items)
+      }
+    });
+    invoiceIds.push(fee.id);
+  }
+
+  // (3) Hóa đơn tiền thuốc
+  const rx = record.prescription;
+  const rxItems = parsePrescriptionItems(rx?.items);
+  if (rx && rxItems.length > 0) {
+    const existingRxInvoice = await tx.invoice.findUnique({
+      where: { prescriptionId: rx.id },
+      select: { id: true }
+    });
+    if (existingRxInvoice) {
+      invoiceIds.push(existingRxInvoice.id);
+    } else {
+      const items = buildPrescriptionInvoiceItems(rxItems);
+      const rxInvoice = await tx.invoice.create({
+        data: {
+          invoiceCode: generateHospitalCode('HD'),
+          patientId: record.patientId,
+          appointmentId: record.appointmentId,
+          prescriptionId: rx.id,
+          invoiceType: 'PRESCRIPTION',
+          items: items as unknown as Prisma.InputJsonValue,
+          ...computeInvoiceTotals(items)
+        }
+      });
+      invoiceIds.push(rxInvoice.id);
+    }
+  }
+
+  // (4) Trạng thái & thông báo
+  const now = new Date();
+  await tx.medicalRecord.update({
+    where: { id: record.id },
+    data: { status: 'PUBLISHED', publishedAt: now }
+  });
+  if (record.appointment.status !== 'COMPLETED') {
+    await tx.appointment.update({
+      where: { id: record.appointmentId },
+      data: {
+        status: 'COMPLETED',
+        completedAt: now,
+        startedAt: record.appointment.startedAt ?? now
+      }
+    });
+  }
+
+  const invoices = (
+    await tx.invoice.findMany({ where: { id: { in: invoiceIds } }, include: INVOICE_INCLUDE })
+  )
+    .map(formatInvoice)
+    .sort((a, b) => (a.invoiceType === b.invoiceType ? 0 : a.invoiceType === 'HOSPITAL_FEE' ? -1 : 1));
+  const total = invoices.reduce((sum, inv) => sum + inv.totalAmount, 0);
+
+  await tx.notification.create({
+    data: {
+      userId: record.patient.userId,
+      type: 'EXAM_RESULT',
+      title: `Đã có kết quả khám • ${record.recordCode}`,
+      message:
+        `${doctor.user.fullName} đã công bố kết quả khám: ${record.diagnosis}. ` +
+        `Bạn có ${invoices.length} hóa đơn cần thanh toán (tổng ${total.toLocaleString('vi-VN')}đ).`,
+      payload: {
+        medicalRecordId: record.id,
+        recordCode: record.recordCode,
+        appointmentId: record.appointmentId,
+        invoiceIds,
+        totalAmount: total
+      }
+    }
+  });
+
+  return invoices;
+}
+
+/** POST /api/doctor/records/:id/publish — công bố kết quả, sinh 2 hóa đơn tách biệt, hoàn tất lượt khám. */
+export async function publishRecord(doctorUserId: string, recordId: string) {
+  const doctor = await getDoctorByUserId(doctorUserId);
+  return prisma.$transaction(async (tx) => {
+    const invoices = await publishInTx(tx, doctor, recordId);
+    const res = await buildSaveResponse(tx, recordId, [], invoices);
+    return { ...res, allergyWarnings: res.prescription?.allergyWarnings ?? [] };
+  });
 }
 
 // ---------------------------------------------------------------------------
-// Tái khám & lịch trực
+// Tái khám / chuyển khoa
 // ---------------------------------------------------------------------------
 
 /**
- * POST /api/doctor/follow-up
- * TODO: cấp STT mới bằng SELECT ... FOR UPDATE trên doctor_schedules (bookingType FOLLOW_UP),
- *       computeEstimatedTime; doctorId mặc định = bác sĩ hiện tại (chuyển khoa nếu khác).
+ * POST /api/doctor/follow-up — đặt lịch tái khám (hoặc chuyển khoa nếu chọn bác sĩ khác).
+ * Dùng chung luồng cấp STT có khóa `SELECT ... FOR UPDATE` của TV2 (createAppointmentForPatient)
+ * để không trùng STT với lịch đặt online/walk-in.
  */
-export async function bookFollowUp(doctorUserId: string, input: FollowUpInput): Promise<unknown> {
-  void doctorUserId;
-  void input;
-  return notImplemented('Đặt lịch tái khám');
+export async function bookFollowUp(doctorUserId: string, input: FollowUpInput) {
+  const doctor = await getDoctorByUserId(doctorUserId);
+  const linked = await prisma.appointment.count({
+    where: { patientId: input.patientId, doctorId: doctor.id }
+  });
+  if (linked === 0) throw forbidden('Bệnh nhân không có lượt khám với bác sĩ này');
+
+  const targetDoctorId = input.doctorId ?? doctor.id;
+  const defaultComplaint =
+    targetDoctorId === doctor.id
+      ? `Tái khám theo chỉ định của ${doctor.user.fullName}`
+      : `Chuyển khoa theo chỉ định của ${doctor.user.fullName}`;
+
+  return createAppointmentForPatient(
+    input.patientId,
+    {
+      doctorId: targetDoctorId,
+      date: input.date,
+      session: input.session,
+      bookingFlow: 'FOLLOW_UP',
+      chiefComplaint: emptyToNull(input.chiefComplaint) ?? defaultComplaint
+    },
+    { bookingType: 'FOLLOW_UP', bookingFlow: 'FOLLOW_UP' }
+  );
 }
 
-/** GET /api/doctor/schedules — TODO: trả DoctorScheduleDto[] trong khoảng from..to. */
-export async function listSchedules(doctorUserId: string, query: ScheduleQuery): Promise<unknown> {
-  void doctorUserId;
-  void query;
-  return notImplemented('Xem lịch trực');
+// ---------------------------------------------------------------------------
+// Lịch trực theo buổi
+// ---------------------------------------------------------------------------
+
+const MAX_SCHEDULE_RANGE_DAYS = 92;
+
+async function countActiveAppointments(
+  tx: Tx,
+  doctorId: string,
+  date: Date,
+  session: SessionType
+) {
+  return tx.appointment.count({
+    where: { doctorId, appointmentDate: date, session, status: { not: 'CANCELLED' } }
+  });
 }
 
-/** POST /api/doctor/schedules — TODO: upsert theo (doctorId, date, session). */
-export async function upsertSchedule(
-  doctorUserId: string,
-  input: UpsertScheduleInput
-): Promise<unknown> {
-  void doctorUserId;
-  void input;
-  return notImplemented('Tạo/cập nhật lịch trực');
+function withDoctorInfo<T extends object>(dto: T, doctor: DoctorProfile) {
+  return { ...dto, doctorName: doctor.user.fullName, departmentName: doctor.department.name };
 }
 
-/** PATCH /api/doctor/schedules/:id — TODO: không cho maxPatients < lastQueueNumber đã cấp. */
+function scheduleUpdateData(input: UpdateScheduleInput) {
+  return {
+    ...(input.maxPatients !== undefined ? { maxPatients: input.maxPatients } : {}),
+    ...(input.avgMinutesPerPatient !== undefined
+      ? { avgMinutesPerPatient: input.avgMinutesPerPatient }
+      : {}),
+    ...(input.isAvailable !== undefined ? { isAvailable: input.isAvailable } : {}),
+    ...(input.notes !== undefined ? { notes: emptyToNull(input.notes) } : {})
+  };
+}
+
+function assertMaxPatients(maxPatients: number | undefined, active: number) {
+  if (maxPatients !== undefined && maxPatients < active) {
+    throw conflict(
+      `Buổi này đã có ${active} lượt đặt, không thể giảm giới hạn xuống ${maxPatients}`,
+      { bookedCount: active }
+    );
+  }
+}
+
+/** GET /api/doctor/schedules?from=&to= — mặc định 7 ngày kể từ hôm nay. */
+export async function listSchedules(doctorUserId: string, query: ScheduleQuery) {
+  const doctor = await getDoctorByUserId(doctorUserId);
+  const from = query.from ?? getTodayDateString();
+  const to = query.to ?? addDays(from, 6);
+  if (to < from) throw badRequest('Ngày kết thúc phải sau hoặc bằng ngày bắt đầu');
+  if (to > addDays(from, MAX_SCHEDULE_RANGE_DAYS)) {
+    throw badRequest(`Chỉ xem tối đa ${MAX_SCHEDULE_RANGE_DAYS} ngày mỗi lần`);
+  }
+  const range = { gte: toDateOnly(from), lte: toDateOnly(to) };
+
+  const [schedules, counts] = await Promise.all([
+    prisma.doctorSchedule.findMany({
+      where: { doctorId: doctor.id, scheduleDate: range },
+      orderBy: [{ scheduleDate: 'asc' }, { session: 'asc' }]
+    }),
+    prisma.appointment.groupBy({
+      by: ['appointmentDate', 'session'],
+      where: { doctorId: doctor.id, appointmentDate: range, status: { not: 'CANCELLED' } },
+      _count: { _all: true }
+    })
+  ]);
+  const countMap = new Map(
+    counts.map((c) => [`${formatDateOnly(c.appointmentDate)}_${c.session}`, c._count._all])
+  );
+
+  return schedules.map((s) =>
+    withDoctorInfo(
+      formatSchedule(s, countMap.get(`${formatDateOnly(s.scheduleDate)}_${s.session}`) ?? 0),
+      doctor
+    )
+  );
+}
+
+/** POST /api/doctor/schedules — tạo mới hoặc cập nhật buổi trực theo (bác sĩ, ngày, buổi). */
+export async function upsertSchedule(doctorUserId: string, input: UpsertScheduleInput) {
+  const doctor = await getDoctorByUserId(doctorUserId);
+  if (input.date < getTodayDateString()) throw badRequest('Không thể tạo lịch cho ngày đã qua');
+  const scheduleDate = toDateOnly(input.date);
+  const bounds = getSessionBounds(input.session);
+
+  return prisma.$transaction(async (tx) => {
+    const active = await countActiveAppointments(tx, doctor.id, scheduleDate, input.session);
+    assertMaxPatients(input.maxPatients, active);
+
+    const schedule = await tx.doctorSchedule.upsert({
+      where: {
+        doctorId_scheduleDate_session: {
+          doctorId: doctor.id,
+          scheduleDate,
+          session: input.session
+        }
+      },
+      create: {
+        doctorId: doctor.id,
+        scheduleDate,
+        session: input.session,
+        startTime: bounds.startTime,
+        endTime: bounds.endTime,
+        maxPatients: input.maxPatients ?? 20,
+        avgMinutesPerPatient: input.avgMinutesPerPatient ?? 12,
+        isAvailable: input.isAvailable ?? true,
+        notes: emptyToNull(input.notes) ?? null
+      },
+      update: scheduleUpdateData(input)
+    });
+    return withDoctorInfo(formatSchedule(schedule, active), doctor);
+  });
+}
+
+/** PATCH /api/doctor/schedules/:id — bật/tắt nhận đặt lịch, chỉnh giới hạn lượt & phút/lượt. */
 export async function updateSchedule(
   doctorUserId: string,
   scheduleId: string,
   input: UpdateScheduleInput
-): Promise<unknown> {
-  void doctorUserId;
-  void scheduleId;
-  void input;
-  return notImplemented('Cập nhật lịch trực');
+) {
+  const doctor = await getDoctorByUserId(doctorUserId);
+
+  return prisma.$transaction(async (tx) => {
+    const schedule = await tx.doctorSchedule.findUnique({ where: { id: scheduleId } });
+    if (!schedule) throw notFound('Không tìm thấy buổi trực');
+    if (schedule.doctorId !== doctor.id) throw forbidden('Buổi trực không thuộc bác sĩ này');
+    if (formatDateOnly(schedule.scheduleDate) < getTodayDateString()) {
+      throw badRequest('Không thể chỉnh sửa buổi trực đã qua');
+    }
+
+    const active = await countActiveAppointments(
+      tx,
+      doctor.id,
+      schedule.scheduleDate,
+      schedule.session
+    );
+    assertMaxPatients(input.maxPatients, active);
+
+    const updated = await tx.doctorSchedule.update({
+      where: { id: schedule.id },
+      data: scheduleUpdateData(input)
+    });
+    return withDoctorInfo(formatSchedule(updated, active), doctor);
+  });
 }

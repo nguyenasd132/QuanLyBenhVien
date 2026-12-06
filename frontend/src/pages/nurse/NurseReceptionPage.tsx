@@ -619,6 +619,9 @@ export const NurseReceptionPage: React.FC = () => {
                           {apt.nursingProcedure.vitals.heartRate ?? '--'} bpm • Nhiệt độ:{' '}
                           {apt.nursingProcedure.vitals.temperature ?? '--'}°C • SpO2:{' '}
                           {apt.nursingProcedure.vitals.spo2 ?? '--'}%
+                          {apt.nursingProcedure.vitals.bmi !== undefined
+                            ? ` • BMI: ${apt.nursingProcedure.vitals.bmi}`
+                            : ''}
                         </span>
                       </div>
                     )}
