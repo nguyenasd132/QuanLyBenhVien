@@ -1,28 +1,42 @@
+import path from 'path';
 import { defineConfig } from '@playwright/test';
 
 const isVisual = process.env.PW_VISUAL === '1';
+const isVideo = process.env.PW_VIDEO === '1';
+const slowMoMs = process.env.PW_SLOWMO
+  ? Number(process.env.PW_SLOWMO)
+  : isVideo
+    ? 600
+    : isVisual
+      ? 450
+      : 0;
+const reportDir = process.env.PW_REPORT_DIR
+  ? path.resolve(process.env.PW_REPORT_DIR)
+  : path.resolve(__dirname, 'playwright-report');
 
 export default defineConfig({
   testDir: './tests',
-  timeout: 45_000,
+  timeout: isVideo || isVisual ? 240_000 : 45_000,
   expect: { timeout: 10_000 },
   fullyParallel: false,
   workers: 1,
   retries: 0,
   reporter: [
     ['list'],
-    ['html', { open: 'never', outputFolder: 'playwright-report' }]
+    ['html', { open: 'never', outputFolder: reportDir }]
   ],
   use: {
     baseURL: process.env.E2E_BASE_URL || 'http://localhost:5173',
     channel: 'chrome',
     viewport: { width: 1366, height: 860 },
-    actionTimeout: 10_000,
+    actionTimeout: isVideo || isVisual ? 15_000 : 10_000,
     screenshot: 'on',
     trace: 'retain-on-failure',
-    video: 'off',
+    video: isVideo
+      ? { mode: 'on', size: { width: 1366, height: 860 } }
+      : 'off',
     launchOptions: {
-      slowMo: isVisual ? 450 : 0,
+      slowMo: Number.isFinite(slowMoMs) ? slowMoMs : 0,
       args: ['--disable-dev-shm-usage']
     }
   }

@@ -120,7 +120,9 @@ test.describe('Kịch bản 12: Toàn trình Khám chữa bệnh Ngoại trú 4 
   });
 
   test('Thực thi trọn vẹn Giai đoạn 1 -> 2 -> 3 -> 4 trên trình duyệt', async ({ page }, testInfo) => {
-    test.setTimeout(120_000);
+    test.setTimeout(
+      process.env.PW_VIDEO === '1' || process.env.PW_VISUAL === '1' ? 240_000 : 120_000
+    );
 
     // =========================================================================
     // GIAI ĐOẠN 1: Bệnh nhân đăng nhập OTP + Đặt lịch khung giờ 08:30 - 09:00 + BHYT

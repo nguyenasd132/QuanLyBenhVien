@@ -2,7 +2,9 @@ import fs from 'fs';
 import path from 'path';
 import { test, type Page, type TestInfo } from '@playwright/test';
 
-const SCREENSHOT_DIR = path.resolve(__dirname, '../../screenshots');
+const SCREENSHOT_DIR = process.env.PW_SCREENSHOT_DIR
+  ? path.resolve(process.env.PW_SCREENSHOT_DIR)
+  : path.resolve(__dirname, '../../screenshots');
 
 /**
  * Chạy 1 bước thao tác người dùng kèm chụp ảnh minh họa vào `e2e/screenshots/`
