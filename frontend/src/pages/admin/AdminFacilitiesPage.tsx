@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { BedDouble, Building2, DoorOpen, Edit3, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
+import { BedDouble, Building2, DoorOpen, Edit3, Plus, RefreshCw } from 'lucide-react';
 import { adminApi, apiClient } from '@/lib/api';
 import { formatCurrencyVND } from '@/lib/format';
+import { InpatientWardBoard } from '@/components/beds/InpatientWardBoard';
 import type { BedDto, BedStatus, DepartmentDto, RoomDto, RoomType } from '@/types';
 import {
   Badge,
-  BedStatusBadge,
   Button,
   EmptyState,
   Input,
@@ -28,8 +29,16 @@ const ROOM_TYPE_LABELS: Record<RoomType, string> = {
 
 export const AdminFacilitiesPage: React.FC = () => {
   const toast = useToast();
-  const [tab, setTab] = useState<'DEPARTMENTS' | 'ROOMS' | 'BEDS'>('DEPARTMENTS');
+  const [searchParams] = useSearchParams();
+  const tabParam = searchParams.get('tab');
+  const deptQueryParam = searchParams.get('departmentId') || undefined;
+
+  const [tab, setTab] = useState<'DEPARTMENTS' | 'ROOMS' | 'BEDS'>(() =>
+    tabParam === 'ROOMS' || tabParam === 'BEDS' ? tabParam : 'DEPARTMENTS'
+  );
   const [loading, setLoading] = useState<boolean>(true);
+  const [hasLoaded, setHasLoaded] = useState<boolean>(false);
+  const [boardRefreshSignal, setBoardRefreshSignal] = useState<number>(0);
 
   const [departments, setDepartments] = useState<DepartmentDto[]>([]);
   const [rooms, setRooms] = useState<RoomDto[]>([]);
@@ -72,6 +81,12 @@ export const AdminFacilitiesPage: React.FC = () => {
 
   const [saving, setSaving] = useState<boolean>(false);
 
+  useEffect(() => {
+    if (tabParam === 'DEPARTMENTS' || tabParam === 'ROOMS' || tabParam === 'BEDS') {
+      setTab(tabParam);
+    }
+  }, [tabParam]);
+
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
@@ -83,6 +98,7 @@ export const AdminFacilitiesPage: React.FC = () => {
       setDepartments(deptsRes);
       setRooms(roomsRes);
       setBeds(bedsRes);
+      setHasLoaded(true);
     } catch (err) {
       toast.error(
         'Không thể tải dữ liệu cơ sở vật chất',
@@ -156,6 +172,7 @@ export const AdminFacilitiesPage: React.FC = () => {
         toast.success('Đã tạo phòng mới');
       }
       setRoomModalOpen(false);
+      setBoardRefreshSignal((s) => s + 1);
       await loadAll();
     } catch (err) {
       toast.error(
@@ -199,6 +216,7 @@ export const AdminFacilitiesPage: React.FC = () => {
         toast.success('Đã thêm giường bệnh mới');
       }
       setBedModalOpen(false);
+      setBoardRefreshSignal((s) => s + 1);
       await loadAll();
     } catch (err) {
       toast.error(
@@ -214,6 +232,7 @@ export const AdminFacilitiesPage: React.FC = () => {
     try {
       await adminApi.deleteBed(bed.id);
       toast.info(`Đã xóa giường ${bed.bedNumber}`);
+      setBoardRefreshSignal((s) => s + 1);
       await loadAll();
     } catch (err) {
       toast.error(
@@ -231,8 +250,8 @@ export const AdminFacilitiesPage: React.FC = () => {
             Quản lý Khoa, Phòng & Giường bệnh
           </h2>
           <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Cấu hình cơ cấu chuyên khoa, phòng khám ngoại trú, phòng bệnh nội trú và danh sách
-            giường.
+            Cấu hình cơ cấu chuyên khoa, phòng khám ngoại trú, phòng bệnh nội trú và điều phối
+            giường toàn viện.
           </p>
         </div>
 
@@ -241,7 +260,10 @@ export const AdminFacilitiesPage: React.FC = () => {
             variant="outline"
             size="sm"
             leftIcon={<RefreshCw className="h-4 w-4" />}
-            onClick={() => void loadAll()}
+            onClick={() => {
+              setBoardRefreshSignal((s) => s + 1);
+              void loadAll();
+            }}
           >
             Làm mới
           </Button>
@@ -336,7 +358,7 @@ export const AdminFacilitiesPage: React.FC = () => {
           ]}
         />
 
-        {tab !== 'DEPARTMENTS' && (
+        {tab === 'ROOMS' && (
           <div className="w-full sm:w-60">
             <Select value={deptFilter} onChange={(e) => setDeptFilter(e.target.value)}>
               <option value="">Tất cả chuyên khoa</option>
@@ -350,7 +372,7 @@ export const AdminFacilitiesPage: React.FC = () => {
         )}
       </div>
 
-      {loading ? (
+      {loading && !hasLoaded ? (
         <Spinner label="Đang tải dữ liệu cơ sở vật chất..." />
       ) : tab === 'DEPARTMENTS' ? (
         <Table
@@ -491,75 +513,46 @@ export const AdminFacilitiesPage: React.FC = () => {
           ]}
         />
       ) : (
-        <Table
-          data={beds}
-          rowKey={(b) => b.id}
-          emptyState={<EmptyState title="Chưa có giường bệnh nào" />}
-          columns={[
-            {
-              key: 'bed',
-              header: 'Số giường',
-              render: (b) => <span className="font-bold text-slate-900">{b.bedNumber}</span>,
-            },
-            {
-              key: 'room',
-              header: 'Phòng / Khoa',
-              render: (b) => (
-                <div className="text-xs">
-                  <p className="font-semibold text-slate-800">{b.roomName}</p>
-                  <p className="text-slate-600">{b.departmentName}</p>
-                </div>
-              ),
-            },
-            {
-              key: 'status',
-              header: 'Trạng thái',
-              render: (b) => <BedStatusBadge status={b.status} />,
-            },
-            {
-              key: 'patient',
-              header: 'Bệnh nhân hiện tại',
-              render: (b) =>
-                b.currentPatient ? (
-                  <div className="text-xs">
-                    <p className="font-bold text-slate-900">{b.currentPatient.fullName}</p>
-                    <p className="text-slate-600">{b.currentPatient.patientCode}</p>
-                  </div>
-                ) : (
-                  <span className="text-xs text-slate-600">Trống</span>
-                ),
-            },
-            {
-              key: 'action',
-              header: '',
-              render: (b) => (
-                <div className="flex items-center gap-1.5 justify-end">
-                  <Button
-                    variant="outline"
-                    size="xs"
-                    leftIcon={<Edit3 className="h-3.5 w-3.5" />}
-                    onClick={() => {
-                      setEditingBed(b);
-                      setBedForm({
-                        bedNumber: b.bedNumber,
-                        roomId: b.roomId,
-                        status: b.status,
-                        notes: b.notes || '',
-                      });
-                      setBedModalOpen(true);
-                    }}
-                  >
-                    Sửa
-                  </Button>
-                  {b.status !== 'OCCUPIED' && (
-                    <Button variant="ghost" size="xs" onClick={() => void handleDeleteBed(b)}>
-                      <Trash2 className="h-3.5 w-3.5 text-rose-500" />
-                    </Button>
-                  )}
-                </div>
-              ),
-            },
-          ]}
+        <InpatientWardBoard
+          portal="ADMIN"
+          initialDepartmentId={deptQueryParam}
+          refreshSignal={boardRefreshSignal}
+          onDataMutated={() => void loadAll()}
+          onEditRoom={(roomId) => {
+            const rm = rooms.find((r) => r.id === roomId);
+            if (!rm) return;
+            setEditingRoom(rm);
+            setRoomForm({
+              code: rm.code,
+              name: rm.name,
+              roomType: rm.roomType,
+              floor: rm.floor || '',
+              departmentId: rm.departmentId,
+              isActive: rm.isActive,
+            });
+            setRoomModalOpen(true);
+          }}
+          onAddBedInRoom={(roomId) => {
+            setEditingBed(null);
+            setBedForm({
+              bedNumber: '',
+              roomId,
+              status: 'AVAILABLE',
+              notes: '',
+            });
+            setBedModalOpen(true);
+          }}
+          onEditBed={(b) => {
+            setEditingBed(b);
+            setBedForm({
+              bedNumber: b.bedNumber,
+              roomId: b.roomId,
+              status: b.status,
+              notes: b.notes || '',
+            });
+            setBedModalOpen(true);
+          }}
+          onDeleteBed={(b) => void handleDeleteBed(b)}
         />
       )}
 
@@ -702,9 +695,8 @@ export const AdminFacilitiesPage: React.FC = () => {
           </div>
           {editingBed?.status === 'OCCUPIED' ? (
             <div className="p-3 rounded-xl border border-[#9EC0EC] bg-[#DCEAFB]/70 text-xs text-[#15458E]">
-              Giường hiện <strong>đang có bệnh nhân nằm viện</strong>. Trạng thái giường không thể
-              chỉnh trực tiếp tại đây — vui lòng thực hiện Chuyển giường hoặc Xuất viện tại Cổng Điều
-              dưỡng.
+              Giường hiện <strong>đang có bệnh nhân nằm viện</strong>. Để thực hiện Chuyển giường
+              hoặc Xuất viện, vui lòng dùng nút thao tác trực tiếp ngay trên sơ đồ giường bệnh.
             </div>
           ) : (
             <Select

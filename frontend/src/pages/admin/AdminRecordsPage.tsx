@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  BedDouble,
   ChevronLeft,
   ChevronRight,
   Eye,
@@ -308,6 +309,39 @@ export const AdminRecordsPage: React.FC = () => {
                 {selectedRecord.departmentName})
               </p>
             </div>
+
+            {selectedRecord.specialtyResults?.admission?.required && (
+              <div className="p-3.5 rounded-xl border border-[#9EC0EC] bg-[#EDF3FB] space-y-1 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold text-[#15458E] inline-flex items-center gap-1.5">
+                    <BedDouble className="h-4 w-4 text-[#1D5BB8]" />
+                    Chỉ định nhập viện:{' '}
+                    {selectedRecord.specialtyResults.admission.departmentName || 'Khoa nội trú'}
+                  </span>
+                  <Badge
+                    variant={
+                      selectedRecord.specialtyResults.admission.status === 'ASSIGNED'
+                        ? 'emerald'
+                        : selectedRecord.specialtyResults.admission.status === 'CANCELLED'
+                          ? 'slate'
+                          : 'amber'
+                    }
+                    size="sm"
+                  >
+                    {selectedRecord.specialtyResults.admission.status === 'ASSIGNED'
+                      ? `Đã xếp giường ${selectedRecord.specialtyResults.admission.assignedBedNumber || ''}`
+                      : selectedRecord.specialtyResults.admission.status === 'CANCELLED'
+                        ? 'Đã hủy'
+                        : 'Chờ xếp phòng'}
+                  </Badge>
+                </div>
+                {selectedRecord.specialtyResults.admission.reason && (
+                  <p className="text-slate-700">
+                    Lý do: {selectedRecord.specialtyResults.admission.reason}
+                  </p>
+                )}
+              </div>
+            )}
 
             {selectedRecord.specialtyResults?.labOrders &&
               selectedRecord.specialtyResults.labOrders.length > 0 && (

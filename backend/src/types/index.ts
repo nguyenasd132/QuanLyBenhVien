@@ -77,10 +77,34 @@ export interface LabOrderItem {
   notes?: string;
 }
 
+export type AdmissionOrderStatus = 'PENDING' | 'ASSIGNED' | 'CANCELLED';
+export type AdmissionPriority = 'NORMAL' | 'URGENT';
+
+export interface AdmissionOrderJson {
+  required: boolean;
+  status: AdmissionOrderStatus;
+  departmentId: string;
+  departmentName?: string;
+  priority: AdmissionPriority;
+  reason?: string | null;
+  requestedAt: string;
+  requestedByDoctorId: string;
+  requestedByDoctorName?: string;
+  assignedBedId?: string | null;
+  assignedBedNumber?: string | null;
+  assignedRoomName?: string | null;
+  assignedAt?: string | null;
+  assignedByUserId?: string | null;
+  assignedByName?: string | null;
+  assignmentMode?: 'MANUAL' | 'AUTO' | null;
+  cancelReason?: string | null;
+}
+
 export interface SpecialtyResultsData {
   examFindings?: string;
   imagingNotes?: string;
   labOrders?: LabOrderItem[];
+  admission?: AdmissionOrderJson | null;
 }
 
 export interface MedicineContraindications {
@@ -144,6 +168,11 @@ export interface BedAssignmentHistoryJson {
   id: string;
   patientId: string;
   assignedByNurseId: string | null;
+  assignedByUserId?: string | null;
+  assignedByName?: string | null;
+  assignedByRole?: Role | null;
+  assignmentMode?: 'MANUAL' | 'AUTO';
+  admissionRecordId?: string | null;
   action: 'ADMIT' | 'TRANSFER_IN' | 'TRANSFER_OUT' | 'DISCHARGE';
   admittedAt: string | null;
   dischargedAt: string | null;

@@ -10,6 +10,7 @@
 import { AppointmentStatus, Prisma } from '@prisma/client';
 import { prisma } from '../config/prisma';
 import {
+  AdmissionOrderInput,
   AppointmentStatusInput,
   CallNextInput,
   CheckAllergiesInput,
@@ -18,11 +19,13 @@ import {
   PrescriptionInput,
   QueueQuery,
   ScheduleQuery,
+  UpdateRecordAdmissionInput,
   UpdateRecordInput,
   UpdateScheduleInput,
   UpsertScheduleInput
 } from '../schemas/doctor.schema';
 import {
+  AdmissionOrderJson,
   AllergyWarningDto,
   LabOrderItem,
   PrescriptionItemJson,
@@ -55,6 +58,7 @@ import {
   formatMedicalRecord,
   formatPatientSummary,
   formatSchedule,
+  parseAdmissionOrder,
   parseAllergyWarnings,
   parsePrescriptionItems,
   parseSpecialtyResults,
@@ -379,14 +383,97 @@ export async function checkAllergies(
 // Bệnh án & đơn thuốc
 // ---------------------------------------------------------------------------
 
+async function resolveAdmissionOrder(
+  tx: Tx,
+  doctor: DoctorProfile,
+  existingAdmission: AdmissionOrderJson | null | undefined,
+  inputAdmission: AdmissionOrderInput | null | undefined
+): Promise<AdmissionOrderJson | undefined> {
+  if (inputAdmission === undefined) {
+    return existingAdmission ?? undefined;
+  }
+  if (inputAdmission === null || inputAdmission.required === false) {
+    if (existingAdmission?.status === 'ASSIGNED') {
+      throw conflict('Bệnh nhân đã được xếp giường nội trú từ chỉ định này, không thể hủy');
+    }
+    return undefined;
+  }
+  if (existingAdmission?.status === 'ASSIGNED') {
+    return existingAdmission;
+  }
+
+  const targetDeptId = inputAdmission.departmentId || doctor.department.id;
+  const dept = await tx.department.findUnique({
+    where: { id: targetDeptId },
+    select: { id: true, name: true, isActive: true }
+  });
+  if (!dept || !dept.isActive) {
+    throw notFound('Không tìm thấy khoa nội trú được chỉ định');
+  }
+
+  return {
+    required: true,
+    status: 'PENDING',
+    departmentId: dept.id,
+    departmentName: dept.name,
+    priority: inputAdmission.priority ?? 'NORMAL',
+    reason: emptyToNull(inputAdmission.reason) ?? null,
+    requestedAt:
+      existingAdmission?.status === 'PENDING'
+        ? existingAdmission.requestedAt
+        : new Date().toISOString(),
+    requestedByDoctorId: doctor.id,
+    requestedByDoctorName: doctor.user.fullName
+  };
+}
+
+async function notifyNursesOfAdmissionOrder(
+  tx: Tx,
+  record: { id: string; recordCode: string; patientId: string },
+  patient: { patientCode: string; user: { fullName: string } },
+  admission: AdmissionOrderJson
+) {
+  let nurses = await tx.nurse.findMany({
+    where: { departmentId: admission.departmentId, user: { isActive: true } },
+    select: { userId: true },
+    take: 10
+  });
+  if (nurses.length === 0) {
+    nurses = await tx.nurse.findMany({
+      where: { user: { isActive: true } },
+      select: { userId: true },
+      take: 10
+    });
+  }
+  if (nurses.length === 0) return;
+
+  const prefix = admission.priority === 'URGENT' ? '[KHẨN CẤP] ' : '';
+  await tx.notification.createMany({
+    data: nurses.map((n) => ({
+      userId: n.userId,
+      type: 'SYSTEM',
+      title: `${prefix}Chỉ định nhập viện mới • ${patient.user.fullName}`,
+      message: `${admission.requestedByDoctorName ?? 'Bác sĩ'} chỉ định bệnh nhân ${patient.user.fullName} (${patient.patientCode}) nhập viện vào khoa ${admission.departmentName ?? ''}.${admission.reason ? ` Lý do: ${admission.reason}` : ''}`,
+      payload: {
+        medicalRecordId: record.id,
+        recordCode: record.recordCode,
+        patientId: record.patientId,
+        departmentId: admission.departmentId,
+        priority: admission.priority
+      }
+    }))
+  });
+}
+
 /**
  * Dựng specialty_results JSONB: kiểm tra dịch vụ CLS tồn tại, và bổ sung các dịch vụ trong
  * `orderedServiceIds` chưa có trong `labOrders` thành chỉ định mới (ORDERED).
  */
 async function buildSpecialtyResults(
   tx: Tx,
-  base: SpecialtyResultsData,
-  orderedServiceIds: string[]
+  base: { examFindings?: string; imagingNotes?: string; labOrders?: LabOrderItem[] },
+  orderedServiceIds: string[],
+  resolvedAdmission?: AdmissionOrderJson
 ): Promise<SpecialtyResultsData> {
   const labOrders: LabOrderItem[] = [...(base.labOrders ?? [])];
   const ids = [
@@ -420,7 +507,8 @@ async function buildSpecialtyResults(
   return {
     ...(base.examFindings ? { examFindings: base.examFindings } : {}),
     ...(base.imagingNotes ? { imagingNotes: base.imagingNotes } : {}),
-    labOrders
+    labOrders,
+    ...(resolvedAdmission ? { admission: resolvedAdmission } : {})
   };
 }
 
@@ -541,7 +629,10 @@ export async function createRecord(doctorUserId: string, input: CreateRecordInpu
   return prisma.$transaction(async (tx) => {
     const apt = await tx.appointment.findUnique({
       where: { id: input.appointmentId },
-      include: { medicalRecord: { select: { id: true } } }
+      include: {
+        medicalRecord: { select: { id: true } },
+        patient: { select: { id: true, patientCode: true, user: { select: { fullName: true } } } }
+      }
     });
     if (!apt) throw notFound('Không tìm thấy lượt khám');
     if (apt.doctorId !== doctor.id) throw forbidden('Lượt khám không thuộc bác sĩ này');
@@ -554,10 +645,17 @@ export async function createRecord(doctorUserId: string, input: CreateRecordInpu
       });
     }
 
+    const rawAdmission =
+      input.admissionOrder !== undefined
+        ? input.admissionOrder
+        : input.specialtyResults?.admission;
+    const resolvedAdmission = await resolveAdmissionOrder(tx, doctor, undefined, rawAdmission);
+
     const specialtyResults = await buildSpecialtyResults(
       tx,
       input.specialtyResults ?? {},
-      input.orderedServiceIds ?? []
+      input.orderedServiceIds ?? [],
+      resolvedAdmission
     );
 
     const record = await tx.medicalRecord.create({
@@ -574,6 +672,10 @@ export async function createRecord(doctorUserId: string, input: CreateRecordInpu
         specialtyResults: specialtyResults as unknown as Prisma.InputJsonValue
       }
     });
+
+    if (resolvedAdmission?.status === 'PENDING') {
+      await notifyNursesOfAdmissionOrder(tx, record, apt.patient, resolvedAdmission);
+    }
 
     if (WAITING_STATUSES.includes(apt.status)) {
       await tx.appointment.update({
@@ -605,7 +707,10 @@ export async function updateRecord(doctorUserId: string, recordId: string, input
   return prisma.$transaction(async (tx) => {
     const record = await tx.medicalRecord.findUnique({
       where: { id: recordId },
-      include: { prescription: { include: { invoice: { select: { id: true } } } } }
+      include: {
+        prescription: { include: { invoice: { select: { id: true } } } },
+        patient: { select: { id: true, patientCode: true, user: { select: { fullName: true } } } }
+      }
     });
     if (!record) throw notFound('Không tìm thấy hồ sơ khám');
     if (record.doctorId !== doctor.id) throw forbidden('Bệnh án không thuộc bác sĩ này');
@@ -620,16 +725,43 @@ export async function updateRecord(doctorUserId: string, recordId: string, input
     if (input.icdCode !== undefined) data.icdCode = emptyToNull(input.icdCode);
     if (input.clinicalNotes !== undefined) data.clinicalNotes = emptyToNull(input.clinicalNotes);
     if (input.treatmentPlan !== undefined) data.treatmentPlan = emptyToNull(input.treatmentPlan);
-    if (input.specialtyResults !== undefined || (input.orderedServiceIds?.length ?? 0) > 0) {
-      const base = input.specialtyResults ?? parseSpecialtyResults(record.specialtyResults);
+
+    const existingSpecialty = parseSpecialtyResults(record.specialtyResults);
+    const existingAdmission = existingSpecialty.admission ?? parseAdmissionOrder(undefined);
+    const inputAdmission =
+      input.admissionOrder !== undefined
+        ? input.admissionOrder
+        : input.specialtyResults?.admission;
+
+    let newlyPendingAdmission: AdmissionOrderJson | undefined;
+    if (
+      input.specialtyResults !== undefined ||
+      (input.orderedServiceIds?.length ?? 0) > 0 ||
+      input.admissionOrder !== undefined
+    ) {
+      const base = input.specialtyResults ?? existingSpecialty;
+      const resolvedAdmission = await resolveAdmissionOrder(
+        tx,
+        doctor,
+        existingAdmission,
+        inputAdmission
+      );
+      if (resolvedAdmission?.status === 'PENDING' && existingAdmission?.status !== 'PENDING') {
+        newlyPendingAdmission = resolvedAdmission;
+      }
       data.specialtyResults = (await buildSpecialtyResults(
         tx,
         base,
-        input.orderedServiceIds ?? []
+        input.orderedServiceIds ?? [],
+        resolvedAdmission
       )) as unknown as Prisma.InputJsonValue;
     }
+
     if (Object.keys(data).length > 0) {
       await tx.medicalRecord.update({ where: { id: record.id }, data });
+    }
+    if (newlyPendingAdmission) {
+      await notifyNursesOfAdmissionOrder(tx, record, record.patient, newlyPendingAdmission);
     }
 
     let warnings: AllergyWarningDto[];
@@ -812,6 +944,107 @@ export async function publishRecord(doctorUserId: string, recordId: string) {
     const res = await buildSaveResponse(tx, recordId, [], invoices);
     return { ...res, allergyWarnings: res.prescription?.allergyWarnings ?? [] };
   });
+}
+
+/**
+ * PATCH /api/doctor/records/:id/admission — cập nhật chỉ định nhập viện (cho phép trên cả bệnh án nháp & đã công bố),
+ * trừ khi đã xếp giường nội trú (`ASSIGNED`).
+ */
+export async function updateRecordAdmission(
+  doctorUserId: string,
+  recordId: string,
+  input: UpdateRecordAdmissionInput
+) {
+  const doctor = await getDoctorByUserId(doctorUserId);
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM medical_records WHERE id = ${recordId} FOR UPDATE`;
+    const record = await tx.medicalRecord.findUnique({
+      where: { id: recordId },
+      include: {
+        patient: { select: { id: true, patientCode: true, user: { select: { fullName: true } } } }
+      }
+    });
+    if (!record) throw notFound('Không tìm thấy hồ sơ khám');
+    if (record.doctorId !== doctor.id) throw forbidden('Bệnh án không thuộc bác sĩ này');
+
+    const currentSpecialty = parseSpecialtyResults(record.specialtyResults);
+    const resolvedAdmission = await resolveAdmissionOrder(
+      tx,
+      doctor,
+      currentSpecialty.admission,
+      input
+    );
+
+    const nextSpecialty: SpecialtyResultsData = {
+      ...(currentSpecialty.examFindings ? { examFindings: currentSpecialty.examFindings } : {}),
+      ...(currentSpecialty.imagingNotes ? { imagingNotes: currentSpecialty.imagingNotes } : {}),
+      labOrders: currentSpecialty.labOrders ?? [],
+      ...(resolvedAdmission ? { admission: resolvedAdmission } : {})
+    };
+
+    const updated = await tx.medicalRecord.update({
+      where: { id: record.id },
+      data: { specialtyResults: nextSpecialty as unknown as Prisma.InputJsonValue },
+      include: RECORD_INCLUDE
+    });
+
+    if (
+      resolvedAdmission?.status === 'PENDING' &&
+      currentSpecialty.admission?.status !== 'PENDING'
+    ) {
+      await notifyNursesOfAdmissionOrder(tx, updated, record.patient, resolvedAdmission);
+    }
+
+    return formatMedicalRecord(updated);
+  });
+}
+
+/** GET /api/doctor/inpatient-departments — danh sách chuyên khoa kèm số giường trống/tổng để bác sĩ chỉ định nhập viện. */
+export async function listInpatientDepartments() {
+  const [departments, beds] = await Promise.all([
+    prisma.department.findMany({
+      where: { isActive: true },
+      select: { id: true, code: true, name: true },
+      orderBy: { name: 'asc' }
+    }),
+    prisma.bed.findMany({
+      select: { departmentId: true, status: true }
+    })
+  ]);
+
+  const counts = new Map<
+    string,
+    { total: number; occupied: number; available: number; maintenance: number }
+  >();
+  for (const b of beds) {
+    let entry = counts.get(b.departmentId);
+    if (!entry) {
+      entry = { total: 0, occupied: 0, available: 0, maintenance: 0 };
+      counts.set(b.departmentId, entry);
+    }
+    entry.total += 1;
+    if (b.status === 'OCCUPIED') entry.occupied += 1;
+    else if (b.status === 'AVAILABLE') entry.available += 1;
+    else if (b.status === 'MAINTENANCE') entry.maintenance += 1;
+  }
+
+  return departments
+    .map((d) => {
+      const c = counts.get(d.id) ?? { total: 0, occupied: 0, available: 0, maintenance: 0 };
+      return {
+        departmentId: d.id,
+        departmentCode: d.code,
+        departmentName: d.name,
+        ...c,
+        occupancyRate: c.total > 0 ? Math.round((c.occupied / c.total) * 100) : 0
+      };
+    })
+    .sort((a, b) => {
+      const aHas = a.total > 0 ? 1 : 0;
+      const bHas = b.total > 0 ? 1 : 0;
+      if (aHas !== bHas) return bHas - aHas;
+      return a.departmentName.localeCompare(b.departmentName, 'vi');
+    });
 }
 
 // ---------------------------------------------------------------------------

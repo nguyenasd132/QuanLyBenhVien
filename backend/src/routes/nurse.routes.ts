@@ -365,7 +365,8 @@ const optionalTrimmed = (maxLength = 255) =>
     .transform((v) => (v ? v : undefined));
 
 export const searchPatientsQuerySchema = z.object({
-  search: z.string().trim().optional()
+  search: z.string().trim().optional(),
+  excludeAdmitted: z.enum(['true', 'false']).optional()
 });
 
 export const listReceptionAppointmentsQuerySchema = z.object({
@@ -505,30 +506,9 @@ function parseOptionalDob(rawDob?: string): Date | null {
 // ---------------------------------------------------------------------------
 
 async function handleSearchPatients(req: Request, res: Response) {
-  const { search } = req.query as z.infer<typeof searchPatientsQuerySchema>;
-  const keyword = search?.trim();
-
-  const where: Prisma.PatientWhereInput = keyword
-    ? {
-        OR: [
-          { patientCode: { contains: keyword, mode: 'insensitive' } },
-          { nationalId: { contains: keyword, mode: 'insensitive' } },
-          { insuranceNumber: { contains: keyword, mode: 'insensitive' } },
-          { user: { fullName: { contains: keyword, mode: 'insensitive' } } },
-          { user: { phone: { contains: keyword, mode: 'insensitive' } } },
-          { user: { email: { contains: keyword, mode: 'insensitive' } } }
-        ]
-      }
-    : {};
-
-  const patients = await prisma.patient.findMany({
-    where,
-    include: PATIENT_SUMMARY_INCLUDE,
-    orderBy: [{ createdAt: 'desc' }],
-    take: 50
-  });
-
-  return sendSuccess(res, patients.map(mapPatientToSummaryDto), 200);
+  const { search, excludeAdmitted } = req.query as z.infer<typeof searchPatientsQuerySchema>;
+  const data = await bedService.searchPatientsFuzzy(search, excludeAdmitted === 'true');
+  return sendSuccess(res, data, 200);
 }
 
 async function handleListReceptionAppointments(req: Request, res: Response) {
@@ -1298,6 +1278,14 @@ router.get(
   })
 );
 router.post(
+  '/beds/auto-admit',
+  validateBody(bedService.autoAdmitBedSchema),
+  asyncHandler(async (req: Request, res: Response) => {
+    const bed = await bedService.autoAdmitPatient(req.user!.userId, req.body);
+    return sendSuccess(res, bed, 200);
+  })
+);
+router.post(
   '/beds/:id/admit',
   validateBody(bedService.admitBedSchema),
   asyncHandler(async (req: Request, res: Response) => {
@@ -1351,6 +1339,41 @@ router.patch(
   asyncHandler(async (req: Request, res: Response) => {
     const bed = await bedService.updateBedStatus(req.params.id, req.body);
     return sendSuccess(res, bed, 200);
+  })
+);
+
+router.get(
+  '/admission-requests',
+  validateQuery(bedService.listAdmissionRequestsQuerySchema),
+  asyncHandler(async (req: Request, res: Response) => {
+    const data = await bedService.listAdmissionRequests(
+      req.query as bedService.ListAdmissionRequestsQuery
+    );
+    return sendSuccess(res, data, 200);
+  })
+);
+router.post(
+  '/admission-requests/:id/assign',
+  validateBody(bedService.assignAdmissionRequestSchema),
+  asyncHandler(async (req: Request, res: Response) => {
+    const data = await bedService.assignAdmissionRequest(
+      req.user!.userId,
+      req.params.id,
+      req.body
+    );
+    return sendSuccess(res, data, 200);
+  })
+);
+router.post(
+  '/admission-requests/:id/cancel',
+  validateBody(bedService.cancelAdmissionRequestSchema),
+  asyncHandler(async (req: Request, res: Response) => {
+    const data = await bedService.cancelAdmissionRequest(
+      req.user!.userId,
+      req.params.id,
+      req.body
+    );
+    return sendSuccess(res, data, 200);
   })
 );
 

@@ -32,7 +32,9 @@ import {
   updateScheduleSchema,
   updateServiceSchema
 } from '../schemas/admin.schemas';
+import { z } from 'zod';
 import * as adminService from '../services/admin.service';
+import * as bedService from '../services/bed.service';
 import { sendError, sendSuccess } from '../utils/response';
 
 const router = Router();
@@ -41,6 +43,11 @@ router.use(authenticate, requireRole('ADMIN'));
 
 /** Lấy và kiểm tra :id (UUID); ZodError sẽ được errorHandler trả về 400. */
 const getId = (req: Request) => idParamSchema.parse(req.params).id;
+
+const searchBedPatientsQuerySchema = z.object({
+  search: z.string().trim().optional(),
+  excludeAdmitted: z.enum(['true', 'false']).optional()
+});
 
 /* Dashboard*/
 router.get(
@@ -168,11 +175,68 @@ router.get(
   )
 );
 
+router.get(
+  '/beds/overview',
+  validateQuery(bedService.listBedsQuerySchema),
+  asyncHandler(async (req: Request, res: Response) =>
+    sendSuccess(res, await bedService.listBedsWithStats(req.query as bedService.ListBedsQuery))
+  )
+);
+
+router.get(
+  '/beds/patients',
+  validateQuery(searchBedPatientsQuerySchema),
+  asyncHandler(async (req: Request, res: Response) => {
+    const { search, excludeAdmitted } = req.query as z.infer<typeof searchBedPatientsQuerySchema>;
+    return sendSuccess(res, await bedService.searchPatientsFuzzy(search, excludeAdmitted === 'true'));
+  })
+);
+
 router.post(
   '/beds',
   validateBody(createBedSchema),
   asyncHandler(async (req: Request, res: Response) =>
     sendSuccess(res, await adminService.createBed(req.body), 201)
+  )
+);
+
+router.post(
+  '/beds/auto-admit',
+  validateBody(bedService.autoAdmitBedSchema),
+  asyncHandler(async (req: Request, res: Response) =>
+    sendSuccess(res, await bedService.autoAdmitPatient(req.user!.userId, req.body))
+  )
+);
+
+router.post(
+  '/beds/:id/admit',
+  validateBody(bedService.admitBedSchema),
+  asyncHandler(async (req: Request, res: Response) =>
+    sendSuccess(res, await bedService.admitPatientToBed(req.user!.userId, getId(req), req.body))
+  )
+);
+
+router.post(
+  '/beds/:id/transfer',
+  validateBody(bedService.transferBedSchema),
+  asyncHandler(async (req: Request, res: Response) =>
+    sendSuccess(res, await bedService.transferPatientBed(req.user!.userId, getId(req), req.body))
+  )
+);
+
+router.post(
+  '/beds/:id/discharge',
+  validateBody(bedService.dischargeBedSchema),
+  asyncHandler(async (req: Request, res: Response) =>
+    sendSuccess(res, await bedService.dischargePatientFromBed(req.user!.userId, getId(req), req.body))
+  )
+);
+
+router.patch(
+  '/beds/:id/status',
+  validateBody(bedService.updateBedStatusSchema),
+  asyncHandler(async (req: Request, res: Response) =>
+    sendSuccess(res, await bedService.updateBedStatus(getId(req), req.body))
   )
 );
 
@@ -188,6 +252,40 @@ router.delete(
   '/beds/:id',
   asyncHandler(async (req: Request, res: Response) =>
     sendSuccess(res, await adminService.deleteBed(getId(req)))
+  )
+);
+
+/* Chỉ định nhập viện từ Bác sĩ */
+router.get(
+  '/admission-requests',
+  validateQuery(bedService.listAdmissionRequestsQuerySchema),
+  asyncHandler(async (req: Request, res: Response) =>
+    sendSuccess(
+      res,
+      await bedService.listAdmissionRequests(req.query as bedService.ListAdmissionRequestsQuery)
+    )
+  )
+);
+
+router.post(
+  '/admission-requests/:id/assign',
+  validateBody(bedService.assignAdmissionRequestSchema),
+  asyncHandler(async (req: Request, res: Response) =>
+    sendSuccess(
+      res,
+      await bedService.assignAdmissionRequest(req.user!.userId, getId(req), req.body)
+    )
+  )
+);
+
+router.post(
+  '/admission-requests/:id/cancel',
+  validateBody(bedService.cancelAdmissionRequestSchema),
+  asyncHandler(async (req: Request, res: Response) =>
+    sendSuccess(
+      res,
+      await bedService.cancelAdmissionRequest(req.user!.userId, getId(req), req.body)
+    )
   )
 );
 

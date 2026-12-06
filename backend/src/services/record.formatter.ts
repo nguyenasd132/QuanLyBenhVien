@@ -5,6 +5,7 @@
  */
 import { Prisma } from '@prisma/client';
 import {
+  AdmissionOrderJson,
   AllergyWarningDto,
   EmergencyContact,
   PrescriptionItemJson,
@@ -99,14 +100,49 @@ export function parseTriageData(value: unknown): TriageDataJson | null {
   };
 }
 
+export function parseAdmissionOrder(value: unknown): AdmissionOrderJson | undefined {
+  if (!isRecord(value) || typeof value.required !== 'boolean') return undefined;
+  const status =
+    value.status === 'PENDING' || value.status === 'ASSIGNED' || value.status === 'CANCELLED'
+      ? value.status
+      : 'PENDING';
+  const priority = value.priority === 'URGENT' ? 'URGENT' : 'NORMAL';
+  return {
+    required: value.required,
+    status,
+    departmentId: typeof value.departmentId === 'string' ? value.departmentId : '',
+    departmentName: typeof value.departmentName === 'string' ? value.departmentName : undefined,
+    priority,
+    reason: typeof value.reason === 'string' ? value.reason : null,
+    requestedAt: typeof value.requestedAt === 'string' ? value.requestedAt : new Date().toISOString(),
+    requestedByDoctorId:
+      typeof value.requestedByDoctorId === 'string' ? value.requestedByDoctorId : '',
+    requestedByDoctorName:
+      typeof value.requestedByDoctorName === 'string' ? value.requestedByDoctorName : undefined,
+    assignedBedId: typeof value.assignedBedId === 'string' ? value.assignedBedId : null,
+    assignedBedNumber: typeof value.assignedBedNumber === 'string' ? value.assignedBedNumber : null,
+    assignedRoomName: typeof value.assignedRoomName === 'string' ? value.assignedRoomName : null,
+    assignedAt: typeof value.assignedAt === 'string' ? value.assignedAt : null,
+    assignedByUserId: typeof value.assignedByUserId === 'string' ? value.assignedByUserId : null,
+    assignedByName: typeof value.assignedByName === 'string' ? value.assignedByName : null,
+    assignmentMode:
+      value.assignmentMode === 'AUTO' || value.assignmentMode === 'MANUAL'
+        ? value.assignmentMode
+        : null,
+    cancelReason: typeof value.cancelReason === 'string' ? value.cancelReason : null
+  };
+}
+
 export function parseSpecialtyResults(value: unknown): SpecialtyResultsData {
   if (!isRecord(value)) return { labOrders: [] };
+  const admission = parseAdmissionOrder(value.admission);
   return {
-    examFindings: typeof value.examFindings === 'string' ? value.examFindings : undefined,
-    imagingNotes: typeof value.imagingNotes === 'string' ? value.imagingNotes : undefined,
+    ...(typeof value.examFindings === 'string' ? { examFindings: value.examFindings } : {}),
+    ...(typeof value.imagingNotes === 'string' ? { imagingNotes: value.imagingNotes } : {}),
     labOrders: Array.isArray(value.labOrders)
       ? (value.labOrders.filter(isRecord) as unknown as SpecialtyResultsData['labOrders'])
-      : []
+      : [],
+    ...(admission ? { admission } : {})
   };
 }
 

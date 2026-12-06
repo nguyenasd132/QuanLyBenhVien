@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import {
   Activity,
   AlertTriangle,
+  BedDouble,
   FileText,
   FlaskConical,
   Pill,
@@ -270,6 +271,40 @@ export const ExamResultsPage: React.FC = () => {
                       </div>
                     )}
                   </div>
+
+                  {/* Inpatient Admission Status */}
+                  {selectedRecord.specialtyResults?.admission?.required && (
+                    <div className="p-3.5 rounded-xl border border-[#9EC0EC] bg-[#EDF3FB] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs sm:text-sm">
+                      <div className="space-y-0.5">
+                        <p className="font-bold text-[#15458E] inline-flex items-center gap-1.5">
+                          <BedDouble className="h-4 w-4 text-[#1D5BB8]" />
+                          Chỉ định nhập viện nội trú:{' '}
+                          {selectedRecord.specialtyResults.admission.departmentName || 'Khoa nội trú'}
+                        </p>
+                        {selectedRecord.specialtyResults.admission.reason && (
+                          <p className="text-xs text-slate-700">
+                            Lý do: {selectedRecord.specialtyResults.admission.reason}
+                          </p>
+                        )}
+                      </div>
+                      <Badge
+                        variant={
+                          selectedRecord.specialtyResults.admission.status === 'ASSIGNED'
+                            ? 'emerald'
+                            : selectedRecord.specialtyResults.admission.status === 'CANCELLED'
+                              ? 'slate'
+                              : 'amber'
+                        }
+                        size="sm"
+                      >
+                        {selectedRecord.specialtyResults.admission.status === 'ASSIGNED'
+                          ? `Đã xếp phòng ${selectedRecord.specialtyResults.admission.assignedRoomName || ''} • Giường ${selectedRecord.specialtyResults.admission.assignedBedNumber || ''}`
+                          : selectedRecord.specialtyResults.admission.status === 'CANCELLED'
+                            ? 'Đã hủy nhập viện'
+                            : 'Chờ điều dưỡng xếp phòng'}
+                      </Badge>
+                    </div>
+                  )}
 
                   {/* Lab Orders */}
                   {selectedRecord.specialtyResults?.labOrders &&

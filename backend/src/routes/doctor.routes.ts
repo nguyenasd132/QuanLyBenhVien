@@ -11,6 +11,7 @@ import {
   idParamSchema,
   queueQuerySchema,
   scheduleQuerySchema,
+  updateRecordAdmissionSchema,
   updateRecordSchema,
   updateScheduleSchema,
   upsertScheduleSchema
@@ -30,6 +31,14 @@ const userId = (req: Request) => req.user!.userId;
 const paramId = (req: Request) => idParamSchema.parse(req.params).id;
 
 // --- Hàng đợi & lượt khám --------------------------------------------------
+router.get(
+  '/inpatient-departments',
+  asyncHandler(async (_req: Request, res: Response) => {
+    const data = await recordService.listInpatientDepartments();
+    return sendSuccess(res, data);
+  })
+);
+
 router.get(
   '/queue',
   validateQuery(queueQuerySchema),
@@ -98,6 +107,15 @@ router.put(
   validateBody(updateRecordSchema),
   asyncHandler(async (req: Request, res: Response) => {
     const data = await recordService.updateRecord(userId(req), paramId(req), req.body);
+    return sendSuccess(res, data);
+  })
+);
+
+router.patch(
+  '/records/:id/admission',
+  validateBody(updateRecordAdmissionSchema),
+  asyncHandler(async (req: Request, res: Response) => {
+    const data = await recordService.updateRecordAdmission(userId(req), paramId(req), req.body);
     return sendSuccess(res, data);
   })
 );

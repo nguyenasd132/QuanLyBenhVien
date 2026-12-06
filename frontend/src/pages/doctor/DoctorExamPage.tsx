@@ -4,6 +4,7 @@ import {
   Activity,
   AlertTriangle,
   ArrowLeft,
+  BedDouble,
   CalendarPlus,
   CheckCircle2,
   ClipboardList,
@@ -30,8 +31,11 @@ import {
   getTodayISODate,
 } from '@/lib/format';
 import type {
+  AdmissionOrderDto,
+  AdmissionPriority,
   AllergyWarningDto,
   AppointmentDto,
+  DepartmentBedStatsDto,
   DoctorDto,
   InvoiceDto,
   LabOrderItem,
@@ -104,6 +108,7 @@ export const DoctorExamPage: React.FC = () => {
   const [servicesCatalog, setServicesCatalog] = useState<ServiceDto[]>([]);
   const [medicinesCatalog, setMedicinesCatalog] = useState<MedicineDto[]>([]);
   const [doctorsList, setDoctorsList] = useState<DoctorDto[]>([]);
+  const [inpatientDepts, setInpatientDepts] = useState<DepartmentBedStatsDto[]>([]);
 
   // Examination form state
   const [existingRecordId, setExistingRecordId] = useState<string | null>(null);
@@ -115,6 +120,14 @@ export const DoctorExamPage: React.FC = () => {
   const [treatmentPlan, setTreatmentPlan] = useState<string>('');
   const [examFindings, setExamFindings] = useState<string>('');
   const [imagingNotes, setImagingNotes] = useState<string>('');
+
+  // Admission order state
+  const [admissionRequired, setAdmissionRequired] = useState<boolean>(false);
+  const [admissionDeptId, setAdmissionDeptId] = useState<string>('');
+  const [admissionPriority, setAdmissionPriority] = useState<AdmissionPriority>('NORMAL');
+  const [admissionReason, setAdmissionReason] = useState<string>('');
+  const [existingAdmission, setExistingAdmission] = useState<AdmissionOrderDto | null>(null);
+  const [updatingAdmission, setUpdatingAdmission] = useState<boolean>(false);
 
   // Lab orders
   const [labOrders, setLabOrders] = useState<LabOrderItem[]>([]);
@@ -157,6 +170,12 @@ export const DoctorExamPage: React.FC = () => {
     setExamFindings(rec.specialtyResults?.examFindings || '');
     setImagingNotes(rec.specialtyResults?.imagingNotes || '');
     setLabOrders(rec.specialtyResults?.labOrders || []);
+    const adm = rec.specialtyResults?.admission || null;
+    setExistingAdmission(adm);
+    setAdmissionRequired(Boolean(adm?.required));
+    if (adm?.departmentId) setAdmissionDeptId(adm.departmentId);
+    setAdmissionPriority(adm?.priority || 'NORMAL');
+    setAdmissionReason(adm?.reason || '');
     if (rec.prescription) {
       setRxNotes(rec.prescription.notes || '');
       setRxItems(
@@ -181,31 +200,47 @@ export const DoctorExamPage: React.FC = () => {
     }
   }, []);
 
-  const resetFormForAppointment = useCallback((apt: AppointmentDto) => {
-    setExistingRecordId(null);
-    setRecordStatus(null);
-    setSymptoms(apt.chiefComplaint || '');
-    setDiagnosis('');
-    setIcdCode('');
-    setClinicalNotes('');
-    setTreatmentPlan('');
-    setExamFindings('');
-    setImagingNotes('');
-    setLabOrders([]);
-    setRxNotes('');
-    setRxItems([]);
-    setAllergyWarnings([]);
-    setCreatedInvoices([]);
-  }, []);
+  const resetFormForAppointment = useCallback(
+    (apt: AppointmentDto, deptsList?: DepartmentBedStatsDto[]) => {
+      setExistingRecordId(null);
+      setRecordStatus(null);
+      setSymptoms(apt.chiefComplaint || '');
+      setDiagnosis('');
+      setIcdCode('');
+      setClinicalNotes('');
+      setTreatmentPlan('');
+      setExamFindings('');
+      setImagingNotes('');
+      setLabOrders([]);
+      setRxNotes('');
+      setRxItems([]);
+      setAllergyWarnings([]);
+      setCreatedInvoices([]);
+      setExistingAdmission(null);
+      setAdmissionRequired(false);
+      setAdmissionPriority('NORMAL');
+      setAdmissionReason('');
+      const depts = deptsList || [];
+      const sameDeptHasBeds = depts.find(
+        (d) => d.departmentId === apt.departmentId && d.total > 0
+      );
+      const firstAvailDept = depts.find((d) => d.available > 0) || depts.find((d) => d.total > 0);
+      setAdmissionDeptId(
+        sameDeptHasBeds?.departmentId || firstAvailDept?.departmentId || apt.departmentId || ''
+      );
+    },
+    []
+  );
 
   const loadWorkspace = useCallback(async () => {
     setLoading(true);
     try {
-      const [queueRes, servicesRes, medsRes, docsRes] = await Promise.all([
+      const [queueRes, servicesRes, medsRes, docsRes, inpatientRes] = await Promise.all([
         doctorApi.getQueue({ date: queueDateParam }),
         publicApi.getServices(),
         publicApi.getMedicines(),
         publicApi.getDoctors(),
+        doctorApi.getInpatientDepartments().catch(() => [] as DepartmentBedStatsDto[]),
       ]);
       const allApts = [
         ...(queueRes.morning.appointments || []),
@@ -216,6 +251,7 @@ export const DoctorExamPage: React.FC = () => {
       setServicesCatalog(servicesRes.filter((s) => s.isActive));
       setMedicinesCatalog(medsRes.filter((m) => m.isActive));
       setDoctorsList(docsRes);
+      setInpatientDepts(inpatientRes);
       if (user?.doctorProfile?.id) {
         setFuDoctorId(user.doctorProfile.id);
       } else if (docsRes.length > 0) {
@@ -254,8 +290,21 @@ export const DoctorExamPage: React.FC = () => {
         const existingRec = historyRecords.find((r) => r.appointmentId === targetApt!.id);
         if (existingRec) {
           populateFromRecord(existingRec);
+          if (!existingRec.specialtyResults?.admission?.departmentId) {
+            const sameDeptHasBeds = inpatientRes.find(
+              (d) => d.departmentId === matchedApt.departmentId && d.total > 0
+            );
+            const firstAvailDept =
+              inpatientRes.find((d) => d.available > 0) || inpatientRes.find((d) => d.total > 0);
+            setAdmissionDeptId(
+              sameDeptHasBeds?.departmentId ||
+                firstAvailDept?.departmentId ||
+                matchedApt.departmentId ||
+                ''
+            );
+          }
         } else {
-          resetFormForAppointment(matchedApt);
+          resetFormForAppointment(matchedApt, inpatientRes);
         }
       } else if (appointmentId) {
         setSelectedAppointment(null);
@@ -435,6 +484,19 @@ export const DoctorExamPage: React.FC = () => {
           imagingNotes: imagingNotes.trim() || undefined,
           labOrders,
         },
+        admissionOrder:
+          existingAdmission?.status === 'ASSIGNED'
+            ? undefined
+            : admissionRequired
+              ? {
+                  required: true,
+                  departmentId: admissionDeptId || selectedAppointment.departmentId,
+                  priority: admissionPriority,
+                  reason: admissionReason.trim() || undefined,
+                }
+              : existingRecordId
+                ? { required: false }
+                : undefined,
         orderedServiceIds,
         prescription:
           rxItems.length > 0
@@ -481,6 +543,32 @@ export const DoctorExamPage: React.FC = () => {
     } finally {
       setSaving(false);
       setPublishing(false);
+    }
+  };
+
+  const handleUpdatePublishedAdmission = async () => {
+    if (!existingRecordId || !selectedAppointment) return;
+    setUpdatingAdmission(true);
+    try {
+      const updatedRec = await doctorApi.updateRecordAdmission(existingRecordId, {
+        required: admissionRequired,
+        departmentId: admissionRequired ? admissionDeptId || selectedAppointment.departmentId : null,
+        priority: admissionPriority,
+        reason: admissionRequired ? admissionReason.trim() || undefined : null,
+      });
+      populateFromRecord(updatedRec);
+      toast.success(
+        admissionRequired
+          ? 'Đã cập nhật chỉ định nhập viện & gửi tới Điều dưỡng'
+          : 'Đã hủy chỉ định nhập viện'
+      );
+    } catch (err) {
+      toast.error(
+        'Cập nhật chỉ định nhập viện thất bại',
+        err instanceof Error ? err.message : 'Vui lòng thử lại'
+      );
+    } finally {
+      setUpdatingAdmission(false);
     }
   };
 
@@ -944,6 +1032,140 @@ export const DoctorExamPage: React.FC = () => {
                   onChange={(e) => setTreatmentPlan(e.target.value)}
                 />
               </div>
+            </CardContent>
+          </Card>
+
+          {/* Inpatient Admission Order */}
+          <Card data-testid="doctor-admission-card">
+            <CardHeader className="py-3.5">
+              <div className="flex items-center gap-2">
+                <BedDouble className="h-4 w-4 text-[#1D5BB8]" />
+                <CardTitle className="text-sm sm:text-base">Chỉ định Nhập viện Nội trú</CardTitle>
+              </div>
+              {existingAdmission?.status === 'ASSIGNED' ? (
+                <Badge variant="emerald" size="sm">
+                  Đã xếp giường {existingAdmission.assignedBedNumber}
+                </Badge>
+              ) : existingAdmission?.status === 'PENDING' ? (
+                <Badge variant="amber" size="sm">
+                  Chờ điều dưỡng xếp phòng
+                </Badge>
+              ) : existingAdmission?.status === 'CANCELLED' ? (
+                <Badge variant="slate" size="sm">
+                  Đã hủy xếp phòng
+                </Badge>
+              ) : (
+                <Badge variant="blue" size="sm">
+                  Điều trị ngoại trú
+                </Badge>
+              )}
+            </CardHeader>
+            <CardContent className="p-5 space-y-4">
+              {existingAdmission?.status === 'ASSIGNED' ? (
+                <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-300 text-xs sm:text-sm text-emerald-900 space-y-1">
+                  <p className="font-bold">
+                    Bệnh nhân đã được xếp giường nội trú: Phòng {existingAdmission.assignedRoomName}{' '}
+                    • Giường {existingAdmission.assignedBedNumber}
+                  </p>
+                  <p className="text-xs text-emerald-800">
+                    Khoa: {existingAdmission.departmentName} • Hình thức:{' '}
+                    {existingAdmission.assignmentMode === 'AUTO' ? 'Tự động' : 'Thủ công'}
+                    {existingAdmission.assignedByName
+                      ? ` • Người thực hiện: ${existingAdmission.assignedByName}`
+                      : ''}
+                  </p>
+                  {existingAdmission.reason && (
+                    <p className="text-xs text-emerald-800">Lý do: {existingAdmission.reason}</p>
+                  )}
+                </div>
+              ) : (
+                <>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setAdmissionRequired(false)}
+                      className={`px-3.5 py-2 rounded-xl border text-xs font-bold transition-all ${
+                        !admissionRequired
+                          ? 'bg-[#1D5BB8] text-white border-[#1D5BB8] shadow-sm'
+                          : 'bg-white text-slate-700 border-[#C7D6EA] hover:bg-[#EDF3FB]'
+                      }`}
+                    >
+                      Điều trị ngoại trú (Không cần nhập viện)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAdmissionRequired(true)}
+                      className={`px-3.5 py-2 rounded-xl border text-xs font-bold transition-all ${
+                        admissionRequired
+                          ? 'bg-[#1D5BB8] text-white border-[#1D5BB8] shadow-sm'
+                          : 'bg-white text-slate-700 border-[#C7D6EA] hover:bg-[#EDF3FB]'
+                      }`}
+                    >
+                      Chỉ định nhập viện nội trú
+                    </button>
+                  </div>
+
+                  {admissionRequired && (
+                    <div className="space-y-3 p-4 rounded-xl bg-[#EDF3FB] border border-[#C7D6EA]">
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <Select
+                          label="Khoa nội trú tiếp nhận"
+                          value={admissionDeptId}
+                          onChange={(e) => setAdmissionDeptId(e.target.value)}
+                        >
+                          {inpatientDepts.map((d) => (
+                            <option key={d.departmentId} value={d.departmentId}>
+                              {d.departmentName} —{' '}
+                              {d.total > 0
+                                ? `Còn ${d.available}/${d.total} giường trống`
+                                : 'Chưa cấu hình giường'}
+                            </option>
+                          ))}
+                        </Select>
+
+                        <Select
+                          label="Mức độ ưu tiên"
+                          value={admissionPriority}
+                          onChange={(e) =>
+                            setAdmissionPriority(e.target.value as AdmissionPriority)
+                          }
+                          options={[
+                            { value: 'NORMAL', label: 'Thông thường (Theo dõi nội trú)' },
+                            { value: 'URGENT', label: 'Khẩn cấp / Theo dõi sát' },
+                          ]}
+                        />
+                      </div>
+
+                      <Textarea
+                        label="Lý do chỉ định nhập viện & Lưu ý bàn giao điều dưỡng"
+                        placeholder="Ví dụ: Cần truyền dịch, theo dõi sát dấu hiệu sinh tồn..."
+                        value={admissionReason}
+                        onChange={(e) => setAdmissionReason(e.target.value)}
+                      />
+
+                      <p className="text-xs text-slate-600">
+                        Điều dưỡng / Giám đốc sẽ nhận thông báo và xác nhận xếp phòng (thủ công
+                        hoặc tự động) sau khi lưu bệnh án.
+                      </p>
+                    </div>
+                  )}
+
+                  {recordStatus === 'PUBLISHED' && existingRecordId && (
+                    <div className="flex justify-end">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        loading={updatingAdmission}
+                        leftIcon={<BedDouble className="h-4 w-4" />}
+                        onClick={() => void handleUpdatePublishedAdmission()}
+                      >
+                        Cập nhật chỉ định nhập viện
+                      </Button>
+                    </div>
+                  )}
+                </>
+              )}
             </CardContent>
           </Card>
 

@@ -58,10 +58,23 @@ export const labOrderSchema = z.object({
   notes: z.string().trim().max(1000).optional()
 });
 
+export const admissionOrderInputSchema = z.object({
+  required: z.boolean(),
+  departmentId: z
+    .union([uuidSchema, z.literal(''), z.null()])
+    .optional()
+    .transform((v) => (v ? v : undefined)),
+  priority: z.enum(['NORMAL', 'URGENT']).optional().default('NORMAL'),
+  reason: optionalText(500)
+});
+
+export const updateRecordAdmissionSchema = admissionOrderInputSchema;
+
 export const specialtyResultsSchema = z.object({
   examFindings: z.string().trim().max(5000).optional(),
   imagingNotes: z.string().trim().max(5000).optional(),
-  labOrders: z.array(labOrderSchema).max(50).optional().default([])
+  labOrders: z.array(labOrderSchema).max(50).optional().default([]),
+  admission: admissionOrderInputSchema.optional().nullable()
 });
 
 export const prescriptionItemSchema = z.object({
@@ -97,6 +110,7 @@ const recordFields = {
   clinicalNotes: optionalText(5000),
   treatmentPlan: optionalText(5000),
   specialtyResults: specialtyResultsSchema.optional(),
+  admissionOrder: admissionOrderInputSchema.optional().nullable(),
   orderedServiceIds: z.array(uuidSchema).max(50).optional().default([]),
   prescription: prescriptionSchema.optional().nullable(),
   publish: z.boolean().optional().default(false)
@@ -158,6 +172,8 @@ export const updateScheduleSchema = z
 export type QueueQuery = z.infer<typeof queueQuerySchema>;
 export type CallNextInput = z.infer<typeof callNextSchema>;
 export type AppointmentStatusInput = z.infer<typeof appointmentStatusSchema>;
+export type AdmissionOrderInput = z.infer<typeof admissionOrderInputSchema>;
+export type UpdateRecordAdmissionInput = z.infer<typeof updateRecordAdmissionSchema>;
 export type CreateRecordInput = z.infer<typeof createRecordSchema>;
 export type UpdateRecordInput = z.infer<typeof updateRecordSchema>;
 export type PrescriptionInput = z.infer<typeof prescriptionSchema>;

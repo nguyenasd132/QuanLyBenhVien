@@ -98,10 +98,34 @@ export interface LabOrderItem {
   notes?: string;
 }
 
+export type AdmissionOrderStatus = 'PENDING' | 'ASSIGNED' | 'CANCELLED';
+export type AdmissionPriority = 'NORMAL' | 'URGENT';
+
+export interface AdmissionOrderDto {
+  required: boolean;
+  status: AdmissionOrderStatus;
+  departmentId: string;
+  departmentName?: string;
+  priority: AdmissionPriority;
+  reason?: string | null;
+  requestedAt: string;
+  requestedByDoctorId: string;
+  requestedByDoctorName?: string;
+  assignedBedId?: string | null;
+  assignedBedNumber?: string | null;
+  assignedRoomName?: string | null;
+  assignedAt?: string | null;
+  assignedByUserId?: string | null;
+  assignedByName?: string | null;
+  assignmentMode?: 'MANUAL' | 'AUTO' | null;
+  cancelReason?: string | null;
+}
+
 export interface SpecialtyResultsData {
   examFindings?: string;
   imagingNotes?: string;
   labOrders?: LabOrderItem[];
+  admission?: AdmissionOrderDto | null;
 }
 
 export interface MedicineContraindications {
@@ -562,6 +586,29 @@ export interface NurseBedsResponseDto {
   };
   byDepartment: DepartmentBedStatsDto[];
   beds: BedDto[];
+}
+
+export interface AdmissionRequestDto {
+  recordId: string;
+  recordCode: string;
+  appointmentId: string;
+  patientId: string;
+  patientCode: string;
+  patientName: string;
+  patientPhone: string | null;
+  patientGender: Gender | null;
+  patientDateOfBirth: string | null;
+  diagnosis: string;
+  icdCode: string | null;
+  doctorId: string;
+  doctorName: string;
+  admission: AdmissionOrderDto;
+  currentPatientBed: {
+    id: string;
+    bedNumber: string;
+    roomName: string;
+    departmentName: string;
+  } | null;
 }
 
 export interface AdminDashboardDto {

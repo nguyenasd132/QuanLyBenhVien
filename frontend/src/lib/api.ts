@@ -1,5 +1,7 @@
 import type {
   AdminDashboardDto,
+  AdmissionPriority,
+  AdmissionRequestDto,
   AllergyItem,
   AllergyWarningDto,
   ApiErrorResponse,
@@ -12,6 +14,7 @@ import type {
   BookingFlow,
   ChecklistData,
   ChronicConditionItem,
+  DepartmentBedStatsDto,
   DepartmentDto,
   DoctorDto,
   DoctorQueueResponseDto,
@@ -309,6 +312,13 @@ export const patientApi = {
     }>('/patient/payments', payload),
 };
 
+export interface AdmissionOrderPayload {
+  required: boolean;
+  departmentId?: string | null;
+  priority?: AdmissionPriority;
+  reason?: string | null;
+}
+
 export interface SaveRecordPayload {
   appointmentId: string;
   symptoms?: string;
@@ -317,6 +327,7 @@ export interface SaveRecordPayload {
   clinicalNotes?: string;
   treatmentPlan?: string;
   specialtyResults?: SpecialtyResultsData;
+  admissionOrder?: AdmissionOrderPayload | null;
   orderedServiceIds?: string[];
   prescription?: {
     notes?: string;
@@ -340,6 +351,8 @@ export interface SaveRecordResponse {
 }
 
 export const doctorApi = {
+  getInpatientDepartments: () =>
+    apiClient.get<DepartmentBedStatsDto[]>('/doctor/inpatient-departments'),
   getQueue: (params?: { date?: string; session?: SessionType }) =>
     apiClient.get<DoctorQueueResponseDto>('/doctor/queue', params),
   callNext: (payload: { date?: string; session: SessionType; completeCurrent?: boolean }) =>
@@ -367,6 +380,8 @@ export const doctorApi = {
     apiClient.post<SaveRecordResponse>('/doctor/records', payload),
   updateRecord: (id: string, payload: Partial<SaveRecordPayload>) =>
     apiClient.put<SaveRecordResponse>(`/doctor/records/${id}`, payload),
+  updateRecordAdmission: (id: string, payload: AdmissionOrderPayload) =>
+    apiClient.patch<MedicalRecordDto>(`/doctor/records/${id}/admission`, payload),
   publishRecord: (id: string) =>
     apiClient.post<SaveRecordResponse>(`/doctor/records/${id}/publish`),
   bookFollowUp: (payload: {
@@ -398,8 +413,11 @@ export const doctorApi = {
 };
 
 export const nurseApi = {
-  getPatients: (search?: string) =>
-    apiClient.get<PatientSummaryDto[]>('/nurse/patients', { search }),
+  getPatients: (search?: string, excludeAdmitted?: boolean) =>
+    apiClient.get<PatientSummaryDto[]>('/nurse/patients', {
+      search,
+      excludeAdmitted: excludeAdmitted ? 'true' : undefined,
+    }),
   getAppointments: (params?: {
     date?: string;
     session?: SessionType;
@@ -460,8 +478,16 @@ export const nurseApi = {
     apiClient.post<PrescriptionDto>(`/nurse/prescriptions/${id}/dispense`),
   getBeds: (params?: { departmentId?: string; status?: BedStatus; search?: string }) =>
     apiClient.get<NurseBedsResponseDto>('/nurse/beds', params),
-  admitBed: (bedId: string, payload: { patientId: string; notes?: string }) =>
-    apiClient.post<BedDto>(`/nurse/beds/${bedId}/admit`, payload),
+  admitBed: (
+    bedId: string,
+    payload: { patientId: string; notes?: string; admissionRecordId?: string }
+  ) => apiClient.post<BedDto>(`/nurse/beds/${bedId}/admit`, payload),
+  autoAdmitBed: (payload: {
+    patientId: string;
+    departmentId: string;
+    notes?: string;
+    admissionRecordId?: string;
+  }) => apiClient.post<BedDto>('/nurse/beds/auto-admit', payload),
   transferBed: (bedId: string, payload: { targetBedId: string; notes?: string }) =>
     apiClient.post<BedDto>(`/nurse/beds/${bedId}/transfer`, payload),
   dischargeBed: (bedId: string, payload?: { notes?: string }) =>
@@ -470,6 +496,21 @@ export const nurseApi = {
     bedId: string,
     payload: { status: Extract<BedStatus, 'AVAILABLE' | 'MAINTENANCE'>; notes?: string }
   ) => apiClient.patch<BedDto>(`/nurse/beds/${bedId}/status`, payload),
+  getAdmissionRequests: (params?: {
+    status?: 'PENDING' | 'ASSIGNED' | 'CANCELLED' | 'ALL';
+    departmentId?: string;
+    search?: string;
+  }) => apiClient.get<AdmissionRequestDto[]>('/nurse/admission-requests', params),
+  assignAdmissionRequest: (
+    recordId: string,
+    payload: { mode: 'AUTO' | 'MANUAL'; bedId?: string; departmentId?: string; notes?: string }
+  ) =>
+    apiClient.post<{ bed: BedDto; admissionRequest: AdmissionRequestDto }>(
+      `/nurse/admission-requests/${recordId}/assign`,
+      payload
+    ),
+  cancelAdmissionRequest: (recordId: string, payload?: { reason?: string }) =>
+    apiClient.post<AdmissionRequestDto>(`/nurse/admission-requests/${recordId}/cancel`, payload ?? {}),
 };
 
 export const adminApi = {
@@ -530,6 +571,13 @@ export const adminApi = {
   deleteRoom: (id: string) => apiClient.delete<{ deleted: boolean }>(`/admin/rooms/${id}`),
   getBeds: (params?: { departmentId?: string; status?: BedStatus }) =>
     apiClient.get<BedDto[]>('/admin/beds', params),
+  getBedsOverview: (params?: { departmentId?: string; status?: BedStatus; search?: string }) =>
+    apiClient.get<NurseBedsResponseDto>('/admin/beds/overview', params),
+  searchBedPatients: (search?: string, excludeAdmitted?: boolean) =>
+    apiClient.get<PatientSummaryDto[]>('/admin/beds/patients', {
+      search,
+      excludeAdmitted: excludeAdmitted ? 'true' : undefined,
+    }),
   createBed: (payload: {
     bedNumber: string;
     roomId: string;
@@ -542,6 +590,39 @@ export const adminApi = {
     payload: { bedNumber?: string; roomId?: string; status?: BedStatus; notes?: string }
   ) => apiClient.patch<BedDto>(`/admin/beds/${id}`, payload),
   deleteBed: (id: string) => apiClient.delete<{ deleted: boolean }>(`/admin/beds/${id}`),
+  admitBed: (
+    bedId: string,
+    payload: { patientId: string; notes?: string; admissionRecordId?: string }
+  ) => apiClient.post<BedDto>(`/admin/beds/${bedId}/admit`, payload),
+  autoAdmitBed: (payload: {
+    patientId: string;
+    departmentId: string;
+    notes?: string;
+    admissionRecordId?: string;
+  }) => apiClient.post<BedDto>('/admin/beds/auto-admit', payload),
+  transferBed: (bedId: string, payload: { targetBedId: string; notes?: string }) =>
+    apiClient.post<BedDto>(`/admin/beds/${bedId}/transfer`, payload),
+  dischargeBed: (bedId: string, payload?: { notes?: string }) =>
+    apiClient.post<BedDto>(`/admin/beds/${bedId}/discharge`, payload ?? {}),
+  updateBedStatus: (
+    bedId: string,
+    payload: { status: Extract<BedStatus, 'AVAILABLE' | 'MAINTENANCE'>; notes?: string }
+  ) => apiClient.patch<BedDto>(`/admin/beds/${bedId}/status`, payload),
+  getAdmissionRequests: (params?: {
+    status?: 'PENDING' | 'ASSIGNED' | 'CANCELLED' | 'ALL';
+    departmentId?: string;
+    search?: string;
+  }) => apiClient.get<AdmissionRequestDto[]>('/admin/admission-requests', params),
+  assignAdmissionRequest: (
+    recordId: string,
+    payload: { mode: 'AUTO' | 'MANUAL'; bedId?: string; departmentId?: string; notes?: string }
+  ) =>
+    apiClient.post<{ bed: BedDto; admissionRequest: AdmissionRequestDto }>(
+      `/admin/admission-requests/${recordId}/assign`,
+      payload
+    ),
+  cancelAdmissionRequest: (recordId: string, payload?: { reason?: string }) =>
+    apiClient.post<AdmissionRequestDto>(`/admin/admission-requests/${recordId}/cancel`, payload ?? {}),
   getDoctors: (params?: { departmentId?: string; search?: string }) =>
     apiClient.get<DoctorDto[]>('/admin/doctors', params),
   createDoctor: (payload: {
