@@ -2,13 +2,31 @@ import path from 'path';
 import { expect, request, test, type APIRequestContext } from '@playwright/test';
 import { loginWithDemoCard, visualStep } from './helpers/visual-step';
 
-require(path.resolve(__dirname, '../../backend/node_modules/dotenv')).config({
-  path: path.resolve(__dirname, '../../.env')
-});
-const { PrismaClient } = require(
-  path.resolve(__dirname, '../../backend/node_modules/@prisma/client')
-);
-const prisma = new PrismaClient();
+let prisma: {
+  appointmentReview: { deleteMany: (args: unknown) => Promise<unknown> };
+  payment: { deleteMany: (args: unknown) => Promise<unknown> };
+  invoice: { deleteMany: (args: unknown) => Promise<unknown> };
+  prescription: { deleteMany: (args: unknown) => Promise<unknown> };
+  medicalRecord: { deleteMany: (args: unknown) => Promise<unknown> };
+  appointment: { deleteMany: (args: unknown) => Promise<unknown> };
+  notification: { deleteMany: (args: unknown) => Promise<unknown> };
+  auditLog: { deleteMany: (args: unknown) => Promise<unknown> };
+  patient: { deleteMany: (args: unknown) => Promise<unknown> };
+  user: { deleteMany: (args: unknown) => Promise<unknown> };
+  $disconnect: () => Promise<void>;
+} | null = null;
+
+try {
+  require(path.resolve(__dirname, '../../backend/node_modules/dotenv')).config({
+    path: path.resolve(__dirname, '../../.env')
+  });
+  const { PrismaClient } = require(
+    path.resolve(__dirname, '../../backend/node_modules/@prisma/client')
+  );
+  prisma = new PrismaClient();
+} catch {
+  prisma = null;
+}
 
 const API_URL = process.env.E2E_API_URL || 'http://localhost:4000/api';
 const STAMP = Date.now();
@@ -95,6 +113,7 @@ test.describe('Kịch bản 12: Toàn trình Khám chữa bệnh Ngoại trú 4 
   });
 
   test.afterAll(async () => {
+    if (!prisma) return;
     try {
       if (patientId) {
         await prisma.appointmentReview.deleteMany({ where: { patientId } });
@@ -114,6 +133,8 @@ test.describe('Kịch bản 12: Toàn trình Khám chữa bệnh Ngoại trú 4 
       if (patientUserId) {
         await prisma.user.deleteMany({ where: { id: patientUserId } });
       }
+    } catch {
+      // ignore cleanup failures when running purely against remote/Docker DB without direct access
     } finally {
       await prisma.$disconnect();
     }

@@ -11,6 +11,54 @@ const rawResultsDir = path.join(testReportDir, '_raw');
 const htmlReportDir = path.join(testReportDir, 'html-report');
 const screenshotsDir = path.join(testReportDir, 'screenshots');
 
+function loadDotEnvIfNeeded() {
+  const envFile = path.join(repoRoot, '.env');
+  if (!fs.existsSync(envFile)) return {};
+  const parsed = {};
+  for (const rawLine of fs.readFileSync(envFile, 'utf-8').split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    const eqIdx = line.indexOf('=');
+    if (eqIdx <= 0) continue;
+    const key = line.slice(0, eqIdx).trim();
+    let val = line.slice(eqIdx + 1).trim();
+    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+      val = val.slice(1, -1);
+    }
+    parsed[key] = val;
+  }
+  return parsed;
+}
+
+function detectBrowserChannel() {
+  if (process.env.PW_BROWSER_CHANNEL !== undefined) {
+    return process.env.PW_BROWSER_CHANNEL;
+  }
+  if (process.platform === 'win32') {
+    const chromePaths = [
+      path.join(process.env['PROGRAMFILES'] || 'C:\\Program Files', 'Google\\Chrome\\Application\\chrome.exe'),
+      path.join(process.env['PROGRAMFILES(X86)'] || 'C:\\Program Files (x86)', 'Google\\Chrome\\Application\\chrome.exe'),
+      path.join(process.env['LOCALAPPDATA'] || '', 'Google\\Chrome\\Application\\chrome.exe')
+    ];
+    if (chromePaths.some((p) => p && fs.existsSync(p))) return 'chrome';
+
+    const edgePaths = [
+      path.join(process.env['PROGRAMFILES(X86)'] || 'C:\\Program Files (x86)', 'Microsoft\\Edge\\Application\\msedge.exe'),
+      path.join(process.env['PROGRAMFILES'] || 'C:\\Program Files', 'Microsoft\\Edge\\Application\\msedge.exe')
+    ];
+    if (edgePaths.some((p) => p && fs.existsSync(p))) return 'msedge';
+
+    return '';
+  }
+  return 'chrome';
+}
+
+const playwrightCli = path.join(e2eRoot, 'node_modules', '@playwright', 'test', 'cli.js');
+if (!fs.existsSync(playwrightCli)) {
+  console.error('\n[TestReport] LOI: Chua tim thay @playwright/test. Hay chay `npm install` trong thu muc e2e/ truoc.\n');
+  process.exit(1);
+}
+
 fs.mkdirSync(testReportDir, { recursive: true });
 fs.rmSync(rawResultsDir, { recursive: true, force: true });
 fs.rmSync(htmlReportDir, { recursive: true, force: true });
@@ -28,35 +76,63 @@ const testArgs =
       ? []
       : ['tests/12-full-4stage-clinical-journey.spec.ts'];
 
+const dotEnv = loadDotEnvIfNeeded();
+const fePort = process.env.FRONTEND_PORT || dotEnv.FRONTEND_PORT || '5173';
+const bePort = process.env.BACKEND_PORT || dotEnv.BACKEND_PORT || '4000';
+const e2eBaseUrl = process.env.E2E_BASE_URL || `http://localhost:${fePort}`;
+const e2eApiUrl = process.env.E2E_API_URL || `http://localhost:${bePort}/api`;
+
+try {
+  const [apiRes, feRes] = await Promise.all([
+    fetch(`${e2eApiUrl}/health`, { signal: AbortSignal.timeout(3000) }),
+    fetch(e2eBaseUrl, { signal: AbortSignal.timeout(3000) })
+  ]);
+  if (!apiRes.ok || !feRes.ok) {
+    console.warn(`[TestReport] Canh bao: Backend (${apiRes.status}) hoac Frontend (${feRes.status}) chua san sang.`);
+  }
+} catch {
+  console.error(`\n[TestReport] LOI: Khong ket noi duoc toi Frontend (${e2eBaseUrl}) hoac Backend (${e2eApiUrl}/health).`);
+  console.error('[TestReport] Hay dam bao da chay `docker compose up -d` (hoac backend + frontend) truoc khi chay test!\n');
+  process.exit(1);
+}
+
 const slowMoMs = process.env.PW_SLOWMO || '600';
+const detectedChannel = detectBrowserChannel();
 const env = {
+  ...dotEnv,
   ...process.env,
   PW_VIDEO: '1',
   PW_SLOWMO: slowMoMs,
+  PW_BROWSER_CHANNEL: detectedChannel,
   PW_REPORT_DIR: htmlReportDir,
   PW_SCREENSHOT_DIR: screenshotsDir,
+  E2E_BASE_URL: e2eBaseUrl,
+  E2E_API_URL: e2eApiUrl,
   DATABASE_URL:
     process.env.DATABASE_URL ||
+    dotEnv.DATABASE_URL ||
     'postgresql://antam_user:antam_password@localhost:5432/antam_hospital?schema=public'
 };
 
-console.log(`\n[TestReport] Chay Playwright slowMo=${slowMoMs}ms + quay video HD 1366x860...`);
+console.log(`\n[TestReport] Chay Playwright slowMo=${slowMoMs}ms (${detectedChannel || 'chromium'}) + quay video HD 1366x860...`);
 console.log(`[TestReport] Thu muc xuat: ${testReportDir}\n`);
 
 const startedAt = Date.now();
 const result = spawnSync(
-  process.platform === 'win32' ? 'npx.cmd' : 'npx',
-  ['playwright', 'test', ...testArgs, '--output', rawResultsDir],
+  process.execPath,
+  [playwrightCli, 'test', ...testArgs, '--output', rawResultsDir],
   {
     cwd: e2eRoot,
     env,
     stdio: 'inherit'
   }
 );
+if (result.error) {
+  console.error('[TestReport] Loi khoi chay Playwright:', result.error);
+}
 const durationSec = ((Date.now() - startedAt) / 1000).toFixed(1);
 const passed = result.status === 0;
 
-// Clean old .webm files at TestReport root before placing fresh ones
 for (const entry of fs.readdirSync(testReportDir)) {
   if (entry.endsWith('.webm')) {
     fs.rmSync(path.join(testReportDir, entry), { force: true });
@@ -91,7 +167,6 @@ rawVideos.forEach((srcPath, index) => {
   exportedVideos.push({ name: cleanName, sizeMb });
 });
 
-// Remove rawResultsDir on pass to keep TestReport clean
 if (passed) {
   fs.rmSync(rawResultsDir, { recursive: true, force: true });
 }

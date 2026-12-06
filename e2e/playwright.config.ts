@@ -14,6 +14,11 @@ const reportDir = process.env.PW_REPORT_DIR
   ? path.resolve(process.env.PW_REPORT_DIR)
   : path.resolve(__dirname, 'playwright-report');
 
+const browserChannel =
+  process.env.PW_BROWSER_CHANNEL !== undefined
+    ? process.env.PW_BROWSER_CHANNEL || undefined
+    : 'chrome';
+
 export default defineConfig({
   testDir: './tests',
   timeout: isVideo || isVisual ? 240_000 : 45_000,
@@ -27,7 +32,7 @@ export default defineConfig({
   ],
   use: {
     baseURL: process.env.E2E_BASE_URL || 'http://localhost:5173',
-    channel: 'chrome',
+    ...(browserChannel ? { channel: browserChannel } : {}),
     viewport: { width: 1366, height: 860 },
     actionTimeout: isVideo || isVisual ? 15_000 : 10_000,
     screenshot: 'on',
