@@ -8,6 +8,7 @@ import {
   Eye,
   MapPin,
   RefreshCw,
+  ShieldCheck,
   Sun,
   Sunset,
   XCircle,
@@ -45,11 +46,22 @@ import {
 
 type FilterTab = 'ALL' | 'UPCOMING' | 'COMPLETED' | 'CANCELLED';
 
+const CLINICAL_STAGE_LABELS: Record<string, { label: string; variant: 'blue' | 'amber' | 'emerald' | 'violet' }> = {
+  PENDING_RECEPTION: { label: 'Chờ tiếp nhận', variant: 'blue' },
+  SCREENING: { label: 'Đang sàng lọc', variant: 'amber' },
+  WAITING_DOCTOR: { label: 'Chờ khám', variant: 'violet' },
+  WAITING_CLS: { label: 'Chờ kết quả CLS', variant: 'amber' },
+  CLS_READY: { label: 'Đã có kết quả CLS', variant: 'emerald' },
+  WAITING_PAYMENT_ORDERS: { label: 'Chờ thanh toán & Thực hiện y lệnh', variant: 'amber' },
+  COMPLETED: { label: 'Hoàn tất', variant: 'emerald' },
+};
+
 export const MyAppointmentsPage: React.FC = () => {
   const toast = useToast();
   const [appointments, setAppointments] = useState<AppointmentDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [autoRefresh, setAutoRefresh] = useState(true);
   const [activeTab, setActiveTab] = useState<FilterTab>('ALL');
   const [error, setError] = useState<string | null>(null);
 
@@ -91,6 +103,14 @@ export const MyAppointmentsPage: React.FC = () => {
   useEffect(() => {
     void loadAppointments();
   }, [loadAppointments]);
+
+  useEffect(() => {
+    if (!autoRefresh) return;
+    const timer = window.setInterval(() => {
+      void loadAppointments(true);
+    }, 15000);
+    return () => window.clearInterval(timer);
+  }, [autoRefresh, loadAppointments]);
 
   const counts = useMemo(() => {
     const upcoming = appointments.filter((a) =>
@@ -207,7 +227,14 @@ export const MyAppointmentsPage: React.FC = () => {
             Theo dõi Số thứ tự (STT), STT đang khám trực tiếp tại phòng và quản lý đổi/hủy lịch.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant={autoRefresh ? 'secondary' : 'outline'}
+            size="sm"
+            onClick={() => setAutoRefresh((prev) => !prev)}
+          >
+            {autoRefresh ? 'Tự động cập nhật: BẬT (15s)' : 'Tự động cập nhật: TẮT'}
+          </Button>
           <Button
             variant="outline"
             size="sm"
@@ -295,29 +322,78 @@ export const MyAppointmentsPage: React.FC = () => {
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-700">
                         <span className="inline-flex items-center gap-1">
                           <Clock className="h-3.5 w-3.5 text-[#1D5BB8]" />
-                          {formatDateVN(appt.appointmentDate)} • {getSessionLabel(appt.session)} •
-                          Dự kiến <strong>{appt.estimatedTime}</strong>
+                          {formatDateVN(appt.appointmentDate)} • {getSessionLabel(appt.session)} •{' '}
+                          {appt.timeSlot ? (
+                            <>
+                              Khung giờ <strong>{appt.timeSlot}</strong>
+                            </>
+                          ) : (
+                            <>
+                              Dự kiến <strong>{appt.estimatedTime}</strong>
+                            </>
+                          )}
                         </span>
                         {appt.roomName && (
-                          <span className="inline-flex items-center gap-1">
+                          <span className="inline-flex items-center gap-1 font-semibold text-slate-800">
                             <MapPin className="h-3.5 w-3.5 text-[#1D5BB8]" />
                             {appt.roomName}
                           </span>
                         )}
+                        {appt.bhytApplied && (
+                          <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold">
+                            <ShieldCheck className="h-3.5 w-3.5" />
+                            BHYT chi trả {appt.bhytCoverageRate ?? 80}%
+                          </span>
+                        )}
                       </div>
 
-                      {isActive && (
-                        <div className="inline-flex flex-wrap items-center gap-2 pt-1">
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-emerald-100 text-emerald-900 border border-emerald-300 text-xs font-semibold">
-                            <Activity className="h-3.5 w-3.5" />
-                            STT đang khám tại phòng:{' '}
-                            <strong>
-                              {appt.liveCurrentStt
-                                ? formatQueueNumber(appt.liveCurrentStt)
-                                : 'Chưa bắt đầu'}
-                            </strong>
-                            {turnsAhead !== null && ` (Còn ${turnsAhead} lượt)`}
+                      {appt.clinicalStage && CLINICAL_STAGE_LABELS[appt.clinicalStage] && (
+                        <div className="pt-1 flex flex-wrap items-center gap-2">
+                          <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+                            Tiến trình:
                           </span>
+                          <Badge
+                            variant={CLINICAL_STAGE_LABELS[appt.clinicalStage].variant}
+                            size="sm"
+                          >
+                            {CLINICAL_STAGE_LABELS[appt.clinicalStage].label}
+                          </Badge>
+                        </div>
+                      )}
+
+                      {isActive && (
+                        <div className="space-y-1.5 pt-1">
+                          {(appt.status === 'CHECKED_IN' || appt.status === 'IN_PROGRESS') && (
+                            <div
+                              data-testid={`routing-banner-${appt.appointmentCode}`}
+                              className="inline-flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-xl bg-[#DCEAFB] text-[#113C7D] border border-[#9EC0EC] text-xs font-bold shadow-xs"
+                            >
+                              <MapPin className="h-4 w-4 text-[#1D5BB8] shrink-0" />
+                              <span>
+                                Mời bạn đến{' '}
+                                <strong>{appt.roomName || 'Phòng khám'}</strong> –{' '}
+                                {appt.doctorTitle ? `${appt.doctorTitle} ` : ''}
+                                {appt.doctorName}
+                                {' • '}
+                                <span className="text-amber-800">
+                                  Vị trí chờ: số {appt.waitingPosition ?? appt.queueNumber}
+                                </span>
+                              </span>
+                            </div>
+                          )}
+
+                          <div className="inline-flex flex-wrap items-center gap-2">
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-emerald-100 text-emerald-900 border border-emerald-300 text-xs font-semibold">
+                              <Activity className="h-3.5 w-3.5" />
+                              STT đang khám tại phòng:{' '}
+                              <strong>
+                                {appt.liveCurrentStt
+                                  ? formatQueueNumber(appt.liveCurrentStt)
+                                  : 'Chưa bắt đầu'}
+                              </strong>
+                              {turnsAhead !== null && ` (Còn ${turnsAhead} lượt)`}
+                            </span>
+                          </div>
                         </div>
                       )}
 

@@ -2,9 +2,18 @@ import crypto from 'crypto';
 import { BedStatus, Gender, Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../config/prisma';
-import { BedAssignmentHistoryJson } from '../types';
+import {
+  AdmissionOrderJson,
+  AllergyItem,
+  BedAssignmentHistoryJson,
+  ChronicConditionItem,
+  EmergencyContact,
+  Role
+} from '../types';
 import { formatDateOnly } from '../utils/date';
 import { badRequest, conflict, notFound } from '../utils/errors';
+import { fuzzyMatchBed, fuzzyMatchPatient, normalizeVietnamese } from '../utils/fuzzy';
+import { parseSpecialtyResults } from './record.formatter';
 
 // ---------------------------------------------------------------------------
 // 1. DTO Interfaces (Theo đặc tả backend/API_CONTRACT.md)
@@ -57,6 +66,29 @@ export interface NurseBedsResponseDto {
   beds: BedDto[];
 }
 
+export interface AdmissionRequestDto {
+  recordId: string;
+  recordCode: string;
+  appointmentId: string;
+  patientId: string;
+  patientCode: string;
+  patientName: string;
+  patientPhone: string | null;
+  patientGender: Gender | null;
+  patientDateOfBirth: string | null;
+  diagnosis: string;
+  icdCode: string | null;
+  doctorId: string;
+  doctorName: string;
+  admission: AdmissionOrderJson;
+  currentPatientBed: {
+    id: string;
+    bedNumber: string;
+    roomName: string;
+    departmentName: string;
+  } | null;
+}
+
 // ---------------------------------------------------------------------------
 // 2. Zod Schemas
 // ---------------------------------------------------------------------------
@@ -72,7 +104,21 @@ export const admitBedSchema = z.object({
     .string({ required_error: 'Vui lòng chọn bệnh nhân nhập viện' })
     .trim()
     .min(1, 'Vui lòng chọn bệnh nhân nhập viện'),
-  notes: z.string().trim().max(500, 'Ghi chú tối đa 500 ký tự').optional()
+  notes: z.string().trim().max(500, 'Ghi chú tối đa 500 ký tự').optional(),
+  admissionRecordId: z.string().uuid('Mã hồ sơ không hợp lệ').optional()
+});
+
+export const autoAdmitBedSchema = z.object({
+  patientId: z
+    .string({ required_error: 'Vui lòng chọn bệnh nhân nhập viện' })
+    .trim()
+    .min(1, 'Vui lòng chọn bệnh nhân nhập viện'),
+  departmentId: z
+    .string({ required_error: 'Vui lòng chọn chuyên khoa nội trú' })
+    .trim()
+    .min(1, 'Vui lòng chọn chuyên khoa nội trú'),
+  notes: z.string().trim().max(500, 'Ghi chú tối đa 500 ký tự').optional(),
+  admissionRecordId: z.string().uuid('Mã hồ sơ không hợp lệ').optional()
 });
 
 export const transferBedSchema = z.object({
@@ -94,11 +140,37 @@ export const updateBedStatusSchema = z.object({
   notes: z.string().trim().max(500, 'Ghi chú tối đa 500 ký tự').optional()
 });
 
+export const listAdmissionRequestsQuerySchema = z.object({
+  status: z.enum(['PENDING', 'ASSIGNED', 'CANCELLED', 'ALL']).optional(),
+  departmentId: z.string().trim().optional(),
+  search: z.string().trim().optional()
+});
+
+export const assignAdmissionRequestSchema = z
+  .object({
+    mode: z.enum(['AUTO', 'MANUAL']).default('AUTO'),
+    bedId: z.string().uuid('ID giường bệnh không hợp lệ').optional(),
+    departmentId: z.string().uuid('ID khoa không hợp lệ').optional(),
+    notes: z.string().trim().max(500, 'Ghi chú tối đa 500 ký tự').optional()
+  })
+  .refine((v) => v.mode === 'AUTO' || Boolean(v.bedId), {
+    message: 'Vui lòng chọn giường bệnh khi xếp giường thủ công',
+    path: ['bedId']
+  });
+
+export const cancelAdmissionRequestSchema = z.object({
+  reason: z.string().trim().max(500, 'Lý do tối đa 500 ký tự').optional()
+});
+
 export type ListBedsQuery = z.infer<typeof listBedsQuerySchema>;
 export type AdmitBedInput = z.infer<typeof admitBedSchema>;
+export type AutoAdmitBedInput = z.infer<typeof autoAdmitBedSchema>;
 export type TransferBedInput = z.infer<typeof transferBedSchema>;
 export type DischargeBedInput = z.infer<typeof dischargeBedSchema>;
 export type UpdateBedStatusInput = z.infer<typeof updateBedStatusSchema>;
+export type ListAdmissionRequestsQuery = z.infer<typeof listAdmissionRequestsQuerySchema>;
+export type AssignAdmissionRequestInput = z.infer<typeof assignAdmissionRequestSchema>;
+export type CancelAdmissionRequestInput = z.infer<typeof cancelAdmissionRequestSchema>;
 
 // ---------------------------------------------------------------------------
 // 3. Prisma Includes & Mappers
@@ -173,9 +245,166 @@ function parseAssignmentHistory(raw: Prisma.JsonValue | null | undefined): BedAs
   return Array.isArray(raw) ? (raw as unknown as BedAssignmentHistoryJson[]) : [];
 }
 
+function asJsonArray<T>(value: Prisma.JsonValue | null | undefined): T[] {
+  return Array.isArray(value) ? (value as unknown as T[]) : [];
+}
+
+interface ResolvedActor {
+  userId: string;
+  fullName: string;
+  role: Role | null;
+  nurseId: string | null;
+}
+
+async function resolveActor(tx: Prisma.TransactionClient, actorUserId: string): Promise<ResolvedActor> {
+  const user = await tx.user.findUnique({
+    where: { id: actorUserId },
+    select: {
+      id: true,
+      fullName: true,
+      role: true,
+      nurseProfile: { select: { id: true } }
+    }
+  });
+  return {
+    userId: user?.id ?? actorUserId,
+    fullName: user?.fullName ?? 'Nhân viên bệnh viện',
+    role: (user?.role as Role | undefined) ?? null,
+    nurseId: user?.nurseProfile?.id ?? null
+  };
+}
+
+async function markAdmissionRequestsAssigned(
+  tx: Prisma.TransactionClient,
+  params: {
+    patientId: string;
+    admissionRecordId?: string;
+    bed: BedDto;
+    actor: ResolvedActor;
+    assignmentMode: 'MANUAL' | 'AUTO';
+    assignedAt: string;
+  }
+) {
+  const records = await tx.medicalRecord.findMany({
+    where: {
+      patientId: params.patientId,
+      specialtyResults: { path: ['admission', 'required'], equals: true }
+    },
+    include: {
+      doctor: { select: { userId: true } },
+      patient: { select: { patientCode: true, user: { select: { fullName: true } } } }
+    }
+  });
+
+  for (const rec of records) {
+    const spec = parseSpecialtyResults(rec.specialtyResults);
+    const adm = spec.admission;
+    if (!adm || !adm.required || adm.status !== 'PENDING') continue;
+    if (params.admissionRecordId && rec.id !== params.admissionRecordId && records.some((x) => x.id === params.admissionRecordId)) {
+      // Nếu chỉ định đích danh một recordId vẫn cập nhật toàn bộ các chỉ định PENDING còn tồn của bệnh nhân này
+      // để tránh treo lặp khi bệnh nhân đã có giường nội trú.
+    }
+
+    const updatedAdmission: AdmissionOrderJson = {
+      ...adm,
+      status: 'ASSIGNED',
+      assignedBedId: params.bed.id,
+      assignedBedNumber: params.bed.bedNumber,
+      assignedRoomName: params.bed.roomName,
+      assignedAt: params.assignedAt,
+      assignedByUserId: params.actor.userId,
+      assignedByName: params.actor.fullName,
+      assignmentMode: params.assignmentMode
+    };
+
+    const nextSpec = {
+      ...(spec.examFindings ? { examFindings: spec.examFindings } : {}),
+      ...(spec.imagingNotes ? { imagingNotes: spec.imagingNotes } : {}),
+      labOrders: spec.labOrders ?? [],
+      admission: updatedAdmission
+    };
+
+    await tx.medicalRecord.update({
+      where: { id: rec.id },
+      data: { specialtyResults: nextSpec as unknown as Prisma.InputJsonValue }
+    });
+
+    await tx.notification.create({
+      data: {
+        userId: rec.doctor.userId,
+        type: 'SYSTEM',
+        title: `Đã xếp giường nội trú • ${rec.patient.user.fullName}`,
+        message: `${params.actor.fullName} đã xếp ${rec.patient.user.fullName} (${rec.patient.patientCode}) vào giường ${params.bed.bedNumber} (${params.bed.roomName} • ${params.bed.departmentName}).`,
+        payload: {
+          medicalRecordId: rec.id,
+          recordCode: rec.recordCode,
+          bedId: params.bed.id,
+          bedNumber: params.bed.bedNumber,
+          assignmentMode: params.assignmentMode
+        }
+      }
+    });
+  }
+}
+
 // ---------------------------------------------------------------------------
-// 4. Nghiệp vụ Quản lý & Điều phối Giường bệnh Nội trú (TV4-01 & TV4-05)
+// 4. Nghiệp vụ Quản lý, Tìm kiếm mờ & Điều phối Giường bệnh Nội trú
 // ---------------------------------------------------------------------------
+
+/** Tìm kiếm mờ bệnh nhân (mã BN, họ tên tiếng Việt không dấu, viết tắt, sai chính tả nhẹ, SĐT/CCCD/BHYT). */
+export async function searchPatientsFuzzy(search?: string, excludeAdmitted = false) {
+  const keyword = search?.trim();
+  const baseWhere: Prisma.PatientWhereInput = excludeAdmitted ? { currentBed: { is: null } } : {};
+
+  const patients = await prisma.patient.findMany({
+    where: baseWhere,
+    include: {
+      user: {
+        select: {
+          fullName: true,
+          email: true,
+          phone: true
+        }
+      }
+    },
+    orderBy: [{ createdAt: 'desc' }],
+    take: keyword ? 500 : 50
+  });
+
+  const mapped = patients.map((p) => ({
+    id: p.id,
+    userId: p.userId,
+    patientCode: p.patientCode,
+    fullName: p.user.fullName,
+    email: p.user.email,
+    phone: p.user.phone,
+    dateOfBirth: p.dateOfBirth ? formatDateOnly(p.dateOfBirth) : null,
+    gender: p.gender,
+    address: p.address,
+    nationalId: p.nationalId,
+    insuranceNumber: p.insuranceNumber,
+    bloodType: p.bloodType,
+    allergies: asJsonArray<AllergyItem>(p.allergies),
+    chronicConditions: asJsonArray<ChronicConditionItem>(p.chronicConditions),
+    emergencyContact: p.emergencyContact
+      ? (p.emergencyContact as unknown as EmergencyContact)
+      : null
+  }));
+
+  if (!keyword) {
+    return mapped;
+  }
+
+  return mapped
+    .map((patient) => ({
+      patient,
+      match: fuzzyMatchPatient(patient, keyword)
+    }))
+    .filter((entry) => entry.match.matched)
+    .sort((a, b) => b.match.score - a.match.score)
+    .slice(0, 50)
+    .map((entry) => entry.patient);
+}
 
 /** Lấy sơ đồ giường bệnh kèm thống kê tổng quan và tỷ lệ lấp đầy theo từng khoa. */
 export async function listBedsWithStats(query: ListBedsQuery): Promise<NurseBedsResponseDto> {
@@ -234,28 +463,26 @@ export async function listBedsWithStats(query: ListBedsQuery): Promise<NurseBeds
     filtered = filtered.filter((b) => b.status === query.status);
   }
 
-  const search = query.search?.trim().toLowerCase();
-  if (search) {
-    filtered = filtered.filter((b) => {
-      const patientName = b.currentPatient?.user.fullName.toLowerCase() ?? '';
-      const patientCode = b.currentPatient?.patientCode.toLowerCase() ?? '';
-      const patientPhone = b.currentPatient?.user.phone?.toLowerCase() ?? '';
-      return (
-        b.bedNumber.toLowerCase().includes(search) ||
-        b.room.name.toLowerCase().includes(search) ||
-        b.room.code.toLowerCase().includes(search) ||
-        b.department.name.toLowerCase().includes(search) ||
-        patientName.includes(search) ||
-        patientCode.includes(search) ||
-        patientPhone.includes(search)
-      );
-    });
+  const mappedBeds = filtered.map(mapBedToDto);
+  const search = query.search?.trim();
+  if (!search) {
+    return {
+      summary,
+      byDepartment,
+      beds: mappedBeds
+    };
   }
+
+  const searchedBeds = mappedBeds
+    .map((bed) => ({ bed, match: fuzzyMatchBed(bed, search) }))
+    .filter((entry) => entry.match.matched)
+    .sort((a, b) => b.match.score - a.match.score || a.bed.bedNumber.localeCompare(b.bed.bedNumber))
+    .map((entry) => entry.bed);
 
   return {
     summary,
     byDepartment,
-    beds: filtered.map(mapBedToDto)
+    beds: searchedBeds
   };
 }
 
@@ -263,19 +490,23 @@ export async function listBedsWithStats(query: ListBedsQuery): Promise<NurseBeds
  * Tiếp nhận bệnh nhân vào giường nội trú (Admit):
  * - Chặn nếu giường đang OCCUPIED hoặc MAINTENANCE
  * - Chặn nếu bệnh nhân đã nằm ở một giường khác
- * - Ghi lịch sử ADMIT vào cột assignment_history JSONB
+ * - Ghi lịch sử ADMIT vào cột assignment_history JSONB & tự động hoàn tất chỉ định nhập viện đang chờ (nếu có)
  */
 export async function admitPatientToBed(
-  nurseUserId: string,
+  actorUserId: string,
   bedId: string,
-  input: AdmitBedInput
+  input: AdmitBedInput,
+  assignmentMode: 'MANUAL' | 'AUTO' = 'MANUAL'
 ): Promise<BedDto> {
-  const nurse = await prisma.nurse.findUnique({
-    where: { userId: nurseUserId },
-    select: { id: true }
-  });
-
   return prisma.$transaction(async (tx) => {
+    const actor = await resolveActor(tx, actorUserId);
+
+    if (input.admissionRecordId) {
+      await tx.$queryRaw`
+        SELECT id FROM medical_records WHERE id = ${input.admissionRecordId} FOR UPDATE
+      `;
+    }
+
     await tx.$queryRaw`
       SELECT id FROM beds WHERE id = ${bedId} FOR UPDATE
     `;
@@ -294,7 +525,7 @@ export async function admitPatientToBed(
 
     const patient = await tx.patient.findUnique({
       where: { id: input.patientId },
-      select: { id: true, patientCode: true }
+      include: { user: { select: { id: true, fullName: true } } }
     });
 
     if (!patient) {
@@ -314,13 +545,19 @@ export async function admitPatientToBed(
     }
 
     const now = new Date();
+    const nowIso = now.toISOString();
     const history = parseAssignmentHistory(bed.assignmentHistory);
     history.push({
       id: crypto.randomUUID(),
       patientId: patient.id,
-      assignedByNurseId: nurse?.id ?? null,
+      assignedByNurseId: actor.nurseId,
+      assignedByUserId: actor.userId,
+      assignedByName: actor.fullName,
+      assignedByRole: actor.role,
+      assignmentMode,
+      admissionRecordId: input.admissionRecordId ?? null,
       action: 'ADMIT',
-      admittedAt: now.toISOString(),
+      admittedAt: nowIso,
       dischargedAt: null,
       notes: input.notes ?? null
     });
@@ -337,7 +574,165 @@ export async function admitPatientToBed(
       include: BED_DETAIL_INCLUDE
     });
 
-    return mapBedToDto(updated);
+    const bedDto = mapBedToDto(updated);
+
+    await markAdmissionRequestsAssigned(tx, {
+      patientId: patient.id,
+      admissionRecordId: input.admissionRecordId,
+      bed: bedDto,
+      actor,
+      assignmentMode,
+      assignedAt: nowIso
+    });
+
+    await tx.notification.create({
+      data: {
+        userId: patient.userId,
+        type: 'SYSTEM',
+        title: `Đã xếp phòng nội trú • Giường ${bedDto.bedNumber}`,
+        message: `Bạn đã được sắp xếp vào ${bedDto.roomName}, khoa ${bedDto.departmentName} (giường ${bedDto.bedNumber}).`,
+        payload: {
+          bedId: bedDto.id,
+          bedNumber: bedDto.bedNumber,
+          roomName: bedDto.roomName,
+          departmentId: bedDto.departmentId,
+          departmentName: bedDto.departmentName
+        }
+      }
+    });
+
+    return bedDto;
+  });
+}
+
+/**
+ * Tự động tìm và xếp 1 giường trống phù hợp đúng chuyên khoa cho bệnh nhân (load-balancing phòng ít người nhất trước).
+ */
+export async function autoAdmitPatient(
+  actorUserId: string,
+  input: AutoAdmitBedInput
+): Promise<BedDto> {
+  return prisma.$transaction(async (tx) => {
+    const actor = await resolveActor(tx, actorUserId);
+
+    if (input.admissionRecordId) {
+      await tx.$queryRaw`
+        SELECT id FROM medical_records WHERE id = ${input.admissionRecordId} FOR UPDATE
+      `;
+    }
+
+    const patient = await tx.patient.findUnique({
+      where: { id: input.patientId },
+      include: { user: { select: { id: true, fullName: true } } }
+    });
+
+    if (!patient) {
+      throw notFound('Không tìm thấy hồ sơ bệnh nhân cần nhập viện');
+    }
+
+    const occupiedBed = await tx.bed.findFirst({
+      where: { currentPatientId: patient.id },
+      select: { id: true, bedNumber: true }
+    });
+
+    if (occupiedBed) {
+      throw conflict(
+        `Bệnh nhân hiện đang nằm tại giường ${occupiedBed.bedNumber}, vui lòng sử dụng chức năng Chuyển giường`
+      );
+    }
+
+    const dept = await tx.department.findUnique({
+      where: { id: input.departmentId },
+      select: { id: true, name: true, isActive: true }
+    });
+
+    if (!dept || !dept.isActive) {
+      throw notFound('Không tìm thấy chuyên khoa nội trú được chọn');
+    }
+
+    const candidates = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT b.id
+      FROM beds b
+      JOIN rooms r ON r.id = b.room_id
+      WHERE b.department_id = ${input.departmentId}
+        AND b.status = 'AVAILABLE'
+        AND b.current_patient_id IS NULL
+        AND r.is_active = true
+      ORDER BY
+        (SELECT COUNT(*) FROM beds b2 WHERE b2.room_id = b.room_id AND b2.status = 'OCCUPIED') ASC,
+        r.code ASC,
+        b.bed_number ASC
+      LIMIT 1
+      FOR UPDATE OF b SKIP LOCKED
+    `;
+
+    if (candidates.length === 0) {
+      throw conflict(
+        `Khoa ${dept.name} hiện không còn giường trống phù hợp. Vui lòng chọn khoa nội trú khác hoặc xếp giường thủ công.`
+      );
+    }
+
+    const pickedBedId = candidates[0].id;
+    const pickedBed = await tx.bed.findUniqueOrThrow({ where: { id: pickedBedId } });
+
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const history = parseAssignmentHistory(pickedBed.assignmentHistory);
+    history.push({
+      id: crypto.randomUUID(),
+      patientId: patient.id,
+      assignedByNurseId: actor.nurseId,
+      assignedByUserId: actor.userId,
+      assignedByName: actor.fullName,
+      assignedByRole: actor.role,
+      assignmentMode: 'AUTO',
+      admissionRecordId: input.admissionRecordId ?? null,
+      action: 'ADMIT',
+      admittedAt: nowIso,
+      dischargedAt: null,
+      notes: input.notes ?? null
+    });
+
+    const updated = await tx.bed.update({
+      where: { id: pickedBed.id },
+      data: {
+        status: 'OCCUPIED',
+        currentPatientId: patient.id,
+        admittedAt: now,
+        notes: input.notes ?? null,
+        assignmentHistory: history as unknown as Prisma.InputJsonValue
+      },
+      include: BED_DETAIL_INCLUDE
+    });
+
+    const bedDto = mapBedToDto(updated);
+
+    await markAdmissionRequestsAssigned(tx, {
+      patientId: patient.id,
+      admissionRecordId: input.admissionRecordId,
+      bed: bedDto,
+      actor,
+      assignmentMode: 'AUTO',
+      assignedAt: nowIso
+    });
+
+    await tx.notification.create({
+      data: {
+        userId: patient.userId,
+        type: 'SYSTEM',
+        title: `Đã xếp phòng nội trú • Giường ${bedDto.bedNumber}`,
+        message: `Hệ thống đã sắp xếp tự động bạn vào ${bedDto.roomName}, khoa ${bedDto.departmentName} (giường ${bedDto.bedNumber}).`,
+        payload: {
+          bedId: bedDto.id,
+          bedNumber: bedDto.bedNumber,
+          roomName: bedDto.roomName,
+          departmentId: bedDto.departmentId,
+          departmentName: bedDto.departmentName
+        }
+      }
+    });
+
+    return bedDto;
   });
 }
 
@@ -347,7 +742,7 @@ export async function admitPatientToBed(
  * - Chuyển bệnh nhân sang giường đích OCCUPIED (ghi lịch sử TRANSFER_IN)
  */
 export async function transferPatientBed(
-  nurseUserId: string,
+  actorUserId: string,
   sourceBedId: string,
   input: TransferBedInput
 ): Promise<BedDto> {
@@ -355,12 +750,9 @@ export async function transferPatientBed(
     throw badRequest('Giường chuyển đến phải khác giường hiện tại');
   }
 
-  const nurse = await prisma.nurse.findUnique({
-    where: { userId: nurseUserId },
-    select: { id: true }
-  });
-
   return prisma.$transaction(async (tx) => {
+    const actor = await resolveActor(tx, actorUserId);
+
     const sourceBed = await tx.bed.findUnique({
       where: { id: sourceBedId }
     });
@@ -398,7 +790,10 @@ export async function transferPatientBed(
     sourceHistory.push({
       id: crypto.randomUUID(),
       patientId,
-      assignedByNurseId: nurse?.id ?? null,
+      assignedByNurseId: actor.nurseId,
+      assignedByUserId: actor.userId,
+      assignedByName: actor.fullName,
+      assignedByRole: actor.role,
       action: 'TRANSFER_OUT',
       admittedAt: sourceBed.admittedAt ? sourceBed.admittedAt.toISOString() : null,
       dischargedAt: nowIso,
@@ -421,7 +816,10 @@ export async function transferPatientBed(
     targetHistory.push({
       id: crypto.randomUUID(),
       patientId,
-      assignedByNurseId: nurse?.id ?? null,
+      assignedByNurseId: actor.nurseId,
+      assignedByUserId: actor.userId,
+      assignedByName: actor.fullName,
+      assignedByRole: actor.role,
       action: 'TRANSFER_IN',
       admittedAt: nowIso,
       dischargedAt: null,
@@ -450,16 +848,13 @@ export async function transferPatientBed(
  * - Chuyển trạng thái giường về AVAILABLE
  */
 export async function dischargePatientFromBed(
-  nurseUserId: string,
+  actorUserId: string,
   bedId: string,
   input: DischargeBedInput = {}
 ): Promise<BedDto> {
-  const nurse = await prisma.nurse.findUnique({
-    where: { userId: nurseUserId },
-    select: { id: true }
-  });
-
   return prisma.$transaction(async (tx) => {
+    const actor = await resolveActor(tx, actorUserId);
+
     const bed = await tx.bed.findUnique({
       where: { id: bedId }
     });
@@ -483,7 +878,10 @@ export async function dischargePatientFromBed(
     history.push({
       id: crypto.randomUUID(),
       patientId,
-      assignedByNurseId: nurse?.id ?? null,
+      assignedByNurseId: actor.nurseId,
+      assignedByUserId: actor.userId,
+      assignedByName: actor.fullName,
+      assignedByRole: actor.role,
       action: 'DISCHARGE',
       admittedAt: bed.admittedAt ? bed.admittedAt.toISOString() : null,
       dischargedAt: nowIso,
@@ -539,4 +937,289 @@ export async function updateBedStatus(
   });
 
   return mapBedToDto(updated);
+}
+
+// ---------------------------------------------------------------------------
+// 5. Hàng chờ Chỉ định Nhập viện từ Bác sĩ (Doctor -> Nurse / Admin)
+// ---------------------------------------------------------------------------
+
+function mapAdmissionRecordToDto(
+  rec: {
+    id: string;
+    recordCode: string;
+    appointmentId: string;
+    patientId: string;
+    diagnosis: string;
+    icdCode: string | null;
+    doctorId: string;
+    specialtyResults: Prisma.JsonValue;
+    patient: {
+      patientCode: string;
+      gender: Gender | null;
+      dateOfBirth: Date | null;
+      user: { fullName: string; phone: string | null };
+      currentBed?: {
+        id: string;
+        bedNumber: string;
+        room: { name: string };
+        department: { name: string };
+      } | null;
+    };
+    doctor: { user: { fullName: string } };
+  }
+): AdmissionRequestDto | null {
+  const spec = parseSpecialtyResults(rec.specialtyResults);
+  if (!spec.admission || !spec.admission.required) return null;
+
+  return {
+    recordId: rec.id,
+    recordCode: rec.recordCode,
+    appointmentId: rec.appointmentId,
+    patientId: rec.patientId,
+    patientCode: rec.patient.patientCode,
+    patientName: rec.patient.user.fullName,
+    patientPhone: rec.patient.user.phone,
+    patientGender: rec.patient.gender,
+    patientDateOfBirth: rec.patient.dateOfBirth ? formatDateOnly(rec.patient.dateOfBirth) : null,
+    diagnosis: rec.diagnosis,
+    icdCode: rec.icdCode,
+    doctorId: rec.doctorId,
+    doctorName: rec.doctor.user.fullName,
+    admission: spec.admission,
+    currentPatientBed: rec.patient.currentBed
+      ? {
+          id: rec.patient.currentBed.id,
+          bedNumber: rec.patient.currentBed.bedNumber,
+          roomName: rec.patient.currentBed.room.name,
+          departmentName: rec.patient.currentBed.department.name
+        }
+      : null
+  };
+}
+
+/** Lấy danh sách chỉ định nhập viện do bác sĩ tạo để điều dưỡng/giám đốc xác nhận xếp phòng. */
+export async function listAdmissionRequests(
+  query: ListAdmissionRequestsQuery
+): Promise<AdmissionRequestDto[]> {
+  const records = await prisma.medicalRecord.findMany({
+    where: {
+      specialtyResults: { path: ['admission', 'required'], equals: true }
+    },
+    include: {
+      patient: {
+        select: {
+          patientCode: true,
+          gender: true,
+          dateOfBirth: true,
+          user: { select: { fullName: true, phone: true } },
+          currentBed: {
+            select: {
+              id: true,
+              bedNumber: true,
+              room: { select: { name: true } },
+              department: { select: { name: true } }
+            }
+          }
+        }
+      },
+      doctor: { select: { user: { select: { fullName: true } } } }
+    },
+    orderBy: [{ createdAt: 'desc' }]
+  });
+
+  let items = records
+    .map(mapAdmissionRecordToDto)
+    .filter((item): item is AdmissionRequestDto => item !== null);
+
+  if (query.status && query.status !== 'ALL') {
+    items = items.filter((it) => it.admission.status === query.status);
+  }
+
+  if (query.departmentId && query.departmentId !== 'ALL') {
+    items = items.filter((it) => it.admission.departmentId === query.departmentId);
+  }
+
+  const search = query.search?.trim();
+  if (search) {
+    const qNorm = normalizeVietnamese(search);
+    items = items.filter((it) => {
+      const patientMatch = fuzzyMatchPatient(
+        {
+          patientCode: it.patientCode,
+          fullName: it.patientName,
+          phone: it.patientPhone
+        },
+        search
+      );
+      if (patientMatch.matched) return true;
+      return (
+        normalizeVietnamese(it.recordCode).includes(qNorm) ||
+        normalizeVietnamese(it.diagnosis).includes(qNorm) ||
+        normalizeVietnamese(it.doctorName).includes(qNorm) ||
+        normalizeVietnamese(it.admission.departmentName).includes(qNorm)
+      );
+    });
+  }
+
+  const statusOrder: Record<string, number> = { PENDING: 0, ASSIGNED: 1, CANCELLED: 2 };
+  return items.sort((a, b) => {
+    const sa = statusOrder[a.admission.status] ?? 9;
+    const sb = statusOrder[b.admission.status] ?? 9;
+    if (sa !== sb) return sa - sb;
+
+    if (a.admission.status === 'PENDING') {
+      const pa = a.admission.priority === 'URGENT' ? 0 : 1;
+      const pb = b.admission.priority === 'URGENT' ? 0 : 1;
+      if (pa !== pb) return pa - pb;
+      return a.admission.requestedAt.localeCompare(b.admission.requestedAt);
+    }
+    return b.admission.requestedAt.localeCompare(a.admission.requestedAt);
+  });
+}
+
+async function fetchAdmissionRequestByRecordId(recordId: string): Promise<AdmissionRequestDto> {
+  const rec = await prisma.medicalRecord.findUniqueOrThrow({
+    where: { id: recordId },
+    include: {
+      patient: {
+        select: {
+          patientCode: true,
+          gender: true,
+          dateOfBirth: true,
+          user: { select: { fullName: true, phone: true } },
+          currentBed: {
+            select: {
+              id: true,
+              bedNumber: true,
+              room: { select: { name: true } },
+              department: { select: { name: true } }
+            }
+          }
+        }
+      },
+      doctor: { select: { user: { select: { fullName: true } } } }
+    }
+  });
+  const dto = mapAdmissionRecordToDto(rec);
+  if (!dto) throw notFound('Không tìm thấy chỉ định nhập viện');
+  return dto;
+}
+
+/** Điều dưỡng hoặc Giám đốc xác nhận xếp phòng (tự động đúng khoa hoặc thủ công vào 1 giường). */
+export async function assignAdmissionRequest(
+  actorUserId: string,
+  recordId: string,
+  input: AssignAdmissionRequestInput
+): Promise<{ bed: BedDto; admissionRequest: AdmissionRequestDto }> {
+  const rec = await prisma.medicalRecord.findUnique({
+    where: { id: recordId }
+  });
+  if (!rec) {
+    throw notFound('Không tìm thấy hồ sơ bệnh án cần xếp phòng');
+  }
+
+  const spec = parseSpecialtyResults(rec.specialtyResults);
+  const adm = spec.admission;
+  if (!adm || !adm.required) {
+    throw badRequest('Hồ sơ bệnh án này không có chỉ định nhập viện');
+  }
+  if (adm.status === 'ASSIGNED') {
+    throw conflict('Chỉ định nhập viện này đã được xếp giường trước đó');
+  }
+  if (adm.status === 'CANCELLED') {
+    throw conflict('Chỉ định nhập viện này đã bị hủy');
+  }
+
+  const combinedNotes = input.notes?.trim() || adm.reason || rec.diagnosis || undefined;
+
+  const bed =
+    input.mode === 'MANUAL'
+      ? await admitPatientToBed(
+          actorUserId,
+          input.bedId!,
+          {
+            patientId: rec.patientId,
+            notes: combinedNotes,
+            admissionRecordId: rec.id
+          },
+          'MANUAL'
+        )
+      : await autoAdmitPatient(actorUserId, {
+          patientId: rec.patientId,
+          departmentId: input.departmentId || adm.departmentId,
+          notes: combinedNotes,
+          admissionRecordId: rec.id
+        });
+
+  const admissionRequest = await fetchAdmissionRequestByRecordId(rec.id);
+  return { bed, admissionRequest };
+}
+
+/** Hủy chỉ định nhập viện đang chờ xếp phòng. */
+export async function cancelAdmissionRequest(
+  actorUserId: string,
+  recordId: string,
+  input: CancelAdmissionRequestInput = {}
+): Promise<AdmissionRequestDto> {
+  await prisma.$transaction(async (tx) => {
+    const actor = await resolveActor(tx, actorUserId);
+
+    await tx.$queryRaw`
+      SELECT id FROM medical_records WHERE id = ${recordId} FOR UPDATE
+    `;
+
+    const rec = await tx.medicalRecord.findUnique({
+      where: { id: recordId },
+      include: {
+        doctor: { select: { userId: true } },
+        patient: { select: { patientCode: true, user: { select: { fullName: true } } } }
+      }
+    });
+    if (!rec) throw notFound('Không tìm thấy hồ sơ bệnh án');
+
+    const spec = parseSpecialtyResults(rec.specialtyResults);
+    const adm = spec.admission;
+    if (!adm || !adm.required) {
+      throw badRequest('Hồ sơ bệnh án này không có chỉ định nhập viện');
+    }
+    if (adm.status === 'ASSIGNED') {
+      throw conflict('Bệnh nhân đã được xếp giường nội trú từ chỉ định này, không thể hủy');
+    }
+    if (adm.status === 'CANCELLED') {
+      throw conflict('Chỉ định nhập viện này đã bị hủy trước đó');
+    }
+
+    const reasonText = input.reason?.trim() || 'Điều dưỡng / Quản lý hủy chỉ định xếp phòng';
+    const nextSpec = {
+      ...(spec.examFindings ? { examFindings: spec.examFindings } : {}),
+      ...(spec.imagingNotes ? { imagingNotes: spec.imagingNotes } : {}),
+      labOrders: spec.labOrders ?? [],
+      admission: {
+        ...adm,
+        status: 'CANCELLED',
+        cancelReason: reasonText
+      }
+    };
+
+    await tx.medicalRecord.update({
+      where: { id: rec.id },
+      data: { specialtyResults: nextSpec as unknown as Prisma.InputJsonValue }
+    });
+
+    await tx.notification.create({
+      data: {
+        userId: rec.doctor.userId,
+        type: 'SYSTEM',
+        title: `Đã hủy chỉ định nhập viện • ${rec.patient.user.fullName}`,
+        message: `${actor.fullName} đã hủy chỉ định nhập viện cho ${rec.patient.user.fullName} (${rec.patient.patientCode}). Lý do: ${reasonText}`,
+        payload: {
+          medicalRecordId: rec.id,
+          recordCode: rec.recordCode,
+          reason: reasonText
+        }
+      }
+    });
+  });
+
+  return fetchAdmissionRequestByRecordId(recordId);
 }

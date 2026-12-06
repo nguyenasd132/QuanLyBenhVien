@@ -314,6 +314,7 @@ test.describe('Kịch bản 09 (TV4-06 & TV4-07): Thanh toán QR -> Thu ngân ->
         await page.getByRole('link', { name: /Quản lý Giường bệnh/i }).click();
         await expect(page).toHaveURL(/\/nurse\/beds$/);
 
+        await page.getByRole('button', { name: 'Danh sách thẻ' }).click();
         await page.getByRole('button', { name: 'Giường trống' }).click();
         const firstAvailableCard = page.locator('[data-bed-status="AVAILABLE"]').first();
         await expect(firstAvailableCard).toBeVisible();

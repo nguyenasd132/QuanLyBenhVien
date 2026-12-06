@@ -8,6 +8,7 @@ import { authenticate, requireRole } from '../middleware/auth';
 import { asyncHandler } from '../middleware/errorHandler';
 import { validateBody, validateQuery } from '../middleware/validate';
 import * as bedService from '../services/bed.service';
+import * as clinicalWorkflowService from '../services/clinical-workflow.service';
 import * as paymentService from '../services/payment.service';
 import {
   AllergyItem,
@@ -15,8 +16,10 @@ import {
   ChronicConditionItem,
   EmergencyContact,
   TriageDataJson,
-  VitalsData
+  VitalsData,
+  VitalsHistoryEntry
 } from '../types';
+import { parseAllergies } from '../utils/allergy';
 import { generateHospitalCode } from '../utils/codes';
 import {
   computeEstimatedTime,
@@ -67,9 +70,19 @@ export interface NursingProcedureDto {
   nurseId: string;
   nurseName: string;
   vitals: VitalsData;
+  vitalsHistory?: VitalsHistoryEntry[];
   checklistData: ChecklistData;
   triageNotes: string | null;
   recordedAt: string;
+  routedAppointment?: {
+    appointmentId: string;
+    doctorId: string;
+    doctorName: string;
+    departmentName: string;
+    roomName: string | null;
+    queueNumber: number;
+    waitingPosition: number;
+  };
 }
 
 export interface AppointmentDto {
@@ -81,6 +94,8 @@ export interface AppointmentDto {
   patientPhone: string | null;
   patientGender: Gender | null;
   patientDateOfBirth: string | null;
+  patientInsuranceNumber: string | null;
+  patientAllergies: AllergyItem[];
   doctorId: string;
   doctorCode: string;
   doctorName: string;
@@ -94,7 +109,12 @@ export interface AppointmentDto {
   session: SessionType;
   queueNumber: number;
   estimatedTime: string;
+  timeSlot: string | null;
+  bhytApplied: boolean;
+  bhytCoverageRate: number;
+  clinicalStage: string | null;
   liveCurrentStt: number | null;
+  waitingPosition: number | null;
   bookingType: 'ONLINE' | 'WALK_IN' | 'FOLLOW_UP';
   bookingFlow: string | null;
   status: AppointmentStatus;
@@ -216,6 +236,7 @@ function parseTriageProcedure(
     nurseId: raw.nurseId || '',
     nurseName: raw.nurseName || 'Điều dưỡng',
     vitals: raw.vitals || {},
+    vitalsHistory: Array.isArray(raw.vitalsHistory) ? raw.vitalsHistory : [],
     checklistData: raw.checklistData || {},
     triageNotes: raw.triageNotes ?? null,
     recordedAt: raw.recordedAt || new Date().toISOString()
@@ -236,6 +257,8 @@ export function mapAppointmentToDto(
     patientPhone: apt.patient.user.phone,
     patientGender: apt.patient.gender,
     patientDateOfBirth: apt.patient.dateOfBirth ? formatDateOnly(apt.patient.dateOfBirth) : null,
+    patientInsuranceNumber: apt.patient.insuranceNumber ?? null,
+    patientAllergies: parseAllergies(apt.patient.allergies),
     doctorId: apt.doctorId,
     doctorCode: apt.doctor.doctorCode,
     doctorName: apt.doctor.user.fullName,
@@ -249,7 +272,12 @@ export function mapAppointmentToDto(
     session: apt.session,
     queueNumber: apt.queueNumber,
     estimatedTime: apt.estimatedTime,
+    timeSlot: apt.timeSlot ?? null,
+    bhytApplied: apt.bhytApplied,
+    bhytCoverageRate: apt.bhytCoverageRate,
+    clinicalStage: apt.clinicalStage ?? null,
     liveCurrentStt,
+    waitingPosition: null,
     bookingType: apt.bookingType,
     bookingFlow: apt.bookingFlow,
     status: apt.status,
@@ -365,7 +393,8 @@ const optionalTrimmed = (maxLength = 255) =>
     .transform((v) => (v ? v : undefined));
 
 export const searchPatientsQuerySchema = z.object({
-  search: z.string().trim().optional()
+  search: z.string().trim().optional(),
+  excludeAdmitted: z.enum(['true', 'false']).optional()
 });
 
 export const listReceptionAppointmentsQuerySchema = z.object({
@@ -458,6 +487,12 @@ const checklistSchema = z.object({
     .optional()
 });
 
+const triageAllergyItemSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  severity: z.enum(['MILD', 'MODERATE', 'SEVERE']).optional(),
+  reaction: z.string().trim().max(255).optional()
+});
+
 export const saveProcedureSchema = z.object({
   appointmentId: optionalTrimmed(100),
   vitals: vitalsSchema.optional(),
@@ -472,7 +507,9 @@ export const saveProcedureSchema = z.object({
   weightKg: z.coerce.number().positive().optional(),
   bmi: z.coerce.number().positive().optional(),
   checklistData: checklistSchema.optional(),
-  triageNotes: optionalTrimmed(500)
+  triageNotes: optionalTrimmed(500),
+  allergies: z.array(triageAllergyItemSchema).max(30).optional(),
+  targetDoctorId: z.string().uuid('targetDoctorId phải là UUID hợp lệ').optional()
 });
 
 function parseValidDateString(rawDate?: string, fieldLabel = 'Ngày khám'): Date {
@@ -505,30 +542,9 @@ function parseOptionalDob(rawDob?: string): Date | null {
 // ---------------------------------------------------------------------------
 
 async function handleSearchPatients(req: Request, res: Response) {
-  const { search } = req.query as z.infer<typeof searchPatientsQuerySchema>;
-  const keyword = search?.trim();
-
-  const where: Prisma.PatientWhereInput = keyword
-    ? {
-        OR: [
-          { patientCode: { contains: keyword, mode: 'insensitive' } },
-          { nationalId: { contains: keyword, mode: 'insensitive' } },
-          { insuranceNumber: { contains: keyword, mode: 'insensitive' } },
-          { user: { fullName: { contains: keyword, mode: 'insensitive' } } },
-          { user: { phone: { contains: keyword, mode: 'insensitive' } } },
-          { user: { email: { contains: keyword, mode: 'insensitive' } } }
-        ]
-      }
-    : {};
-
-  const patients = await prisma.patient.findMany({
-    where,
-    include: PATIENT_SUMMARY_INCLUDE,
-    orderBy: [{ createdAt: 'desc' }],
-    take: 50
-  });
-
-  return sendSuccess(res, patients.map(mapPatientToSummaryDto), 200);
+  const { search, excludeAdmitted } = req.query as z.infer<typeof searchPatientsQuerySchema>;
+  const data = await bedService.searchPatientsFuzzy(search, excludeAdmitted === 'true');
+  return sendSuccess(res, data, 200);
 }
 
 async function handleListReceptionAppointments(req: Request, res: Response) {
@@ -638,7 +654,8 @@ async function performAppointmentCheckIn(appointmentId: string): Promise<Appoint
       where: { id: existing.id },
       data: {
         status: 'CHECKED_IN',
-        checkedInAt: now
+        checkedInAt: now,
+        clinicalStage: 'SCREENING'
       },
       include: APPOINTMENT_DETAIL_INCLUDE
     });
@@ -1099,14 +1116,27 @@ async function handleSaveProcedure(req: Request, res: Response) {
       consentSigned: true
     };
 
+  const mergedVitals: VitalsData = {
+    ...(prevProcedure?.vitals || {}),
+    ...rawVitals
+  };
+
+  const nextHistory: VitalsHistoryEntry[] = [
+    ...(prevProcedure?.vitalsHistory || []),
+    {
+      recordedAt: now.toISOString(),
+      recordedByName: nurse?.user.fullName || 'Điều dưỡng',
+      note: 'Đo sinh hiệu ban đầu (Triage)',
+      vitals: mergedVitals
+    }
+  ];
+
   const triagePayload: TriageDataJson = {
     id: prevProcedure?.id || crypto.randomUUID(),
     nurseId: nurse?.id || req.user!.userId,
     nurseName: nurse?.user.fullName || 'Điều dưỡng',
-    vitals: {
-      ...(prevProcedure?.vitals || {}),
-      ...rawVitals
-    },
+    vitals: mergedVitals,
+    vitalsHistory: nextHistory,
     checklistData: mergedChecklist,
     triageNotes:
       input.triageNotes !== undefined
@@ -1118,17 +1148,39 @@ async function handleSaveProcedure(req: Request, res: Response) {
   // Nếu lịch hẹn đang ở BOOKED mà bệnh nhân đã vào đo sinh hiệu thì chuyển sang CHECKED_IN luôn
   const shouldAutoCheckIn = existing.status === 'BOOKED';
 
-  await prisma.appointment.update({
-    where: { id: existing.id },
-    data: {
-      triageData: triagePayload as unknown as Prisma.InputJsonValue,
-      ...(shouldAutoCheckIn
-        ? {
-            status: 'CHECKED_IN',
-            checkedInAt: existing.checkedInAt ?? now
-          }
-        : {})
+  const routedAppointment = await prisma.$transaction(async (tx) => {
+    await tx.appointment.update({
+      where: { id: existing.id },
+      data: {
+        triageData: triagePayload as unknown as Prisma.InputJsonValue,
+        clinicalStage: 'WAITING_DOCTOR',
+        ...(shouldAutoCheckIn
+          ? {
+              status: 'CHECKED_IN',
+              checkedInAt: existing.checkedInAt ?? now
+            }
+          : {})
+      }
+    });
+
+    if (input.allergies !== undefined) {
+      await tx.patient.update({
+        where: { id: existing.patientId },
+        data: {
+          allergies: input.allergies as unknown as Prisma.InputJsonValue
+        }
+      });
     }
+
+    if (input.targetDoctorId) {
+      return clinicalWorkflowService.routeAppointmentInTx(
+        tx,
+        existing.id,
+        input.targetDoctorId
+      );
+    }
+
+    return undefined;
   });
 
   const responseDto: NursingProcedureDto = {
@@ -1137,9 +1189,11 @@ async function handleSaveProcedure(req: Request, res: Response) {
     nurseId: triagePayload.nurseId,
     nurseName: triagePayload.nurseName,
     vitals: triagePayload.vitals,
+    vitalsHistory: triagePayload.vitalsHistory,
     checklistData: triagePayload.checklistData,
     triageNotes: triagePayload.triageNotes,
-    recordedAt: triagePayload.recordedAt
+    recordedAt: triagePayload.recordedAt,
+    ...(routedAppointment ? { routedAppointment } : {})
   };
 
   return sendSuccess(res, responseDto, 200);
@@ -1298,6 +1352,14 @@ router.get(
   })
 );
 router.post(
+  '/beds/auto-admit',
+  validateBody(bedService.autoAdmitBedSchema),
+  asyncHandler(async (req: Request, res: Response) => {
+    const bed = await bedService.autoAdmitPatient(req.user!.userId, req.body);
+    return sendSuccess(res, bed, 200);
+  })
+);
+router.post(
   '/beds/:id/admit',
   validateBody(bedService.admitBedSchema),
   asyncHandler(async (req: Request, res: Response) => {
@@ -1351,6 +1413,109 @@ router.patch(
   asyncHandler(async (req: Request, res: Response) => {
     const bed = await bedService.updateBedStatus(req.params.id, req.body);
     return sendSuccess(res, bed, 200);
+  })
+);
+
+router.get(
+  '/admission-requests',
+  validateQuery(bedService.listAdmissionRequestsQuerySchema),
+  asyncHandler(async (req: Request, res: Response) => {
+    const data = await bedService.listAdmissionRequests(
+      req.query as bedService.ListAdmissionRequestsQuery
+    );
+    return sendSuccess(res, data, 200);
+  })
+);
+router.post(
+  '/admission-requests/:id/assign',
+  validateBody(bedService.assignAdmissionRequestSchema),
+  asyncHandler(async (req: Request, res: Response) => {
+    const data = await bedService.assignAdmissionRequest(
+      req.user!.userId,
+      req.params.id,
+      req.body
+    );
+    return sendSuccess(res, data, 200);
+  })
+);
+router.post(
+  '/admission-requests/:id/cancel',
+  validateBody(bedService.cancelAdmissionRequestSchema),
+  asyncHandler(async (req: Request, res: Response) => {
+    const data = await bedService.cancelAdmissionRequest(
+      req.user!.userId,
+      req.params.id,
+      req.body
+    );
+    return sendSuccess(res, data, 200);
+  })
+);
+
+// --- Bảng tải phòng khám, phân luồng, CLS & Y lệnh ngoại trú ---
+router.get(
+  '/clinics/load',
+  validateQuery(clinicalWorkflowService.clinicsLoadQuerySchema),
+  asyncHandler(async (req: Request, res: Response) => {
+    const data = await clinicalWorkflowService.getClinicsLoad(
+      req.query as z.infer<typeof clinicalWorkflowService.clinicsLoadQuerySchema>
+    );
+    return sendSuccess(res, data, 200);
+  })
+);
+router.post(
+  '/appointments/:id/route',
+  validateBody(clinicalWorkflowService.routeAppointmentSchema),
+  asyncHandler(async (req: Request, res: Response) => {
+    const { doctorId } = req.body as z.infer<typeof clinicalWorkflowService.routeAppointmentSchema>;
+    const routed = await prisma.$transaction((tx) =>
+      clinicalWorkflowService.routeAppointmentInTx(tx, req.params.id, doctorId)
+    );
+    return sendSuccess(res, routed, 200);
+  })
+);
+router.get(
+  '/cls/orders',
+  validateQuery(clinicalWorkflowService.listClsOrdersQuerySchema),
+  asyncHandler(async (req: Request, res: Response) => {
+    const data = await clinicalWorkflowService.listClsOrders(
+      req.query as z.infer<typeof clinicalWorkflowService.listClsOrdersQuerySchema>
+    );
+    return sendSuccess(res, data, 200);
+  })
+);
+router.patch(
+  '/cls/orders/:recordId/:orderKey/result',
+  validateBody(clinicalWorkflowService.submitClsResultSchema),
+  asyncHandler(async (req: Request, res: Response) => {
+    const data = await clinicalWorkflowService.submitClsResult(
+      req.user!.userId,
+      req.params.recordId,
+      req.params.orderKey,
+      req.body
+    );
+    return sendSuccess(res, data, 200);
+  })
+);
+router.get(
+  '/nursing-orders',
+  validateQuery(clinicalWorkflowService.listNursingOrdersQuerySchema),
+  asyncHandler(async (req: Request, res: Response) => {
+    const data = await clinicalWorkflowService.listNursingOrders(
+      req.query as z.infer<typeof clinicalWorkflowService.listNursingOrdersQuerySchema>
+    );
+    return sendSuccess(res, data, 200);
+  })
+);
+router.post(
+  '/nursing-orders/:recordId/execute',
+  validateBody(clinicalWorkflowService.executeNursingOrderSchema),
+  asyncHandler(async (req: Request, res: Response) => {
+    const data = await clinicalWorkflowService.executeNursingOrder(
+      req.user!.userId,
+      req.params.recordId,
+      req.body
+    );
+    return sendSuccess(res, data, 200);
   })
 );
 

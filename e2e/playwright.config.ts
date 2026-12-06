@@ -22,7 +22,8 @@ export default defineConfig({
     trace: 'retain-on-failure',
     video: 'off',
     launchOptions: {
-      slowMo: isVisual ? 450 : 0
+      slowMo: isVisual ? 450 : 0,
+      args: ['--disable-dev-shm-usage']
     }
   }
 });

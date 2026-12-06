@@ -8,7 +8,7 @@ test.describe('Kịch bản 01: Khách vãng lai tra cứu Bác sĩ & Trung tâm
     await visualStep(page, testInfo, 'Bước 1: Mở trang Đội ngũ Bác sĩ (/doctors)', '01-doctors-list', async () => {
       await page.goto('/doctors');
       await expect(page.getByRole('heading', { name: /Đội ngũ Bác sĩ An Tâm/i })).toBeVisible();
-      await expect(page.getByText(/7 bác sĩ/i)).toBeVisible();
+      await expect(page.getByText(/8 bác sĩ/i)).toBeVisible();
     });
 
     await visualStep(page, testInfo, 'Bước 2: Gõ từ khóa "Tim mạch" vào ô tìm kiếm bác sĩ', '01-doctors-search-timmach', async () => {

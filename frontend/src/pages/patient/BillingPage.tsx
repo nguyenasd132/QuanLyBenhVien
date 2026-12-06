@@ -4,14 +4,18 @@ import {
   CheckCircle2,
   Copy,
   CreditCard,
+  Download,
+  FileCheck2,
   Pill,
+  Printer,
   QrCode,
   Receipt,
   Wallet,
 } from 'lucide-react';
 import { ApiError, patientApi } from '@/lib/api';
 import { formatCurrencyVND, formatDateTimeVN } from '@/lib/format';
-import type { InvoiceDto, PaymentDto, QrInfoDto } from '@/types';
+import { buildEInvoiceHtml, downloadTextFile } from '@/lib/medicationSchedule';
+import type { EInvoiceDto, InvoiceDto, PaymentDto, QrInfoDto } from '@/types';
 import {
   Alert,
   Badge,
@@ -43,6 +47,9 @@ export const BillingPage: React.FC = () => {
     invoice: InvoiceDto;
     qrInfo: QrInfoDto;
   } | null>(null);
+  const [confirmingQr, setConfirmingQr] = useState(false);
+  const [eInvoiceModal, setEInvoiceModal] = useState<EInvoiceDto | null>(null);
+  const [loadingEInvoiceId, setLoadingEInvoiceId] = useState<string | null>(null);
 
   const loadBilling = useCallback(async () => {
     setLoading(true);
@@ -113,6 +120,42 @@ export const BillingPage: React.FC = () => {
       );
     } finally {
       setSubmittingId(null);
+    }
+  };
+
+  const handleConfirmVietQrInstant = async (invoice: InvoiceDto) => {
+    setConfirmingQr(true);
+    try {
+      const res = await patientApi.confirmVietQrInstant(invoice.id);
+      toast.success(
+        'Thanh toán VietQR thành công',
+        `Đã xuất hóa đơn điện tử ${res.eInvoice.eInvoiceNumber}`
+      );
+      setQrModal(null);
+      setEInvoiceModal(res.eInvoice);
+      await loadBilling();
+    } catch (err) {
+      toast.error(
+        'Xác nhận VietQR thất bại',
+        err instanceof ApiError ? err.message : 'Vui lòng thử lại.'
+      );
+    } finally {
+      setConfirmingQr(false);
+    }
+  };
+
+  const handleViewEInvoice = async (invoiceId: string) => {
+    setLoadingEInvoiceId(invoiceId);
+    try {
+      const data = await patientApi.getEInvoice(invoiceId);
+      setEInvoiceModal(data);
+    } catch (err) {
+      toast.error(
+        'Không thể tải hóa đơn điện tử',
+        err instanceof ApiError ? err.message : 'Vui lòng thử lại.'
+      );
+    } finally {
+      setLoadingEInvoiceId(null);
     }
   };
 
@@ -393,10 +436,21 @@ export const BillingPage: React.FC = () => {
                     </Button>
                   )}
                   {inv.status === 'PAID' && (
-                    <Badge variant="emerald" size="md">
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      Đã hoàn tất
-                    </Badge>
+                    <>
+                      <Badge variant="emerald" size="md">
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        Đã hoàn tất
+                      </Badge>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        leftIcon={<FileCheck2 className="h-4 w-4" />}
+                        loading={loadingEInvoiceId === inv.id}
+                        onClick={() => void handleViewEInvoice(inv.id)}
+                      >
+                        Xem / Tải hóa đơn điện tử
+                      </Button>
+                    </>
                   )}
                 </div>
               </div>
@@ -410,9 +464,23 @@ export const BillingPage: React.FC = () => {
         open={Boolean(qrModal)}
         onClose={() => setQrModal(null)}
         title="Chuyển khoản VietQR An Tâm (Mô phỏng)"
-        description="Quét mã QR hoặc chuyển khoản đúng nội dung bên dưới. Điều dưỡng sẽ xác nhận trong giây lát."
+        description="Quét mã QR hoặc chuyển khoản đúng nội dung bên dưới. Có thể bấm xác nhận VietQR ngay hoặc chờ điều dưỡng xác nhận."
         footer={
-          <Button onClick={() => setQrModal(null)}>Đã hiểu, chờ điều dưỡng xác nhận</Button>
+          qrModal && (
+            <div className="flex flex-wrap items-center justify-end gap-2 w-full">
+              <Button variant="outline" onClick={() => setQrModal(null)}>
+                Đã hiểu, chờ điều dưỡng xác nhận
+              </Button>
+              <Button
+                variant="success"
+                loading={confirmingQr}
+                leftIcon={<CheckCircle2 className="h-4 w-4" />}
+                onClick={() => void handleConfirmVietQrInstant(qrModal.invoice)}
+              >
+                Xác nhận đã quét VietQR (Thanh toán ngay)
+              </Button>
+            </div>
+          )
         }
       >
         {qrModal && (
@@ -455,6 +523,123 @@ export const BillingPage: React.FC = () => {
                   {qrModal.qrInfo.transferContent}
                   <Copy className="h-3.5 w-3.5" />
                 </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* Electronic Invoice (Hóa đơn điện tử) Modal */}
+      <Modal
+        open={Boolean(eInvoiceModal)}
+        onClose={() => setEInvoiceModal(null)}
+        title="Hóa đơn điện tử (E-Invoice)"
+        description={
+          eInvoiceModal
+            ? `${eInvoiceModal.hospitalName} • MST: ${eInvoiceModal.taxCode}`
+            : undefined
+        }
+        size="lg"
+        footer={
+          eInvoiceModal && (
+            <div className="flex flex-wrap items-center justify-end gap-2 w-full">
+              <Button variant="outline" onClick={() => setEInvoiceModal(null)}>
+                Đóng
+              </Button>
+              <Button
+                variant="secondary"
+                leftIcon={<Printer className="h-4 w-4" />}
+                onClick={() => window.print()}
+              >
+                In hóa đơn
+              </Button>
+              <Button
+                variant="primary"
+                leftIcon={<Download className="h-4 w-4" />}
+                onClick={() => {
+                  const html = buildEInvoiceHtml(eInvoiceModal);
+                  downloadTextFile(
+                    `Hoa-don-dien-tu-${eInvoiceModal.eInvoiceNumber}.html`,
+                    html,
+                    'text/html;charset=utf-8'
+                  );
+                  toast.success('Đã tải hóa đơn điện tử');
+                }}
+              >
+                Tải hóa đơn điện tử
+              </Button>
+            </div>
+          )
+        }
+      >
+        {eInvoiceModal && (
+          <div data-testid="e-invoice-modal" className="space-y-4">
+            <div className="p-4 rounded-2xl bg-[#EDF3FB] border border-[#C7D6EA] grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div>
+                <p className="text-slate-500">Số hóa đơn điện tử</p>
+                <p className="text-sm font-extrabold text-[#15458E]">
+                  {eInvoiceModal.eInvoiceNumber}
+                </p>
+                <p className="text-slate-600 mt-0.5">Mã hóa đơn: {eInvoiceModal.invoiceCode}</p>
+              </div>
+              <div>
+                <p className="text-slate-500">Mã tra cứu / Xác thực CQT</p>
+                <p className="text-sm font-mono font-bold text-slate-900">
+                  {eInvoiceModal.verificationCode}
+                </p>
+                <p className="text-slate-600 mt-0.5">
+                  Ngày phát hành: {formatDateTimeVN(eInvoiceModal.issuedAt)}
+                </p>
+              </div>
+              <div>
+                <p className="text-slate-500">Người mua / Bệnh nhân</p>
+                <p className="font-bold text-slate-900">
+                  {eInvoiceModal.buyerName} ({eInvoiceModal.buyerCode})
+                </p>
+              </div>
+              <div>
+                <p className="text-slate-500">Đơn vị phát hành</p>
+                <p className="font-bold text-slate-900">
+                  {eInvoiceModal.hospitalName} (MST: {eInvoiceModal.taxCode})
+                </p>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-[#C7D6EA] overflow-hidden">
+              <div className="px-3.5 py-2 bg-[#EDF3FB] border-b border-[#C7D6EA] flex justify-between text-xs font-bold text-slate-700">
+                <span>Nội dung dịch vụ / thuốc</span>
+                <span>Thành tiền</span>
+              </div>
+              <div className="divide-y divide-slate-200">
+                {eInvoiceModal.items.map((it) => (
+                  <div
+                    key={it.id}
+                    className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs"
+                  >
+                    <span>
+                      <strong>{it.description}</strong> (x{it.quantity} •{' '}
+                      {formatCurrencyVND(it.unitPrice)})
+                    </span>
+                    <span className="font-bold text-slate-900">
+                      {formatCurrencyVND(it.lineTotal)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-300 space-y-1 text-xs sm:text-sm">
+              <div className="flex justify-between">
+                <span className="text-slate-700">Tổng chi phí trước BHYT:</span>
+                <span className="font-semibold">{formatCurrencyVND(eInvoiceModal.subtotal)}</span>
+              </div>
+              <div className="flex justify-between text-emerald-800 font-semibold">
+                <span>Quỹ BHYT chi trả:</span>
+                <span>-{formatCurrencyVND(eInvoiceModal.insuranceDiscount)}</span>
+              </div>
+              <div className="flex justify-between pt-1.5 border-t border-emerald-200 text-base font-extrabold text-[#15458E]">
+                <span>Đã thanh toán (VietQR):</span>
+                <span>{formatCurrencyVND(eInvoiceModal.totalAmount)}</span>
               </div>
             </div>
           </div>

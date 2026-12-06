@@ -3,27 +3,54 @@ import { useSearchParams } from 'react-router-dom';
 import {
   Activity,
   AlertTriangle,
+  BedDouble,
+  BellRing,
+  CalendarPlus,
+  CheckCircle2,
+  Download,
+  FileImage,
+  FileSignature,
   FileText,
   FlaskConical,
   Pill,
   Printer,
+  Star,
 } from 'lucide-react';
 import { ApiError, patientApi } from '@/lib/api';
-import { formatCurrencyVND, formatDateVN, getSessionShortLabel } from '@/lib/format';
-import type { MedicalRecordDto, PrescriptionDto } from '@/types';
+import {
+  formatCurrencyVND,
+  formatDateTimeVN,
+  formatDateVN,
+  getSessionShortLabel,
+} from '@/lib/format';
+import {
+  buildMedicationSchedulePreview,
+  buildPrescriptionHtml,
+  downloadTextFile,
+} from '@/lib/medicationSchedule';
+import type {
+  AppointmentReviewDto,
+  MedicalRecordDto,
+  MedicationReminderSlot,
+  PrescriptionDto,
+} from '@/types';
 import {
   Alert,
   Badge,
   Button,
   Card,
   EmptyState,
+  Modal,
   PrescriptionStatusBadge,
   Spinner,
   Table,
   Tabs,
+  Textarea,
+  useToast,
 } from '@/components/ui';
 
 export const ExamResultsPage: React.FC = () => {
+  const toast = useToast();
   const [searchParams] = useSearchParams();
   const targetRecordId = searchParams.get('recordId');
   const [records, setRecords] = useState<MedicalRecordDto[]>([]);
@@ -32,6 +59,22 @@ export const ExamResultsPage: React.FC = () => {
   const [tab, setTab] = useState<'RECORDS' | 'PRESCRIPTIONS'>('RECORDS');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  // X-Ray Viewer Modal
+  const [xrayModal, setXrayModal] = useState<{ url: string; caption?: string } | null>(null);
+
+  // Medication Reminder activation
+  const [activatedReminders, setActivatedReminders] = useState<
+    Record<string, { slots: MedicationReminderSlot[]; icsContent: string }>
+  >({});
+  const [activatingRxId, setActivatingRxId] = useState<string | null>(null);
+
+  // 5-Star Review state
+  const [receptionRating, setReceptionRating] = useState<number>(5);
+  const [doctorRating, setDoctorRating] = useState<number>(5);
+  const [reviewComment, setReviewComment] = useState<string>('');
+  const [submittingReview, setSubmittingReview] = useState<boolean>(false);
+  const [submittedReview, setSubmittedReview] = useState<AppointmentReviewDto | null>(null);
 
   useEffect(() => {
     const load = async () => {
@@ -45,7 +88,9 @@ export const ExamResultsPage: React.FC = () => {
         setPrescriptions(rxs);
         if (recs.length > 0) {
           const matched = targetRecordId ? recs.find((r) => r.id === targetRecordId) : null;
-          setSelectedRecord(matched || recs[0]);
+          const picked = matched || recs[0];
+          setSelectedRecord(picked);
+          setSubmittedReview(picked.review || null);
         }
       } catch (err) {
         setError(err instanceof ApiError ? err.message : 'Không thể tải kết quả khám.');
@@ -54,15 +99,81 @@ export const ExamResultsPage: React.FC = () => {
       }
     };
     void load();
-  }, []);
+  }, [targetRecordId]);
 
   const handleSelectRecord = async (rec: MedicalRecordDto) => {
     setSelectedRecord(rec);
+    setSubmittedReview(rec.review || null);
+    setReceptionRating(rec.review?.receptionRating ?? 5);
+    setDoctorRating(rec.review?.doctorRating ?? 5);
+    setReviewComment(rec.review?.comment || '');
     try {
       const full = await patientApi.getRecordDetail(rec.id);
       setSelectedRecord(full);
+      setSubmittedReview(full.review || null);
     } catch {
       // keep summary record
+    }
+  };
+
+  const handleDownloadPrescription = (rx: PrescriptionDto) => {
+    const slots =
+      activatedReminders[rx.id]?.slots || buildMedicationSchedulePreview(rx);
+    const html = buildPrescriptionHtml(
+      rx,
+      rx.patientName || selectedRecord?.patientName || 'Bệnh nhân',
+      rx.patientCode || selectedRecord?.patientCode || '',
+      slots
+    );
+    downloadTextFile(`Don-thuoc-${rx.prescriptionCode}.html`, html, 'text/html;charset=utf-8');
+    toast.success('Đã tải đơn thuốc kèm lịch uống thuốc');
+  };
+
+  const handleActivateReminders = async (rx: PrescriptionDto) => {
+    setActivatingRxId(rx.id);
+    try {
+      const res = await patientApi.activatePrescriptionReminders(rx.id);
+      setActivatedReminders((prev) => ({
+        ...prev,
+        [rx.id]: { slots: res.slots, icsContent: res.icsContent },
+      }));
+      toast.success(
+        'Đã bật lịch nhắc uống thuốc tự động',
+        `${res.slots.length} khung giờ nhắc Sáng / Trưa / Tối đã được thiết lập.`
+      );
+    } catch (err) {
+      toast.error(
+        'Không thể bật lịch nhắc',
+        err instanceof ApiError ? err.message : 'Vui lòng thử lại'
+      );
+    } finally {
+      setActivatingRxId(null);
+    }
+  };
+
+  const handleSubmitReview = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedRecord) return;
+    setSubmittingReview(true);
+    try {
+      const rev = await patientApi.submitAppointmentReview(selectedRecord.appointmentId, {
+        receptionRating,
+        doctorRating,
+        comment: reviewComment.trim() || undefined,
+      });
+      setSubmittedReview(rev);
+      setRecords((prev) =>
+        prev.map((r) => (r.id === selectedRecord.id ? { ...r, review: rev } : r))
+      );
+      setSelectedRecord((prev) => (prev ? { ...prev, review: rev } : prev));
+      toast.success('Cảm ơn bạn đã gửi đánh giá!', 'Đánh giá dịch vụ đã được ghi nhận.');
+    } catch (err) {
+      toast.error(
+        'Gửi đánh giá thất bại',
+        err instanceof ApiError ? err.message : 'Vui lòng thử lại'
+      );
+    } finally {
+      setSubmittingReview(false);
     }
   };
 
@@ -79,16 +190,28 @@ export const ExamResultsPage: React.FC = () => {
             Xem chẩn đoán, chỉ số sinh hiệu, kết quả cận lâm sàng và đơn thuốc chi tiết.
           </p>
         </div>
-        {selectedRecord && tab === 'RECORDS' && (
-          <Button
-            variant="outline"
-            size="sm"
-            leftIcon={<Printer className="h-4 w-4" />}
-            onClick={() => window.print()}
-          >
-            In phiếu kết quả
-          </Button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {selectedRecord?.prescription && (
+            <Button
+              variant="secondary"
+              size="sm"
+              leftIcon={<Download className="h-4 w-4" />}
+              onClick={() => handleDownloadPrescription(selectedRecord.prescription!)}
+            >
+              Tải đơn thuốc
+            </Button>
+          )}
+          {selectedRecord && tab === 'RECORDS' && (
+            <Button
+              variant="outline"
+              size="sm"
+              leftIcon={<Printer className="h-4 w-4" />}
+              onClick={() => window.print()}
+            >
+              In phiếu kết quả
+            </Button>
+          )}
+        </div>
       </div>
 
       <div className="no-print">
@@ -176,8 +299,35 @@ export const ExamResultsPage: React.FC = () => {
                         {getSessionShortLabel(selectedRecord.session)})
                       </p>
                     </div>
-                    <Badge variant="emerald">Đã công bố</Badge>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge variant="emerald">Đã công bố</Badge>
+                      {selectedRecord.bhytApplied && (
+                        <Badge variant="blue" size="sm">
+                          BHYT {selectedRecord.bhytCoverageRate ?? 80}%
+                        </Badge>
+                      )}
+                    </div>
                   </div>
+
+                  {/* Digital Signature Verification Banner */}
+                  {selectedRecord.specialtyResults?.digitalSignature && (
+                    <div className="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-300 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="flex items-center gap-2 text-emerald-900">
+                        <FileSignature className="h-4 w-4 text-emerald-700 shrink-0" />
+                        <span>
+                          <strong>Đã ký số hợp lệ bởi:</strong>{' '}
+                          {selectedRecord.specialtyResults.digitalSignature.signedByDoctorName} (
+                          {selectedRecord.specialtyResults.digitalSignature.doctorCode}) •{' '}
+                          {formatDateTimeVN(
+                            selectedRecord.specialtyResults.digitalSignature.signedAt
+                          )}
+                        </span>
+                      </div>
+                      <span className="font-mono text-[11px] bg-white px-2 py-0.5 rounded border border-emerald-200 text-emerald-800">
+                        CTS: {selectedRecord.specialtyResults.digitalSignature.certificateSerial}
+                      </span>
+                    </div>
+                  )}
 
                   {/* Doctor & Patient meta */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs sm:text-sm p-3.5 rounded-2xl bg-[#EDF3FB] border border-[#C7D6EA]">
@@ -198,8 +348,8 @@ export const ExamResultsPage: React.FC = () => {
 
                   {/* Vitals */}
                   {selectedRecord.vitals && (
-                    <div>
-                      <h3 className="text-sm font-bold text-slate-900 mb-2 flex items-center gap-1.5">
+                    <div className="space-y-3">
+                      <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
                         <Activity className="h-4 w-4 text-[#1D5BB8]" />
                         Chỉ số sinh hiệu
                       </h3>
@@ -238,6 +388,22 @@ export const ExamResultsPage: React.FC = () => {
                           </div>
                         )}
                       </div>
+
+                      {selectedRecord.vitalsHistory && selectedRecord.vitalsHistory.length > 0 && (
+                        <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 text-xs space-y-1">
+                          <p className="font-bold text-emerald-900">
+                            Lịch sử theo dõi sinh hiệu bổ sung:
+                          </p>
+                          {selectedRecord.vitalsHistory.map((vh, i) => (
+                            <p key={i} className="text-emerald-800">
+                              • {formatDateTimeVN(vh.recordedAt)} ({vh.recordedByName}): Nhiệt độ{' '}
+                              <strong>{vh.vitals.temperature ?? '—'}°C</strong>
+                              {vh.vitals.heartRate ? ` • Mạch ${vh.vitals.heartRate} bpm` : ''}
+                              {vh.note ? ` — ${vh.note}` : ''}
+                            </p>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   )}
 
@@ -271,11 +437,45 @@ export const ExamResultsPage: React.FC = () => {
                     )}
                   </div>
 
+                  {/* Inpatient Admission Status */}
+                  {selectedRecord.specialtyResults?.admission?.required && (
+                    <div className="p-3.5 rounded-xl border border-[#9EC0EC] bg-[#EDF3FB] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs sm:text-sm">
+                      <div className="space-y-0.5">
+                        <p className="font-bold text-[#15458E] inline-flex items-center gap-1.5">
+                          <BedDouble className="h-4 w-4 text-[#1D5BB8]" />
+                          Chỉ định nhập viện nội trú:{' '}
+                          {selectedRecord.specialtyResults.admission.departmentName || 'Khoa nội trú'}
+                        </p>
+                        {selectedRecord.specialtyResults.admission.reason && (
+                          <p className="text-xs text-slate-700">
+                            Lý do: {selectedRecord.specialtyResults.admission.reason}
+                          </p>
+                        )}
+                      </div>
+                      <Badge
+                        variant={
+                          selectedRecord.specialtyResults.admission.status === 'ASSIGNED'
+                            ? 'emerald'
+                            : selectedRecord.specialtyResults.admission.status === 'CANCELLED'
+                              ? 'slate'
+                              : 'amber'
+                        }
+                        size="sm"
+                      >
+                        {selectedRecord.specialtyResults.admission.status === 'ASSIGNED'
+                          ? `Đã xếp phòng ${selectedRecord.specialtyResults.admission.assignedRoomName || ''} • Giường ${selectedRecord.specialtyResults.admission.assignedBedNumber || ''}`
+                          : selectedRecord.specialtyResults.admission.status === 'CANCELLED'
+                            ? 'Đã hủy nhập viện'
+                            : 'Chờ điều dưỡng xếp phòng'}
+                      </Badge>
+                    </div>
+                  )}
+
                   {/* Lab Orders */}
                   {selectedRecord.specialtyResults?.labOrders &&
                     selectedRecord.specialtyResults.labOrders.length > 0 && (
-                      <div>
-                        <h3 className="text-sm font-bold text-slate-900 mb-2 flex items-center gap-1.5">
+                      <div className="space-y-3">
+                        <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
                           <FlaskConical className="h-4 w-4 text-[#1D5BB8]" />
                           Chỉ định & Kết quả Cận lâm sàng
                         </h3>
@@ -289,15 +489,50 @@ export const ExamResultsPage: React.FC = () => {
                             },
                             {
                               key: 'result',
-                              header: 'Kết quả',
-                              render: (row) =>
-                                row.result ? (
-                                  <span className="font-bold text-[#1D5BB8]">
-                                    {row.result} {row.unit || ''}
-                                  </span>
-                                ) : (
-                                  <span className="text-slate-600">Đang chờ</span>
-                                ),
+                              header: 'Kết quả & Chỉ số',
+                              render: (row) => (
+                                <div className="space-y-1">
+                                  {row.result ? (
+                                    <span className="font-bold text-[#1D5BB8] block">
+                                      {row.result} {row.unit || ''}
+                                    </span>
+                                  ) : (
+                                    <span className="text-slate-600 block">Đang chờ</span>
+                                  )}
+                                  {row.metrics && row.metrics.length > 0 && (
+                                    <div className="flex flex-wrap gap-1">
+                                      {row.metrics.map((m, idx) => (
+                                        <span
+                                          key={idx}
+                                          className={`px-1.5 py-0.5 rounded text-[11px] font-semibold border ${
+                                            m.flag === 'HIGH' || m.flag === 'LOW'
+                                              ? 'bg-rose-50 text-rose-800 border-rose-300'
+                                              : 'bg-slate-50 text-slate-700 border-slate-200'
+                                          }`}
+                                        >
+                                          {m.name}: {m.value}
+                                          {m.unit ? ` ${m.unit}` : ''}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  )}
+                                  {row.imageUrl && (
+                                    <Button
+                                      variant="outline"
+                                      size="xs"
+                                      leftIcon={<FileImage className="h-3.5 w-3.5" />}
+                                      onClick={() =>
+                                        setXrayModal({
+                                          url: row.imageUrl!,
+                                          caption: row.imageCaption || row.testName,
+                                        })
+                                      }
+                                    >
+                                      Xem phim X-quang
+                                    </Button>
+                                  )}
+                                </div>
+                              ),
                             },
                             {
                               key: 'range',
@@ -321,86 +556,279 @@ export const ExamResultsPage: React.FC = () => {
                       </div>
                     )}
 
-                  {/* Attached Prescription */}
-                  {selectedRecord.prescription && (
-                    <div className="pt-2 border-t border-[#C7D6EA] space-y-3">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-                          <Pill className="h-4 w-4 text-[#1D5BB8]" />
-                          Đơn thuốc kèm theo ({selectedRecord.prescription.prescriptionCode})
-                        </h3>
-                        <PrescriptionStatusBadge status={selectedRecord.prescription.status} />
-                      </div>
-
-                      {selectedRecord.prescription.allergyWarnings?.length > 0 && (
-                        <Alert variant="warning" title="Lưu ý cảnh báo dị ứng đã kiểm tra">
-                          {selectedRecord.prescription.allergyWarnings
-                            .map((w) => w.message)
-                            .join('; ')}
-                        </Alert>
-                      )}
-
-                      <Table
-                        data={selectedRecord.prescription.items}
-                        columns={[
-                          {
-                            key: 'med',
-                            header: 'Tên thuốc',
-                            render: (row) => (
-                              <div>
-                                <p className="font-bold text-slate-900">{row.medicineName}</p>
-                                {row.genericName && (
-                                  <p className="text-[11px] text-slate-600">{row.genericName}</p>
-                                )}
-                              </div>
-                            ),
-                          },
-                          {
-                            key: 'qty',
-                            header: 'SL',
-                            render: (row) => (
-                              <span className="font-semibold">
-                                {row.quantity} {row.unit}
-                              </span>
-                            ),
-                          },
-                          {
-                            key: 'dosage',
-                            header: 'Cách dùng & Liều lượng',
-                            render: (row) => (
-                              <div className="text-xs">
-                                <p className="font-semibold text-slate-900">{row.dosage}</p>
-                                {(row.frequency || row.instructions) && (
-                                  <p className="text-slate-600">
-                                    {[row.frequency, row.instructions].filter(Boolean).join(' • ')}
-                                  </p>
-                                )}
-                              </div>
-                            ),
-                          },
-                          {
-                            key: 'total',
-                            header: 'Thành tiền',
-                            render: (row) => (
-                              <span className="font-semibold">
-                                {formatCurrencyVND(row.lineTotal)}
-                              </span>
-                            ),
-                          },
-                        ]}
-                      />
-
-                      <div className="flex items-center justify-between text-sm pt-1">
-                        <span className="text-slate-600">
-                          Lời dặn: {selectedRecord.prescription.notes || 'Uống thuốc đúng giờ'}
-                        </span>
-                        <span className="font-extrabold text-[#1D5BB8]">
-                          Tổng tiền thuốc:{' '}
-                          {formatCurrencyVND(selectedRecord.prescription.totalAmount)}
-                        </span>
-                      </div>
+                  {/* Follow-up date badge */}
+                  {selectedRecord.specialtyResults?.followUpDate && (
+                    <div className="p-3 rounded-xl bg-[#DCEAFB] border border-[#9EC0EC] flex items-center gap-2 text-xs text-[#15458E] font-semibold">
+                      <CalendarPlus className="h-4 w-4 shrink-0" />
+                      Ngày hẹn tái khám dự kiến:{' '}
+                      <strong>{formatDateVN(selectedRecord.specialtyResults.followUpDate)}</strong>
                     </div>
                   )}
+
+                  {/* Attached Prescription & Medication Reminders */}
+                  {selectedRecord.prescription && (() => {
+                    const rx = selectedRecord.prescription;
+                    const activated = activatedReminders[rx.id];
+                    const scheduleSlots =
+                      activated?.slots || buildMedicationSchedulePreview(rx);
+
+                    return (
+                      <div className="pt-2 border-t border-[#C7D6EA] space-y-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                            <Pill className="h-4 w-4 text-[#1D5BB8]" />
+                            Đơn thuốc kèm theo ({rx.prescriptionCode})
+                          </h3>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Button
+                              variant="outline"
+                              size="xs"
+                              leftIcon={<Download className="h-3.5 w-3.5" />}
+                              onClick={() => handleDownloadPrescription(rx)}
+                            >
+                              Tải đơn thuốc
+                            </Button>
+                            <PrescriptionStatusBadge status={rx.status} />
+                          </div>
+                        </div>
+
+                        {rx.allergyWarnings?.length > 0 && (
+                          <Alert variant="warning" title="Lưu ý cảnh báo dị ứng đã kiểm tra">
+                            {rx.allergyWarnings.map((w) => w.message).join('; ')}
+                          </Alert>
+                        )}
+
+                        <Table
+                          data={rx.items}
+                          columns={[
+                            {
+                              key: 'med',
+                              header: 'Tên thuốc',
+                              render: (row) => (
+                                <div>
+                                  <p className="font-bold text-slate-900">{row.medicineName}</p>
+                                  {row.genericName && (
+                                    <p className="text-[11px] text-slate-600">{row.genericName}</p>
+                                  )}
+                                </div>
+                              ),
+                            },
+                            {
+                              key: 'qty',
+                              header: 'SL',
+                              render: (row) => (
+                                <span className="font-semibold">
+                                  {row.quantity} {row.unit}
+                                </span>
+                              ),
+                            },
+                            {
+                              key: 'dosage',
+                              header: 'Cách dùng & Liều lượng',
+                              render: (row) => (
+                                <div className="text-xs">
+                                  <p className="font-semibold text-slate-900">{row.dosage}</p>
+                                  {(row.frequency || row.instructions) && (
+                                    <p className="text-slate-600">
+                                      {[row.frequency, row.instructions].filter(Boolean).join(' • ')}
+                                    </p>
+                                  )}
+                                </div>
+                              ),
+                            },
+                            {
+                              key: 'total',
+                              header: 'Thành tiền',
+                              render: (row) => (
+                                <span className="font-semibold">
+                                  {formatCurrencyVND(row.lineTotal)}
+                                </span>
+                              ),
+                            },
+                          ]}
+                        />
+
+                        <div className="flex items-center justify-between text-sm pt-1">
+                          <span className="text-slate-600">
+                            Lời dặn: {rx.notes || 'Uống thuốc đúng giờ'}
+                          </span>
+                          <span className="font-extrabold text-[#1D5BB8]">
+                            Tổng tiền thuốc: {formatCurrencyVND(rx.totalAmount)}
+                          </span>
+                        </div>
+
+                        {/* Automatic Medication Reminder Schedule */}
+                        <div className="no-print p-4 rounded-2xl bg-[#F8FBFF] border border-[#C7D6EA] space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <h4 className="text-sm font-bold text-[#15458E] flex items-center gap-1.5">
+                              <BellRing className="h-4 w-4 text-[#1D5BB8]" />
+                              Lịch nhắc uống thuốc tự động
+                            </h4>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <Button
+                                type="button"
+                                size="xs"
+                                variant={activated ? 'success' : 'secondary'}
+                                loading={activatingRxId === rx.id}
+                                leftIcon={<BellRing className="h-3.5 w-3.5" />}
+                                onClick={() => void handleActivateReminders(rx)}
+                              >
+                                {activated
+                                  ? 'Đã bật lịch nhắc tự động'
+                                  : 'Bật lịch nhắc tự động'}
+                              </Button>
+                              {activated?.icsContent && (
+                                <Button
+                                  type="button"
+                                  size="xs"
+                                  variant="outline"
+                                  leftIcon={<Download className="h-3.5 w-3.5" />}
+                                  onClick={() => {
+                                    downloadTextFile(
+                                      `Lich-uong-thuoc-${rx.prescriptionCode}.ics`,
+                                      activated.icsContent,
+                                      'text/calendar;charset=utf-8'
+                                    );
+                                    toast.success('Đã tải tệp lịch .ics');
+                                  }}
+                                >
+                                  Tải lịch (.ics)
+                                </Button>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                            {(['Sáng', 'Trưa', 'Tối'] as const).map((sess) => {
+                              const items = scheduleSlots.filter((s) => s.sessionLabel === sess);
+                              return (
+                                <div
+                                  key={sess}
+                                  className="p-2.5 rounded-xl bg-white border border-[#C7D6EA] text-xs space-y-1"
+                                >
+                                  <p className="font-bold text-[#1D5BB8]">
+                                    Buổi {sess} {items[0] ? `(${items[0].timeOfDay})` : ''}
+                                  </p>
+                                  {items.length === 0 ? (
+                                    <p className="text-slate-400">Không có cữ uống</p>
+                                  ) : (
+                                    items.map((slot) => (
+                                      <p key={slot.id} className="text-slate-700">
+                                        • <strong>{slot.medicineName}</strong> ({slot.dosage})
+                                      </p>
+                                    ))
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  {/* 5-Star Patient Satisfaction Review Card */}
+                  <div
+                    data-testid="appointment-review-card"
+                    className="no-print pt-3 border-t border-[#C7D6EA] space-y-3"
+                  >
+                    <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                      <Star className="h-4 w-4 text-amber-500 fill-amber-400" />
+                      Đánh giá quy trình khám & Bác sĩ (5/5 sao)
+                    </h3>
+
+                    {submittedReview ? (
+                      <div className="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-300 space-y-1.5 text-xs sm:text-sm">
+                        <p className="font-bold text-emerald-900 flex items-center gap-1.5">
+                          <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                          Cảm ơn bạn đã gửi đánh giá dịch vụ!
+                        </p>
+                        <div className="flex flex-wrap gap-4 text-emerald-800">
+                          <span>
+                            Quy trình tiếp đón:{' '}
+                            <strong>{submittedReview.receptionRating}/5 sao</strong>
+                          </span>
+                          <span>
+                            Bác sĩ điều trị:{' '}
+                            <strong>{submittedReview.doctorRating}/5 sao</strong>
+                          </span>
+                        </div>
+                        {submittedReview.comment && (
+                          <p className="text-slate-700 italic">"{submittedReview.comment}"</p>
+                        )}
+                      </div>
+                    ) : (
+                      <form
+                        onSubmit={handleSubmitReview}
+                        className="p-4 rounded-2xl bg-[#EDF3FB] border border-[#C7D6EA] space-y-3"
+                      >
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <p className="text-xs font-semibold text-slate-700 mb-1.5">
+                              Quy trình tiếp đón & Điều dưỡng ({receptionRating}/5)
+                            </p>
+                            <div className="flex items-center gap-1">
+                              {[1, 2, 3, 4, 5].map((star) => (
+                                <button
+                                  key={star}
+                                  type="button"
+                                  data-testid={`reception-star-${star}`}
+                                  onClick={() => setReceptionRating(star)}
+                                  className="p-1 rounded-lg hover:bg-white transition-colors"
+                                >
+                                  <Star
+                                    className={`h-5 w-5 ${
+                                      star <= receptionRating
+                                        ? 'text-amber-500 fill-amber-400'
+                                        : 'text-slate-300'
+                                    }`}
+                                  />
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          <div>
+                            <p className="text-xs font-semibold text-slate-700 mb-1.5">
+                              Bác sĩ điều trị ({doctorRating}/5)
+                            </p>
+                            <div className="flex items-center gap-1">
+                              {[1, 2, 3, 4, 5].map((star) => (
+                                <button
+                                  key={star}
+                                  type="button"
+                                  data-testid={`doctor-star-${star}`}
+                                  onClick={() => setDoctorRating(star)}
+                                  className="p-1 rounded-lg hover:bg-white transition-colors"
+                                >
+                                  <Star
+                                    className={`h-5 w-5 ${
+                                      star <= doctorRating
+                                        ? 'text-amber-500 fill-amber-400'
+                                        : 'text-slate-300'
+                                    }`}
+                                  />
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+
+                        <Textarea
+                          label="Nhận xét thêm (tùy chọn)"
+                          placeholder="Chia sẻ trải nghiệm tiếp đón, đo sinh hiệu và tư vấn của bác sĩ..."
+                          value={reviewComment}
+                          onChange={(e) => setReviewComment(e.target.value)}
+                        />
+
+                        <div className="flex justify-end">
+                          <Button type="submit" variant="primary" size="sm" loading={submittingReview}>
+                            Gửi đánh giá
+                          </Button>
+                        </div>
+                      </form>
+                    )}
+                  </div>
                 </Card>
               )}
             </div>
@@ -425,7 +853,24 @@ export const ExamResultsPage: React.FC = () => {
                   </h3>
                   <p className="text-xs text-slate-600">Ngày kê: {formatDateVN(rx.createdAt)}</p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    variant="outline"
+                    size="xs"
+                    leftIcon={<Download className="h-3.5 w-3.5" />}
+                    onClick={() => handleDownloadPrescription(rx)}
+                  >
+                    Tải đơn thuốc
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="xs"
+                    leftIcon={<BellRing className="h-3.5 w-3.5" />}
+                    loading={activatingRxId === rx.id}
+                    onClick={() => void handleActivateReminders(rx)}
+                  >
+                    {activatedReminders[rx.id] ? 'Đã bật nhắc uống' : 'Bật lịch nhắc tự động'}
+                  </Button>
                   <PrescriptionStatusBadge status={rx.status} />
                   <span className="text-sm font-extrabold text-slate-900">
                     {formatCurrencyVND(rx.totalAmount)}
@@ -463,6 +908,24 @@ export const ExamResultsPage: React.FC = () => {
           ))}
         </div>
       )}
+
+      {/* X-Ray Film Viewer Modal */}
+      <Modal
+        open={Boolean(xrayModal)}
+        onClose={() => setXrayModal(null)}
+        title={xrayModal?.caption || 'Phim Chẩn đoán hình ảnh'}
+        size="lg"
+      >
+        {xrayModal && (
+          <div className="bg-slate-950 rounded-xl p-3 flex items-center justify-center">
+            <img
+              src={xrayModal.url}
+              alt={xrayModal.caption || 'Phim X-quang'}
+              className="max-h-[70vh] w-auto object-contain rounded"
+            />
+          </div>
+        )}
+      </Modal>
     </div>
   );
 };

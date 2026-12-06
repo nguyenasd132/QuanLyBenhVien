@@ -80,6 +80,10 @@ export const DoctorQueuePage: React.FC = () => {
 
   useEffect(() => {
     void loadQueue();
+    const timer = window.setInterval(() => {
+      void loadQueue();
+    }, 15000);
+    return () => window.clearInterval(timer);
   }, [loadQueue]);
 
   const handleCallNext = async (session: SessionType, completeCurrent = false) => {
@@ -248,6 +252,35 @@ export const DoctorQueuePage: React.FC = () => {
                         Ưu tiên
                       </Badge>
                     )}
+                    {typeof currentServing.nursingProcedure?.vitals?.temperature === 'number' &&
+                      currentServing.nursingProcedure.vitals.temperature >= 38 && (
+                        <span
+                          data-testid={`current-fever-badge-${currentServing.appointmentCode}`}
+                          className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-orange-100 text-orange-800 border border-orange-300 text-xs font-bold"
+                        >
+                          Sốt {currentServing.nursingProcedure.vitals.temperature}°C
+                        </span>
+                      )}
+                    {currentServing.patientAllergies && currentServing.patientAllergies.length > 0 && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-300 text-xs font-bold">
+                        Dị ứng: {currentServing.patientAllergies.map((a) => a.name).join(', ')}
+                      </span>
+                    )}
+                    {currentServing.clinicalStage === 'WAITING_CLS' && (
+                      <Badge variant="amber" size="sm">
+                        Chờ kết quả CLS
+                      </Badge>
+                    )}
+                    {currentServing.clinicalStage === 'CLS_READY' && (
+                      <Badge variant="emerald" size="sm">
+                        Đã có kết quả CLS
+                      </Badge>
+                    )}
+                    {currentServing.clinicalStage === 'WAITING_PAYMENT_ORDERS' && (
+                      <Badge variant="amber" size="sm">
+                        Chờ thanh toán & Thực hiện y lệnh
+                      </Badge>
+                    )}
                   </div>
                   <p className="text-base font-bold text-slate-900 mt-0.5">
                     {currentServing.patientName}{' '}
@@ -342,9 +375,14 @@ export const DoctorQueuePage: React.FC = () => {
                           )}
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 mt-1">
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-slate-600 mt-1">
                           <span>Mã hẹn: {apt.appointmentCode}</span>
                           <span>Dự kiến: {apt.estimatedTime}</span>
+                          {apt.timeSlot && (
+                            <span className="font-semibold text-[#15458E]">
+                              Khung giờ: {apt.timeSlot}
+                            </span>
+                          )}
                           {apt.patientPhone && <span>SĐT: {apt.patientPhone}</span>}
                           {apt.hasNursingProcedure ? (
                             <span className="text-emerald-700 font-semibold inline-flex items-center gap-1">
@@ -352,6 +390,35 @@ export const DoctorQueuePage: React.FC = () => {
                             </span>
                           ) : (
                             <span className="text-amber-800 font-medium">Chưa đo sinh hiệu</span>
+                          )}
+                          {typeof apt.nursingProcedure?.vitals?.temperature === 'number' &&
+                            apt.nursingProcedure.vitals.temperature >= 38 && (
+                              <span
+                                data-testid={`fever-badge-${apt.appointmentCode}`}
+                                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-orange-100 text-orange-800 border border-orange-300 font-bold"
+                              >
+                                Sốt {apt.nursingProcedure.vitals.temperature}°C
+                              </span>
+                            )}
+                          {apt.patientAllergies && apt.patientAllergies.length > 0 && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-300 font-bold">
+                              Dị ứng: {apt.patientAllergies.map((a) => a.name).join(', ')}
+                            </span>
+                          )}
+                          {apt.clinicalStage === 'WAITING_CLS' && (
+                            <Badge variant="amber" size="sm">
+                              Chờ kết quả CLS
+                            </Badge>
+                          )}
+                          {apt.clinicalStage === 'CLS_READY' && (
+                            <Badge variant="emerald" size="sm">
+                              Đã có kết quả CLS
+                            </Badge>
+                          )}
+                          {apt.clinicalStage === 'WAITING_PAYMENT_ORDERS' && (
+                            <Badge variant="amber" size="sm">
+                              Chờ thanh toán & Thực hiện y lệnh
+                            </Badge>
                           )}
                           {apt.hasMedicalRecord && (
                             <span className="text-[#1D5BB8] font-semibold inline-flex items-center gap-1">
@@ -486,7 +553,7 @@ export const DoctorQueuePage: React.FC = () => {
             leftIcon={<RefreshCw className="h-4 w-4" />}
             onClick={() => void loadQueue()}
           >
-            Làm mới
+            Làm mới hàng đợi
           </Button>
         </div>
       </div>

@@ -1242,7 +1242,7 @@ export async function listAppointments(query: ListAppointmentsQuery): Promise<Pa
     prisma.appointment.findMany({
       where,
       include: APPOINTMENT_INCLUDE,
-      orderBy: [{ appointmentDate: 'desc' }, { session: 'asc' }, { queueNumber: 'asc' }],
+      orderBy: [{ appointmentDate: 'desc' }, { session: 'asc' }, { queueNumber: 'asc' }, { id: 'asc' }],
       skip,
       take: limit
     })
@@ -1506,7 +1506,7 @@ export async function listMedicalRecords(query: ListRecordsQuery): Promise<Paged
     prisma.medicalRecord.findMany({
       where,
       include: RECORD_INCLUDE,
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
       skip,
       take: limit
     })

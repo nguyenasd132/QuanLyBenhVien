@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 620" width="800" height="620" role="img" aria-label="PA Chest X-Ray Radiograph">
+  <defs>
+    <radialGradient id="xrayBg" cx="50%" cy="46%" r="58%">
+      <stop offset="0%" stop-color="#222a33" />
+      <stop offset="65%" stop-color="#0f1419" />
+      <stop offset="100%" stop-color="#050709" />
+    </radialGradient>
+    <linearGradient id="boneGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#dce7f2" stop-opacity="0.88" />
+      <stop offset="100%" stop-color="#8da2b8" stop-opacity="0.65" />
+    </linearGradient>
+    <radialGradient id="lungFieldL" cx="50%" cy="50%" r="55%">
+      <stop offset="0%" stop-color="#111922" />
+      <stop offset="75%" stop-color="#1d2b38" />
+      <stop offset="100%" stop-color="#3f5266" />
+    </radialGradient>
+    <radialGradient id="bronchialHaze" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#b7cce0" stop-opacity="0.32" />
+      <stop offset="100%" stop-color="#b7cce0" stop-opacity="0" />
+    </radialGradient>
+    <filter id="softBlur" x="-15%" y="-15%" width="130%" height="130%">
+      <feGaussianBlur stdDeviation="5" />
+    </filter>
+  </defs>
+
+  <rect width="800" height="620" fill="url(#xrayBg)" />
+
+  <!-- Subtle radiograph scanlines -->
+  <g stroke="#ffffff" stroke-opacity="0.025" stroke-width="1">
+    <line x1="0" y1="60" x2="800" y2="60" />
+    <line x1="0" y1="180" x2="800" y2="180" />
+    <line x1="0" y1="300" x2="800" y2="300" />
+    <line x1="0" y1="420" x2="800" y2="420" />
+    <line x1="0" y1="540" x2="800" y2="540" />
+  </g>
+
+  <!-- Thoracic Spine & Trachea -->
+  <g opacity="0.72" filter="url(#softBlur)">
+    <rect x="380" y="38" width="40" height="510" rx="18" fill="url(#boneGrad)" />
+    <rect x="392" y="34" width="16" height="175" rx="7" fill="#18222d" />
+  </g>
+
+  <!-- Lung fields (Left patient = screen right; Right patient = screen left) -->
+  <path d="M368 128 C290 120 202 182 178 308 C162 396 178 462 214 482 C268 460 326 446 376 462 L378 232 Z" fill="url(#lungFieldL)" opacity="0.92" />
+  <path d="M432 128 C510 120 598 182 622 308 C638 396 622 462 586 482 C532 460 474 446 424 462 L422 232 Z" fill="url(#lungFieldL)" opacity="0.92" />
+
+  <!-- Subtle bilateral peribronchial thickening (acute bronchitis hallmark) -->
+  <ellipse cx="332" cy="316" rx="64" ry="86" fill="url(#bronchialHaze)" filter="url(#softBlur)" />
+  <ellipse cx="472" cy="322" rx="70" ry="88" fill="url(#bronchialHaze)" filter="url(#softBlur)" />
+
+  <!-- Bronchial tree markings -->
+  <g stroke="#9eb8cf" stroke-opacity="0.32" stroke-width="2.4" fill="none" stroke-linecap="round">
+    <path d="M396 205 Q356 232 322 286 M358 240 Q314 252 280 288 M332 276 Q296 320 278 366 M348 292 Q324 352 316 408" />
+    <path d="M404 205 Q444 232 478 286 M442 240 Q486 252 520 288 M468 276 Q504 320 522 366 M452 292 Q476 352 484 408" />
+  </g>
+
+  <!-- Cardiac silhouette -->
+  <path d="M390 250 C432 248 490 296 516 374 C534 426 510 468 446 474 C394 478 364 446 364 388 C364 318 370 252 390 250 Z" fill="#b4c6d8" opacity="0.62" filter="url(#softBlur)" />
+
+  <!-- Ribs (symmetric thoracic cage) -->
+  <g stroke="#c6d6e6" stroke-opacity="0.36" stroke-width="11" fill="none" stroke-linecap="round" filter="url(#softBlur)">
+    <path d="M376 118 C295 112 242 138 205 178" />
+    <path d="M374 162 C282 156 218 192 182 246" />
+    <path d="M374 210 C274 206 204 248 170 314" />
+    <path d="M374 260 C272 260 198 308 166 378" />
+    <path d="M376 312 C282 316 208 366 178 432" />
+    <path d="M378 368 C298 374 232 414 204 466" />
+
+    <path d="M424 118 C505 112 558 138 595 178" />
+    <path d="M426 162 C518 156 582 192 618 246" />
+    <path d="M426 210 C526 206 596 248 630 314" />
+    <path d="M426 260 C528 260 602 308 634 378" />
+    <path d="M424 312 C518 316 592 366 622 432" />
+    <path d="M422 368 C502 374 568 414 596 466" />
+  </g>
+
+  <!-- Clavicles -->
+  <g stroke="#e0ecf7" stroke-opacity="0.62" stroke-width="10" fill="none" stroke-linecap="round" filter="url(#softBlur)">
+    <path d="M380 120 C318 96 245 92 178 118" />
+    <path d="M420 120 C482 96 555 92 622 118" />
+  </g>
+
+  <!-- Diaphragm domes -->
+  <path d="M180 482 C240 434 328 438 384 474" stroke="#b6c8da" stroke-opacity="0.55" stroke-width="6" fill="none" />
+  <path d="M422 478 C478 446 560 448 618 486" stroke="#b6c8da" stroke-opacity="0.55" stroke-width="6" fill="none" />
+
+  <!-- Radiograph Markers & DICOM Telemetry -->
+  <g fill="#a9d4ff" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-weight="700">
+    <text x="34" y="48" font-size="28" opacity="0.9">R</text>
+    <text x="742" y="48" font-size="28" opacity="0.9">L</text>
+    <text x="28" y="576" font-size="12" opacity="0.82">AN TAM DIAGNOSTIC IMAGING • PA CHEST RADIOGRAPH • kVp 118 • mAs 2.4</text>
+    <text x="28" y="596" font-size="11" opacity="0.68">Dày thành phế quản cạnh rốn phổi hai bên nhẹ • Không tràn dịch màng phổi</text>
+  </g>
+</svg>

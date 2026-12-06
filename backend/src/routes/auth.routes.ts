@@ -17,6 +17,24 @@ router.post(
 );
 
 router.post(
+  '/otp/request',
+  validateBody(authService.requestOtpSchema),
+  asyncHandler(async (req: Request, res: Response) => {
+    const result = await authService.requestPhoneOtp(req.body);
+    return sendSuccess(res, result, 200);
+  })
+);
+
+router.post(
+  '/otp/verify',
+  validateBody(authService.verifyOtpSchema),
+  asyncHandler(async (req: Request, res: Response) => {
+    const result = await authService.verifyPhoneOtp(req.body);
+    return sendSuccess(res, result, 200);
+  })
+);
+
+router.post(
   '/register',
   validateBody(authService.registerSchema),
   asyncHandler(async (req: Request, res: Response) => {

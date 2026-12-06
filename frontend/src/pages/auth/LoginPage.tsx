@@ -6,8 +6,10 @@ import {
   Eye,
   EyeOff,
   HeartPulse,
+  KeyRound,
   Lock,
   Mail,
+  Phone,
   ShieldCheck,
   Sparkles,
   Stethoscope,
@@ -15,7 +17,7 @@ import {
   Users,
 } from 'lucide-react';
 import { DEMO_ACCOUNTS, getRoleHomePath, useAuth } from '@/contexts/AuthContext';
-import { ApiError } from '@/lib/api';
+import { ApiError, authApi } from '@/lib/api';
 import { Alert, Button, Card, Input, useToast } from '@/components/ui';
 import type { Role } from '@/types';
 
@@ -34,14 +36,26 @@ const roleColorMap: Record<Role, string> = {
 };
 
 export const LoginPage: React.FC = () => {
-  const { login } = useAuth();
+  const { login, loginWithOtp } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const toast = useToast();
 
+  const [loginMode, setLoginMode] = useState<'PASSWORD' | 'OTP'>('PASSWORD');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+
+  const [otpPhone, setOtpPhone] = useState('');
+  const [otpCode, setOtpCode] = useState('');
+  const [otpSentInfo, setOtpSentInfo] = useState<{
+    phone: string;
+    maskedName: string;
+    demoOtp: string;
+    message: string;
+  } | null>(null);
+  const [requestingOtp, setRequestingOtp] = useState(false);
+
   const [loading, setLoading] = useState(false);
   const [demoLoadingEmail, setDemoLoadingEmail] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -75,6 +89,44 @@ export const LoginPage: React.FC = () => {
       return;
     }
     await performLogin(email, password);
+  };
+
+  const handleRequestOtp = async () => {
+    setError(null);
+    if (!otpPhone.trim()) {
+      setError('Vui lòng nhập số điện thoại đã đăng ký.');
+      return;
+    }
+    setRequestingOtp(true);
+    try {
+      const res = await authApi.requestOtp(otpPhone.trim());
+      setOtpSentInfo(res);
+      toast.success('Đã gửi mã OTP qua SMS', `Mã OTP (mô phỏng): ${res.demoOtp}`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Không thể gửi mã OTP.');
+    } finally {
+      setRequestingOtp(false);
+    }
+  };
+
+  const handleOtpSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    if (!otpPhone.trim() || !otpCode.trim()) {
+      setError('Vui lòng nhập đầy đủ số điện thoại và mã OTP 6 số.');
+      return;
+    }
+    setLoading(true);
+    try {
+      const loggedUser = await loginWithOtp(otpPhone.trim(), otpCode.trim());
+      toast.success(`Chào mừng ${loggedUser.fullName}`, 'Xác thực OTP & đăng nhập thành công');
+      const target = fromPath || getRoleHomePath(loggedUser.role);
+      navigate(target, { replace: true });
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Xác thực OTP thất bại.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleDemoLogin = async (demoEmail: string, demoPassword: string) => {
@@ -215,11 +267,44 @@ export const LoginPage: React.FC = () => {
 
           {/* Right Login Form */}
           <Card className="lg:col-span-6 p-6 sm:p-8 flex flex-col justify-center">
-            <div className="mb-6">
+            <div className="mb-4">
               <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900">Đăng nhập</h2>
               <p className="text-sm text-slate-600 mt-1">
                 Truy cập Cổng Sức khỏe hoặc Cổng Nghiệp vụ Bệnh viện An Tâm
               </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 p-1 rounded-2xl bg-[#EDF3FB] border border-[#C7D6EA] mb-5">
+              <button
+                type="button"
+                onClick={() => {
+                  setLoginMode('PASSWORD');
+                  setError(null);
+                }}
+                className={`py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+                  loginMode === 'PASSWORD'
+                    ? 'bg-[#1D5BB8] text-white shadow-sm'
+                    : 'text-slate-700 hover:bg-white/70'
+                }`}
+              >
+                <Mail className="h-3.5 w-3.5" />
+                Email & Mật khẩu
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setLoginMode('OTP');
+                  setError(null);
+                }}
+                className={`py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+                  loginMode === 'OTP'
+                    ? 'bg-[#1D5BB8] text-white shadow-sm'
+                    : 'text-slate-700 hover:bg-white/70'
+                }`}
+              >
+                <Phone className="h-3.5 w-3.5" />
+                SĐT & Mã OTP
+              </button>
             </div>
 
             {error && (
@@ -228,48 +313,114 @@ export const LoginPage: React.FC = () => {
               </Alert>
             )}
 
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <Input
-                label="Email tài khoản"
-                type="email"
-                placeholder="name@antam.vn"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                leftIcon={<Mail className="h-4 w-4" />}
-                autoComplete="email"
-                required
-              />
+            {loginMode === 'PASSWORD' ? (
+              <form onSubmit={handleSubmit} className="space-y-4">
+                <Input
+                  label="Email tài khoản"
+                  type="email"
+                  placeholder="name@antam.vn"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  leftIcon={<Mail className="h-4 w-4" />}
+                  autoComplete="email"
+                  required
+                />
 
-              <Input
-                label="Mật khẩu"
-                type={showPassword ? 'text' : 'password'}
-                placeholder="Nhập mật khẩu"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                leftIcon={<Lock className="h-4 w-4" />}
-                rightElement={
-                  <button
+                <Input
+                  label="Mật khẩu"
+                  type={showPassword ? 'text' : 'password'}
+                  placeholder="Nhập mật khẩu"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  leftIcon={<Lock className="h-4 w-4" />}
+                  rightElement={
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((s) => !s)}
+                      className="text-slate-600 hover:text-slate-900"
+                      aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                    >
+                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  }
+                  autoComplete="current-password"
+                  required
+                />
+
+                <Button
+                  type="submit"
+                  size="lg"
+                  className="w-full mt-2"
+                  loading={loading && !demoLoadingEmail}
+                >
+                  Đăng nhập vào hệ thống
+                </Button>
+              </form>
+            ) : (
+              <form onSubmit={handleOtpSubmit} className="space-y-4">
+                <div className="flex items-end gap-2">
+                  <div className="flex-1">
+                    <Input
+                      label="Số điện thoại đăng ký"
+                      type="tel"
+                      placeholder="0901234567"
+                      value={otpPhone}
+                      onChange={(e) => setOtpPhone(e.target.value)}
+                      leftIcon={<Phone className="h-4 w-4" />}
+                      required
+                    />
+                  </div>
+                  <Button
                     type="button"
-                    onClick={() => setShowPassword((s) => !s)}
-                    className="text-slate-600 hover:text-slate-900"
-                    aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                    variant="secondary"
+                    loading={requestingOtp}
+                    onClick={() => void handleRequestOtp()}
                   >
-                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </button>
-                }
-                autoComplete="current-password"
-                required
-              />
+                    Gửi mã OTP
+                  </Button>
+                </div>
 
-              <Button
-                type="submit"
-                size="lg"
-                className="w-full mt-2"
-                loading={loading && !demoLoadingEmail}
-              >
-                Đăng nhập vào hệ thống
-              </Button>
-            </form>
+                {otpSentInfo && (
+                  <Alert
+                    variant="success"
+                    title={`SMS OTP đã gửi tới ${otpSentInfo.phone} (${otpSentInfo.maskedName})`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs mt-1">
+                      <span>
+                        Mã OTP (SMS mô phỏng):{' '}
+                        <strong
+                          data-testid="demo-otp-code"
+                          className="font-mono text-sm tracking-widest text-emerald-950"
+                        >
+                          {otpSentInfo.demoOtp}
+                        </strong>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setOtpCode(otpSentInfo.demoOtp)}
+                        className="px-2 py-0.5 rounded-lg bg-emerald-700 text-white font-bold hover:bg-emerald-800"
+                      >
+                        Điền nhanh OTP
+                      </button>
+                    </div>
+                  </Alert>
+                )}
+
+                <Input
+                  label="Mã xác thực OTP (6 chữ số)"
+                  placeholder="Nhập mã OTP 6 số"
+                  maxLength={6}
+                  value={otpCode}
+                  onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
+                  leftIcon={<KeyRound className="h-4 w-4" />}
+                  required
+                />
+
+                <Button type="submit" size="lg" className="w-full mt-2" loading={loading}>
+                  Xác thực OTP & Đăng nhập
+                </Button>
+              </form>
+            )}
 
             <div className="mt-6 pt-5 border-t border-[#C7D6EA] flex flex-col sm:flex-row items-center justify-between gap-3 text-xs sm:text-sm">
               <span className="text-slate-600">Chưa có tài khoản bệnh nhân?</span>

@@ -478,7 +478,7 @@ export const AdminDashboardPage: React.FC = () => {
               </p>
             </div>
             <Link
-              to="/admin/facilities"
+              to="/admin/facilities?tab=BEDS"
               className="text-xs font-semibold text-[#1D5BB8] hover:underline"
             >
               Chi tiết
@@ -509,9 +509,13 @@ export const AdminDashboardPage: React.FC = () => {
               </span>
             </div>
 
-            <div className="space-y-3 pt-2 border-t border-[#C7D6EA]">
+            <div className="space-y-2 pt-2 border-t border-[#C7D6EA]">
               {data.bedOccupancyByDepartment.map((dept) => (
-                <div key={dept.departmentId} className="space-y-1">
+                <Link
+                  key={dept.departmentId}
+                  to={`/admin/facilities?tab=BEDS&departmentId=${dept.departmentId}`}
+                  className="block p-1.5 -mx-1.5 rounded-xl hover:bg-[#EDF3FB] transition-colors space-y-1"
+                >
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-bold text-slate-800">{dept.departmentName}</span>
                     <span className="text-slate-600">
@@ -530,7 +534,7 @@ export const AdminDashboardPage: React.FC = () => {
                       style={{ width: `${Math.min(100, dept.occupancyRate)}%` }}
                     />
                   </div>
-                </div>
+                </Link>
               ))}
             </div>
           </CardContent>
