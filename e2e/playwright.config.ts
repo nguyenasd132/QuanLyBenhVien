@@ -18,6 +18,8 @@ const browserChannel =
   process.env.PW_BROWSER_CHANNEL !== undefined
     ? process.env.PW_BROWSER_CHANNEL || undefined
     : 'chrome';
+const viewWidth = Number(process.env.PW_WIDTH) || 1920;
+const viewHeight = Number(process.env.PW_HEIGHT) || 1080;
 
 export default defineConfig({
   testDir: './tests',
@@ -33,16 +35,16 @@ export default defineConfig({
   use: {
     baseURL: process.env.E2E_BASE_URL || 'http://localhost:5173',
     ...(browserChannel ? { channel: browserChannel } : {}),
-    viewport: { width: 1366, height: 860 },
+    viewport: { width: viewWidth, height: viewHeight },
     actionTimeout: isVideo || isVisual ? 15_000 : 10_000,
     screenshot: 'on',
     trace: 'retain-on-failure',
     video: isVideo
-      ? { mode: 'on', size: { width: 1366, height: 860 } }
+      ? { mode: 'on', size: { width: viewWidth, height: viewHeight } }
       : 'off',
     launchOptions: {
       slowMo: Number.isFinite(slowMoMs) ? slowMoMs : 0,
-      args: ['--disable-dev-shm-usage']
+      args: ['--disable-dev-shm-usage', `--window-size=${viewWidth},${viewHeight}`]
     }
   }
 });

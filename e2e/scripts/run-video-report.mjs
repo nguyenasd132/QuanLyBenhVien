@@ -97,12 +97,16 @@ try {
 }
 
 const slowMoMs = process.env.PW_SLOWMO || '600';
+const viewWidth = process.env.PW_WIDTH || '1920';
+const viewHeight = process.env.PW_HEIGHT || '1080';
 const detectedChannel = detectBrowserChannel();
 const env = {
   ...dotEnv,
   ...process.env,
   PW_VIDEO: '1',
   PW_SLOWMO: slowMoMs,
+  PW_WIDTH: viewWidth,
+  PW_HEIGHT: viewHeight,
   PW_BROWSER_CHANNEL: detectedChannel,
   PW_REPORT_DIR: htmlReportDir,
   PW_SCREENSHOT_DIR: screenshotsDir,
@@ -114,7 +118,7 @@ const env = {
     'postgresql://antam_user:antam_password@localhost:5432/antam_hospital?schema=public'
 };
 
-console.log(`\n[TestReport] Chay Playwright slowMo=${slowMoMs}ms (${detectedChannel || 'chromium'}) + quay video HD 1366x860...`);
+console.log(`\n[TestReport] Chay Playwright slowMo=${slowMoMs}ms (${detectedChannel || 'chromium'}) + quay video Full HD ${viewWidth}x${viewHeight}...`);
 console.log(`[TestReport] Thu muc xuat: ${testReportDir}\n`);
 
 const startedAt = Date.now();
@@ -220,7 +224,7 @@ const html = `<!doctype html>
     </div>
 
     <div class="card">
-      <h2 style="margin-top:0;font-size:18px;">Video quay toàn trình trình duyệt (1366×860)</h2>
+      <h2 style="margin-top:0;font-size:18px;">Video quay toàn trình trình duyệt (${escapeHtml(viewWidth)}×${escapeHtml(viewHeight)})</h2>
       ${exportedVideos.length === 0
         ? '<p>Không có file video nào được ghi nhận.</p>'
         : exportedVideos
