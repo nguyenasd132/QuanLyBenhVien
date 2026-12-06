@@ -1,6 +1,7 @@
 import path from 'path';
 import { expect, request, test, type APIRequestContext } from '@playwright/test';
-import { loginWithDemoCard, visualStep } from './helpers/visual-step';
+import { createDemoPresenter } from './helpers/demo-presenter';
+import { visualStep } from './helpers/visual-step';
 
 let prisma: {
   appointmentReview: { deleteMany: (args: unknown) => Promise<unknown> };
@@ -53,7 +54,9 @@ async function apiLogin(api: APIRequestContext, email: string, password = '12345
 
 const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
 
-async function clearSession(page: import('@playwright/test').Page) {
+type DemoPresenter = ReturnType<typeof createDemoPresenter>;
+
+async function clearSession(page: import('@playwright/test').Page, demo?: DemoPresenter) {
   await page.context().clearCookies();
   await page.evaluate(() => {
     try {
@@ -66,14 +69,29 @@ async function clearSession(page: import('@playwright/test').Page) {
   await page.goto('about:blank');
   await page.goto('/login');
   await expect(page.getByRole('button', { name: 'Email & Mật khẩu' })).toBeVisible();
+  if (demo) await demo.syncOverlayToPage();
 }
 
-async function loginWithEmail(page: import('@playwright/test').Page, email: string, password = '123456') {
-  await clearSession(page);
-  await page.getByPlaceholder('name@antam.vn').fill(email);
-  await page.getByPlaceholder('Nhập mật khẩu').fill(password);
-  await page.getByRole('button', { name: 'Đăng nhập vào hệ thống' }).click();
+async function loginWithEmail(
+  page: import('@playwright/test').Page,
+  email: string,
+  password = '123456',
+  demo?: DemoPresenter,
+  caption?: string
+) {
+  await clearSession(page, demo);
+  if (demo) {
+    if (caption) await demo.setHud({ action: caption });
+    await demo.type(page.getByPlaceholder('name@antam.vn'), email, `Nhập email: ${email}`);
+    await demo.type(page.getByPlaceholder('Nhập mật khẩu'), password, 'Nhập mật khẩu đăng nhập');
+    await demo.click(page.getByRole('button', { name: 'Đăng nhập vào hệ thống' }), 'Đăng nhập vào cổng vai trò');
+  } else {
+    await page.getByPlaceholder('name@antam.vn').fill(email);
+    await page.getByPlaceholder('Nhập mật khẩu').fill(password);
+    await page.getByRole('button', { name: 'Đăng nhập vào hệ thống' }).click();
+  }
   await expect(page).toHaveURL(/\/(patient|doctor|nurse|admin)$/);
+  if (demo) await demo.pause(600);
 }
 
 let patientUserId = '';
@@ -142,8 +160,10 @@ test.describe('Kịch bản 12: Toàn trình Khám chữa bệnh Ngoại trú 4 
 
   test('Thực thi trọn vẹn Giai đoạn 1 -> 2 -> 3 -> 4 trên trình duyệt', async ({ page }, testInfo) => {
     test.setTimeout(
-      process.env.PW_VIDEO === '1' || process.env.PW_VISUAL === '1' ? 240_000 : 120_000
+      process.env.PW_VIDEO === '1' || process.env.PW_VISUAL === '1' ? 360_000 : 120_000
     );
+    const demo = createDemoPresenter(page);
+    await demo.init();
 
     // =========================================================================
     // GIAI ĐOẠN 1: Bệnh nhân đăng nhập OTP + Đặt lịch khung giờ 08:30 - 09:00 + BHYT
@@ -154,46 +174,99 @@ test.describe('Kịch bản 12: Toàn trình Khám chữa bệnh Ngoại trú 4 
       'Giai đoạn 1: Bệnh nhân đăng nhập OTP SĐT & đặt lịch Nội tổng quát (08:30 - 09:00 + BHYT)',
       '12-01-patient-otp-and-bhyt-booking',
       async () => {
-        await clearSession(page);
-        await page.getByRole('button', { name: 'SĐT & Mã OTP' }).click();
-        await page.getByPlaceholder('0901234567').fill(PATIENT_PHONE);
-        await page.getByRole('button', { name: 'Gửi mã OTP' }).click();
-        await expect(page.getByTestId('demo-otp-code')).toBeVisible();
-        await page.getByRole('button', { name: 'Điền nhanh OTP' }).click();
-        await page.getByRole('button', { name: 'Xác thực OTP & Đăng nhập' }).click();
-        await expect(page).toHaveURL(/\/patient$/);
+        await demo.setHud({
+          stage: 'GIAI ĐOẠN 1/4 • ĐĂNG KÝ KHÁM TRỰC TUYẾN',
+          role: 'Bệnh nhân',
+          roleBg: '#0284c7',
+          step: 'Bước 1/5',
+          action: 'Mở trang đăng nhập Bệnh viện An Tâm...'
+        });
+        await clearSession(page, demo);
 
-        await page.getByRole('link', { name: /Đặt lịch khám/i }).first().click();
+        await demo.click(
+          page.getByRole('button', { name: 'SĐT & Mã OTP' }),
+          'Chọn phương thức đăng nhập bằng Số điện thoại & Mã OTP'
+        );
+        await demo.type(
+          page.getByPlaceholder('0901234567'),
+          PATIENT_PHONE,
+          `Nhập số điện thoại bệnh nhân: ${PATIENT_PHONE}`
+        );
+        await demo.click(
+          page.getByRole('button', { name: 'Gửi mã OTP' }),
+          'Gửi yêu cầu cấp mã xác thực OTP 6 chữ số'
+        );
+        await expect(page.getByTestId('demo-otp-code')).toBeVisible();
+        await demo.pause(1500, 'Hệ thống gửi tin nhắn SMS chứa mã OTP 6 chữ số');
+
+        await demo.click(
+          page.getByRole('button', { name: 'Điền nhanh OTP' }),
+          'Điền mã OTP 6 số nhận được vào ô xác thực'
+        );
+        await demo.click(
+          page.getByRole('button', { name: 'Xác thực OTP & Đăng nhập' }),
+          'Xác thực OTP và đăng nhập vào Cổng Bệnh nhân'
+        );
+        await expect(page).toHaveURL(/\/patient$/);
+        await demo.pause(1000, 'Đăng nhập thành công vào Cổng Bệnh nhân');
+
+        await demo.setHud({ step: 'Bước 2/5' });
+        await demo.click(
+          page.getByRole('link', { name: /Đặt lịch khám/i }).first(),
+          'Mở biểu mẫu Đặt lịch khám mới'
+        );
         await expect(page).toHaveURL(/\/patient\/book$/);
 
-        // Chọn chuyên khoa Nội tổng quát & khung sáng Hoàng Minh Long (Phòng 201)
         const noiBtn = page.getByRole('button', { name: /Nội tổng quát/i }).first();
         if (await noiBtn.isVisible().catch(() => false)) {
-          await noiBtn.click();
+          await demo.click(noiBtn, 'Chọn chuyên khoa khám: Nội tổng quát');
         }
         const longCard = page
           .locator('button', { hasText: /Hoàng Minh Long/i })
           .filter({ hasText: /Buổi Sáng/i })
           .first();
         await expect(longCard).toBeVisible();
-        await longCard.click();
+        await demo.click(longCard, 'Chọn ca khám Buổi Sáng khoa Nội tổng quát');
 
-        await page.getByRole('button', { name: '08:30 - 09:00' }).click();
-        await page.getByLabel(/Có BHYT/).check();
-        await page.getByPlaceholder('VD: GD4791234567890').fill('GD4791234567890');
-        await page.getByRole('button', { name: 'Kiểm tra quyền lợi BHYT' }).click();
+        await demo.click(
+          page.getByRole('button', { name: '08:30 - 09:00' }),
+          'Chọn khung giờ khám 08:30 - 09:00 ngày hiện tại'
+        );
+        await demo.check(
+          page.getByLabel(/Có BHYT/),
+          'Tích chọn có thẻ Bảo hiểm Y tế (BHYT)'
+        );
+        await demo.type(
+          page.getByPlaceholder('VD: GD4791234567890'),
+          'GD4791234567890',
+          'Nhập mã thẻ BHYT để kiểm tra mức hưởng quyền lợi'
+        );
+        await demo.click(
+          page.getByRole('button', { name: 'Kiểm tra quyền lợi BHYT' }),
+          'Kiểm tra quyền lợi thanh toán BHYT trực tuyến'
+        );
         await expect(page.getByText(/chi trả 80%/i)).toBeVisible();
+        await demo.pause(1600, 'Hệ thống xác nhận thẻ BHYT hợp lệ — quỹ BHYT chi trả 80%');
 
-        await page
-          .getByPlaceholder(/Đau đầu, chóng mặt/i)
-          .fill('Sốt 38.5°C, ho khan 3 ngày, đau rát họng');
-        await page.getByRole('button', { name: 'Xác nhận lấy STT & Đặt lịch' }).click();
+        await demo.type(
+          page.getByPlaceholder(/Đau đầu, chóng mặt/i),
+          'Sốt 38.5°C, ho khan 3 ngày, đau rát họng',
+          'Nhập triệu chứng ban đầu: Sốt 38.5°C, ho khan 3 ngày, đau rát họng'
+        );
+        await demo.click(
+          page.getByRole('button', { name: 'Xác nhận lấy STT & Đặt lịch' }),
+          'Nhấn Xác nhận đăng ký để sinh mã hồ sơ, STT & mã QR check-in'
+        );
 
         await expect(page.getByText(/Chờ tiếp nhận/i).first()).toBeVisible();
         const codeMatch = await page.locator('body').innerText();
         const m = codeMatch.match(/(?:HS|LH)-\d{8}-[A-Z0-9]+/);
         expect(m).not.toBeNull();
         appointmentCode = m![0];
+        await demo.pause(
+          2400,
+          `Đặt lịch thành công! Đã cấp mã ${appointmentCode}, STT, QR check-in • Trạng thái: Chờ tiếp nhận`
+        );
       }
     );
 
@@ -206,26 +279,54 @@ test.describe('Kịch bản 12: Toàn trình Khám chữa bệnh Ngoại trú 4 
       'Giai đoạn 2: Điều dưỡng quét QR, cảnh báo sốt 38.6°C, dị ứng Penicillin & chuyển Phòng 204',
       '12-02-nurse-qr-fever-allergy-routing',
       async () => {
-        await clearSession(page);
-        await loginWithDemoCard(page, 'Phạm Thị Mai');
+        await demo.setHud({
+          stage: 'GIAI ĐOẠN 2/4 • TIẾP NHẬN, ĐO SINH HIỆU & PHÂN LUỒNG',
+          role: 'Điều dưỡng',
+          roleBg: '#0d9488',
+          step: 'Bước 3/5',
+          action: 'Đăng nhập Cổng Điều dưỡng tiếp nhận bệnh nhân...'
+        });
+        await clearSession(page, demo);
+        await demo.click(
+          page.getByRole('button', { name: /Phạm Thị Mai/i }),
+          'Đăng nhập nhanh tài khoản Điều dưỡng tiếp đón'
+        );
         await expect(page).toHaveURL(/\/nurse$/);
 
         await expect(page.getByText('Bảng tải Phòng khám trực tiếp')).toBeVisible();
-        await page.getByRole('button', { name: 'Quét mã QR' }).click();
-        await page.getByPlaceholder('VD: HS-20261206-012').fill(appointmentCode);
-        await page.getByRole('button', { name: 'Xác thực QR & Tiếp nhận' }).click();
+        await demo.pause(1500, 'Xem Bảng tải Phòng khám trực tiếp theo thời gian thực');
 
-        // Triage Modal tự mở sau check-in QR
+        await demo.click(
+          page.getByRole('button', { name: 'Quét mã QR' }),
+          'Mở trình quét mã QR check-in từ điện thoại bệnh nhân'
+        );
+        await demo.type(
+          page.getByPlaceholder('VD: HS-20261206-012'),
+          appointmentCode,
+          `Quét/nhập mã hồ sơ bệnh nhân: ${appointmentCode}`
+        );
+        await demo.click(
+          page.getByRole('button', { name: 'Xác thực QR & Tiếp nhận' }),
+          'Xác thực mã QR -> chuyển trạng thái sang Đang sàng lọc'
+        );
+
         await expect(page.getByText('Chỉ số Sinh hiệu ban đầu')).toBeVisible();
-        await page.getByLabel('Huyết áp tâm thu (mmHg)').fill('115');
-        await page.getByLabel('Huyết áp tâm trương (mmHg)').fill('75');
-        await page.getByLabel('Nhịp tim (lần/phút)').fill('92');
-        await page.getByLabel('Nhiệt độ (°C)').fill('38.6');
-        await page.getByLabel('SpO2 (%)').fill('98');
-        await page.getByLabel('Cân nặng (kg)').fill('56');
+        await demo.setHud({ step: 'Bước 4/5', action: 'Đo sinh hiệu trực tiếp cho bệnh nhân...' });
+        await demo.type(page.getByLabel('Huyết áp tâm thu (mmHg)'), '115', 'Nhập Huyết áp: 115 / 75 mmHg');
+        await demo.type(page.getByLabel('Huyết áp tâm trương (mmHg)'), '75', 'Nhập Huyết áp tâm trương: 75 mmHg');
+        await demo.type(page.getByLabel('Nhịp tim (lần/phút)'), '92', 'Nhập Mạch: 92 lần/phút');
+        await demo.type(page.getByLabel('Nhiệt độ (°C)'), '38.6', 'Nhập Nhiệt độ: 38.6°C');
 
         await expect(page.getByTestId('triage-fever-warning')).toContainText('Cảnh báo sốt (38.6°C)');
-        await page.getByRole('button', { name: '+ Dị ứng kháng sinh nhóm Penicillin' }).click();
+        await demo.pause(1800, 'Hệ thống tự động TÔ ĐỎ cảnh báo sốt cao (38.6°C)!');
+
+        await demo.type(page.getByLabel('SpO2 (%)'), '98', 'Nhập SpO2: 98%');
+        await demo.type(page.getByLabel('Cân nặng (kg)'), '56', 'Nhập Cân nặng: 56 kg');
+
+        await demo.click(
+          page.getByRole('button', { name: '+ Dị ứng kháng sinh nhóm Penicillin' }),
+          'Ghi nhận tiền sử dị ứng: Dị ứng kháng sinh nhóm Penicillin'
+        );
 
         const routeSelect = page.getByLabel('Chọn phòng khám điều phối');
         const namOptionValue = await routeSelect
@@ -233,18 +334,32 @@ test.describe('Kịch bản 12: Toàn trình Khám chữa bệnh Ngoại trú 4 
           .first()
           .getAttribute('value');
         expect(namOptionValue).toBeTruthy();
-        await routeSelect.selectOption(namOptionValue!);
+        await demo.select(
+          routeSelect,
+          namOptionValue!,
+          'Phân luồng bệnh nhân vào Phòng 204 – BS. Lê Hoàng Nam'
+        );
 
-        await page.getByRole('button', { name: 'Lưu & Chuyển phòng khám' }).click();
+        await demo.click(
+          page.getByRole('button', { name: 'Lưu & Chuyển phòng khám' }),
+          'Lưu hồ sơ sàng lọc & chuyển sang hàng chờ Phòng 204'
+        );
         await expect(page.getByText(/Đã lưu sinh hiệu & Chuyển phòng khám/)).toBeVisible();
+        await demo.pause(1600, 'Hồ sơ đã tự động chuyển sang hàng chờ BS. Lê Hoàng Nam (Phòng 204)');
 
-        // Xác minh Bệnh nhân thấy banner Mời đến Phòng 204
-        await loginWithEmail(page, PATIENT_EMAIL, PATIENT_PASSWORD);
-        await page.goto('/patient/appointments');
+        await demo.setHud({
+          role: 'Bệnh nhân',
+          roleBg: '#0284c7',
+          step: 'Bước 5/5',
+          action: 'Kiểm tra màn hình theo dõi trực tiếp của Bệnh nhân...'
+        });
+        await loginWithEmail(page, PATIENT_EMAIL, PATIENT_PASSWORD, demo, 'Đăng nhập lại tài khoản Bệnh nhân để xem số phòng');
+        await demo.goto('/patient/appointments', 'Mở Lịch hẹn của tôi');
         const banner = page.getByTestId(`routing-banner-${appointmentCode}`);
         await expect(banner).toBeVisible();
         await expect(banner).toContainText('Phòng 204');
         await expect(banner).toContainText('Vị trí chờ: số');
+        await demo.pause(2200, 'Màn hình Bệnh nhân cập nhật: Mời bạn đến Phòng 204 • Vị trí chờ: số ...');
       }
     );
 
@@ -257,14 +372,26 @@ test.describe('Kịch bản 12: Toàn trình Khám chữa bệnh Ngoại trú 4 
       'Giai đoạn 3a: Bác sĩ gọi khám & gửi phiếu chỉ định CLS -> Điều dưỡng CLS trả KQ & Phim X-Quang',
       '12-03a-doctor-cls-dispatch-and-results',
       async () => {
-        await loginWithEmail(page, 'nam.doctor@antam.vn', '123456');
+        await demo.setHud({
+          stage: 'GIAI ĐOẠN 3/4 • THĂM KHÁM, CLS, CHẨN ĐOÁN & KÊ ĐƠN',
+          role: 'Bác sĩ',
+          roleBg: '#4f46e5',
+          step: 'Bước 6/16',
+          action: 'Đăng nhập phân hệ Bác sĩ (BS. Lê Hoàng Nam – Phòng 204)...'
+        });
+        await loginWithEmail(page, 'nam.doctor@antam.vn', '123456', demo, 'Đăng nhập tài khoản BS. Lê Hoàng Nam (Phòng 204)');
         await expect(page).toHaveURL(/\/doctor$/);
 
         await expect(page.getByTestId(`fever-badge-${appointmentCode}`)).toContainText('Sốt 38.6°C');
+        await demo.pause(1800, 'Hàng chờ Phòng 204 hiển thị bệnh nhân kèm nhãn cam cảnh báo: Sốt 38.6°C');
+
         const rowCard = page.locator('div', { hasText: appointmentCode }).filter({
           has: page.getByRole('button', { name: 'Bắt đầu khám' })
         }).first();
-        await rowCard.getByRole('button', { name: 'Bắt đầu khám' }).click();
+        await demo.click(
+          rowCard.getByRole('button', { name: 'Bắt đầu khám' }),
+          'Nhấn Gọi khám / Bắt đầu khám -> Chuyển trạng thái Đang khám'
+        );
 
         await expect(page).toHaveURL(/\/doctor\/exam\//);
         const urlMatch = page.url().match(/\/doctor\/exam\/([^?]+)/);
@@ -272,8 +399,9 @@ test.describe('Kịch bản 12: Toàn trình Khám chữa bệnh Ngoại trú 4 
 
         await expect(page.getByText('Cảnh báo Tiền sử Dị ứng của Bệnh nhân')).toBeVisible();
         await expect(page.getByText('Sốt cao')).toBeVisible();
+        await demo.pause(2000, 'Bệnh án điện tử (EMR) nổi bật cảnh báo Dị ứng Penicillin & Sốt cao 38.6°C');
 
-        // Thêm 2 dịch vụ CLS và Gửi phiếu chỉ định CLS
+        await demo.setHud({ step: 'Bước 7/16' });
         const clsSelect = page
           .locator('select')
           .filter({ has: page.locator('option', { hasText: /Chọn xét nghiệm/i }) })
@@ -289,35 +417,64 @@ test.describe('Kịch bản 12: Toàn trình Khám chữa bệnh Ngoại trú 4 
         expect(bloodOpt).toBeTruthy();
         expect(xrayOpt).toBeTruthy();
 
-        await clsSelect.selectOption(bloodOpt!);
-        await page.getByRole('button', { name: 'Thêm chỉ định' }).click();
-        await clsSelect.selectOption(xrayOpt!);
-        await page.getByRole('button', { name: 'Thêm chỉ định' }).click();
+        await demo.select(clsSelect, bloodOpt!, 'Chọn CLS 1: Tổng phân tích tế bào máu ngoại vi');
+        await demo.click(page.getByRole('button', { name: 'Thêm chỉ định' }), 'Thêm chỉ định Công thức máu');
+        await demo.select(clsSelect, xrayOpt!, 'Chọn CLS 2: Chụp X-quang ngực thẳng');
+        await demo.click(page.getByRole('button', { name: 'Thêm chỉ định' }), 'Thêm chỉ định X-quang ngực thẳng');
 
-        await page.getByRole('button', { name: 'Gửi phiếu chỉ định CLS' }).click();
+        await demo.click(
+          page.getByRole('button', { name: 'Gửi phiếu chỉ định CLS' }),
+          'Gửi phiếu chỉ định sang phòng Xét nghiệm & CĐHA -> Chờ kết quả CLS'
+        );
         await expect(page.getByText('Chờ kết quả CLS').first()).toBeVisible();
+        await demo.pause(1500, 'Phiếu CLS đã được gửi tự động tới bộ phận Cận lâm sàng');
 
         // Điều dưỡng / KTV CLS nhập kết quả & tải phim X-Quang
-        await clearSession(page);
-        await loginWithDemoCard(page, 'Phạm Thị Mai');
-        await page.getByRole('link', { name: /Phòng CLS/i }).click();
+        await demo.setHud({
+          role: 'KTV / Điều dưỡng CLS',
+          roleBg: '#0d9488',
+          step: 'Bước 8/16',
+          action: 'KTV Cận lâm sàng đăng nhập trả kết quả Xét nghiệm & Phim X-Quang...'
+        });
+        await clearSession(page, demo);
+        await demo.click(
+          page.getByRole('button', { name: /Phạm Thị Mai/i }),
+          'Đăng nhập nhanh phân hệ Điều dưỡng / KTV CLS'
+        );
+        await demo.click(
+          page.getByRole('link', { name: /Phòng CLS/i }),
+          'Mở bàn làm việc Phòng Cận lâm sàng (/nurse/cls)'
+        );
         await expect(page).toHaveURL(/\/nurse\/cls$/);
 
-        await page.getByPlaceholder(/Tìm tên BN, mã HS/i).fill(appointmentCode);
+        await demo.type(
+          page.getByPlaceholder(/Tìm tên BN, mã HS/i),
+          appointmentCode,
+          `Tìm phiếu chỉ định CLS của hồ sơ ${appointmentCode}`
+        );
         await expect(page.getByText(appointmentCode).first()).toBeVisible();
 
-        // Nhập 2 phiếu CLS
         for (let i = 0; i < 2; i++) {
           const btn = page.getByRole('button', { name: 'Nhập kết quả CLS' }).first();
           await expect(btn).toBeVisible();
-          await btn.click();
+          await demo.click(btn, `Mở hộp nhập kết quả phiếu CLS #${i + 1}`);
           const modalDesc = await page.getByRole('dialog').locator('p').first().innerText();
           if (modalDesc.toLowerCase().includes('x-quang')) {
-            await page.getByRole('button', { name: /Mẫu X-Quang ngực thẳng/i }).click();
+            await demo.click(
+              page.getByRole('button', { name: /Mẫu X-Quang ngực thẳng/i }),
+              'Tải lên phim Chụp X-Quang ngực thẳng & kết luận hình ảnh'
+            );
           } else {
-            await page.getByRole('button', { name: /Mẫu Công thức máu/i }).click();
+            await demo.click(
+              page.getByRole('button', { name: /Mẫu Công thức máu/i }),
+              'Nhập chỉ số Bạch cầu (WBC 12.8 G/L - Tăng)'
+            );
           }
-          await page.getByRole('button', { name: 'Trả kết quả & Thông báo Bác sĩ' }).click();
+          await demo.pause(1200);
+          await demo.click(
+            page.getByRole('button', { name: 'Trả kết quả & Thông báo Bác sĩ' }),
+            'Lưu kết quả CLS & gửi thông báo tới màn hình BS. Lê Hoàng Nam'
+          );
           await expect(page.getByRole('dialog')).toBeHidden();
         }
       }
@@ -329,51 +486,91 @@ test.describe('Kịch bản 12: Toàn trình Khám chữa bệnh Ngoại trú 4 
       'Giai đoạn 3b: Bác sĩ xem X-Quang, chọn ICD-10 J20.9, bị chặn Penicillin, kê Macrolide + Y lệnh & Ký số',
       '12-03b-doctor-allergy-block-and-sign',
       async () => {
-        await loginWithEmail(page, 'nam.doctor@antam.vn', '123456');
-        await page.goto(`/doctor/exam/${appointmentId}`);
+        await demo.setHud({
+          stage: 'GIAI ĐOẠN 3/4 • ĐỌC KẾT QUẢ CLS, ICD-10 & KÊ ĐƠN AN TOÀN',
+          role: 'Bác sĩ',
+          roleBg: '#4f46e5',
+          step: 'Bước 9/16',
+          action: 'Bác sĩ quay lại bệnh án nhận thông báo Đã có kết quả CLS...'
+        });
+        await loginWithEmail(page, 'nam.doctor@antam.vn', '123456', demo, 'Đăng nhập lại cổng Bác sĩ');
+        await demo.goto(`/doctor/exam/${appointmentId}`, 'Mở lại bệnh án xem kết quả CLS vừa trả');
 
         await expect(page.getByText('Đã có kết quả CLS').first()).toBeVisible();
-        await page.getByRole('button', { name: 'Xem phim X-quang' }).first().click();
+        await demo.pause(1400, 'Trạng thái cập nhật: Đã có kết quả CLS (Công thức máu + X-Quang)');
+
+        await demo.click(
+          page.getByRole('button', { name: 'Xem phim X-quang' }).first(),
+          'Mở phim X-Quang ngực thẳng trực tiếp trên trình duyệt'
+        );
         await expect(page.getByTestId('xray-viewer-modal')).toBeVisible();
+        await demo.pause(2400, 'Bác sĩ quan sát phim X-Quang ngực thẳng trên màn hình phóng đại');
         await page.keyboard.press('Escape');
         await expect(page.getByTestId('xray-viewer-modal')).toBeHidden();
 
-        // Tra cứu ICD-10 J20.9
-        await page
-          .getByPlaceholder(/Tra cứu danh mục ICD-10/i)
-          .fill('J20.9');
-        await page.getByRole('button', { name: /J20\.9 – Viêm phế quản cấp/i }).click();
+        await demo.setHud({ step: 'Bước 10/16' });
+        await demo.type(
+          page.getByPlaceholder(/Tra cứu danh mục ICD-10/i),
+          'J20.9',
+          'Tra cứu mã bệnh chuẩn ICD-10: J20.9'
+        );
+        await demo.click(
+          page.getByRole('button', { name: /J20\.9 – Viêm phế quản cấp/i }),
+          'Chọn chẩn đoán: J20.9 – Viêm phế quản cấp, không đặc hiệu'
+        );
         await expect(page.getByPlaceholder('VD: J02.9')).toHaveValue('J20.9');
 
-        // Thử chọn Amoxicillin -> popup đỏ & hard-block modal
+        await demo.setHud({ step: 'Bước 11/16' });
         const medSearch = page.getByPlaceholder(/Tìm thuốc theo tên/i);
-        await medSearch.fill('Amoxicillin');
-        await page.locator('button', { hasText: 'Amoxicillin 500mg' }).first().click();
+        await demo.type(
+          medSearch,
+          'Amoxicillin',
+          'Thử tìm và kê kháng sinh Amoxicillin 500mg (thuộc nhóm Penicillin)...'
+        );
+        await demo.click(
+          page.locator('button', { hasText: 'Amoxicillin 500mg' }).first(),
+          'Chọn Amoxicillin 500mg -> Kiểm tra cảnh báo an toàn thuốc!'
+        );
         await expect(page.getByTestId('allergy-block-popup')).toBeVisible();
+        await demo.pause(2300, 'CẢNH BÁO ĐỎ! Phát hiện trùng khớp tiền sử dị ứng nhóm Penicillin!');
 
-        await page.getByRole('button', { name: /Công bố & Gửi kết quả/ }).click();
+        await demo.click(
+          page.getByRole('button', { name: /Công bố & Gửi kết quả/ }),
+          'Thử cố bấm ký số khi còn thuốc gây dị ứng -> Hệ thống CHẶN CỨNG!'
+        );
         await expect(page.getByTestId('allergy-hard-block-modal')).toBeVisible();
-        await page
-          .getByTestId('allergy-hard-block-modal')
-          .getByRole('button', { name: 'Gỡ thuốc gây dị ứng ngay' })
-          .click();
+        await demo.pause(2400, 'Popup chặn cứng ngăn xuất đơn chứa thuốc dị ứng — bắt buộc thay phác đồ');
+
+        await demo.click(
+          page.getByTestId('allergy-hard-block-modal').getByRole('button', { name: 'Gỡ thuốc gây dị ứng ngay' }),
+          'Nhấn Gỡ bỏ thuốc Amoxicillin 500mg khỏi đơn'
+        );
         await expect(page.getByTestId('allergy-hard-block-modal')).toBeHidden();
 
-        // Kê phác đồ thay thế Macrolide + Paracetamol + Giảm ho (Còn hàng)
+        await demo.setHud({ step: 'Bước 12/16' });
         for (const medName of ['Azithromycin', 'Paracetamol', 'Dextromethorphan']) {
-          await medSearch.fill(medName);
+          await demo.type(medSearch, medName, `Tìm thuốc thay thế an toàn: ${medName}`);
           const cardBtn = page.locator('button', { hasText: medName }).first();
           await expect(cardBtn).toContainText('Còn hàng');
-          await cardBtn.click();
+          await demo.click(cardBtn, `Chọn ${medName} (hiển thị tồn kho xanh: Còn hàng)`);
         }
 
-        // Y lệnh hạ sốt tại chỗ 30 phút & tái khám +5 ngày
-        await page.getByRole('button', { name: '+ Y lệnh hạ sốt theo dõi tại chỗ 30 phút' }).click();
-        await page.getByRole('button', { name: '+5 ngày' }).click();
+        await demo.click(
+          page.getByRole('button', { name: '+ Y lệnh hạ sốt theo dõi tại chỗ 30 phút' }),
+          'Đính kèm y lệnh cho điều dưỡng: Uống 1 liều hạ sốt & theo dõi tại chỗ 30 phút'
+        );
+        await demo.click(
+          page.getByRole('button', { name: '+5 ngày' }),
+          'Thiết lập lịch tái khám sau 5 ngày'
+        );
 
-        await page.getByRole('button', { name: /Công bố & Gửi kết quả/ }).click();
+        await demo.click(
+          page.getByRole('button', { name: /Công bố & Gửi kết quả/ }),
+          'Hoàn tất khám & Ký số bệnh án điện tử (khóa chỉnh sửa & tính viện phí BHYT)'
+        );
         await expect(page.getByTestId('doctor-digital-signature-banner')).toBeVisible();
         await expect(page.getByText(/Đã trừ BHYT/)).toHaveCount(2);
+        await demo.pause(2400, 'Đã ký số & khóa bệnh án! Hệ thống xuất 2 hóa đơn đã khấu trừ 80% BHYT');
       }
     );
 
@@ -386,22 +583,38 @@ test.describe('Kịch bản 12: Toàn trình Khám chữa bệnh Ngoại trú 4 
       'Giai đoạn 4a: Bệnh nhân thanh toán VietQR & nhận Hóa đơn điện tử',
       '12-04a-patient-vietqr-einvoice',
       async () => {
-        await loginWithEmail(page, PATIENT_EMAIL, PATIENT_PASSWORD);
-        await page.goto('/patient/billing');
+        await demo.setHud({
+          stage: 'GIAI ĐOẠN 4/4 • THANH TOÁN VIETQR, Y LỆNH & ĐÁNH GIÁ',
+          role: 'Bệnh nhân',
+          roleBg: '#0284c7',
+          step: 'Bước 13/16',
+          action: 'Bệnh nhân đăng nhập xem chi tiết viện phí & thanh toán VietQR...'
+        });
+        await loginWithEmail(page, PATIENT_EMAIL, PATIENT_PASSWORD, demo, 'Đăng nhập cổng Bệnh nhân kiểm tra hóa đơn');
+        await demo.goto('/patient/billing', 'Mở trang Hóa đơn & Thanh toán viện phí');
+        await demo.pause(1500, 'Hiển thị chi tiết Công khám + CLS + Tiền thuốc đã khấu trừ BHYT');
 
-        // Thanh toán cả 2 hóa đơn (Viện phí + Đơn thuốc) qua VietQR instant
         for (let i = 0; i < 2; i++) {
           const payQrBtn = page.getByRole('button', { name: 'Thanh toán QR' }).first();
           await expect(payQrBtn).toBeVisible();
-          await payQrBtn.click();
-          await page.getByRole('button', { name: 'Xác nhận đã quét VietQR (Thanh toán ngay)' }).click();
+          await demo.click(payQrBtn, `Mở mã VietQR thanh toán hóa đơn #${i + 1}`);
+          await demo.pause(1200, 'Hiển thị mã VietQR động đúng số tiền còn lại sau BHYT');
+          await demo.click(
+            page.getByRole('button', { name: 'Xác nhận đã quét VietQR (Thanh toán ngay)' }),
+            'Xác nhận quét mã VietQR -> Hoàn tất thanh toán & xuất Hóa đơn điện tử'
+          );
           await expect(page.getByTestId('e-invoice-modal')).toBeVisible();
           await expect(page.getByTestId('e-invoice-modal')).toContainText('0312889900');
-          await page.getByRole('dialog').getByRole('button', { name: 'Đóng' }).first().click();
+          await demo.pause(2300, 'Hệ thống tự động xuất Hóa đơn điện tử hợp lệ (MST 0312889900)');
+          await demo.click(
+            page.getByRole('dialog').getByRole('button', { name: 'Đóng' }).first(),
+            'Đóng cửa sổ Hóa đơn điện tử'
+          );
           await expect(page.getByTestId('e-invoice-modal')).toBeHidden();
           await expect(page.getByRole('button', { name: 'Thanh toán QR' })).toHaveCount(1 - i);
         }
         await expect(page.getByText('Đã hoàn tất').first()).toBeVisible();
+        await demo.pause(1400, 'Đã hoàn tất thanh toán cả hóa đơn viện phí & đơn thuốc!');
       }
     );
 
@@ -411,38 +624,83 @@ test.describe('Kịch bản 12: Toàn trình Khám chữa bệnh Ngoại trú 4 
       'Giai đoạn 4b: Điều dưỡng thực hiện y lệnh 37.4°C -> Bệnh nhân bật lịch nhắc & đánh giá 5/5 sao',
       '12-04b-nurse-order-complete-patient-review',
       async () => {
-        await clearSession(page);
-        await loginWithDemoCard(page, 'Phạm Thị Mai');
-        await page.getByRole('link', { name: /Y lệnh cần thực hiện/i }).click();
+        await demo.setHud({
+          role: 'Điều dưỡng',
+          roleBg: '#0d9488',
+          step: 'Bước 14/16',
+          action: 'Điều dưỡng đăng nhập thực hiện y lệnh hạ sốt theo dõi 30 phút...'
+        });
+        await clearSession(page, demo);
+        await demo.click(
+          page.getByRole('button', { name: /Phạm Thị Mai/i }),
+          'Đăng nhập Cổng Điều dưỡng'
+        );
+        await demo.click(
+          page.getByRole('link', { name: /Y lệnh cần thực hiện/i }),
+          'Mở tab Y lệnh cần thực hiện (/nurse/orders)'
+        );
         await expect(page).toHaveURL(/\/nurse\/orders$/);
 
-        await page.getByPlaceholder(/Tìm tên BN, mã HS/i).fill(appointmentCode);
-        await page.getByRole('button', { name: 'Thực hiện y lệnh & Đo lại' }).first().click();
+        await demo.type(
+          page.getByPlaceholder(/Tìm tên BN, mã HS/i),
+          appointmentCode,
+          `Tìm y lệnh của bệnh nhân ${appointmentCode}`
+        );
+        await demo.click(
+          page.getByRole('button', { name: 'Thực hiện y lệnh & Đo lại' }).first(),
+          'Mở phiếu cấp thuốc hạ sốt & theo dõi sau 30 phút'
+        );
 
-        await page.getByLabel('Nhiệt độ đo lại (°C)').fill('37.4');
-        await page.getByRole('button', { name: 'Xác nhận hoàn tất quy trình khám' }).click();
+        await demo.type(
+          page.getByLabel('Nhiệt độ đo lại (°C)'),
+          '37.4',
+          'Đo lại thân nhiệt sau theo dõi 30 phút: 37.4°C (đã hạ sốt)'
+        );
+        await demo.click(
+          page.getByRole('button', { name: 'Xác nhận hoàn tất quy trình khám' }),
+          'Xác nhận hoàn tất y lệnh -> Hồ sơ chính thức chuyển trạng thái Hoàn tất'
+        );
         await expect(page.getByText('Hoàn tất quy trình khám').first()).toBeVisible();
+        await demo.pause(1800, 'Điều dưỡng đã xác nhận hoàn tất quy trình khám bệnh!');
 
-        // Bệnh nhân xem đơn thuốc, bật nhắc uống & đánh giá 5/5 sao
-        await loginWithEmail(page, PATIENT_EMAIL, PATIENT_PASSWORD);
-        await page.goto('/patient/records');
+        await demo.setHud({
+          role: 'Bệnh nhân',
+          roleBg: '#0284c7',
+          step: 'Bước 15/16',
+          action: 'Bệnh nhân mở Lịch sử khám tải đơn thuốc & bật lịch nhắc uống thuốc...'
+        });
+        await loginWithEmail(page, PATIENT_EMAIL, PATIENT_PASSWORD, demo, 'Đăng nhập Cổng Bệnh nhân');
+        await demo.goto('/patient/records', 'Mở mục Kết quả & Lịch sử khám bệnh');
 
         await expect(page.getByText(/Đã ký số hợp lệ bởi/)).toBeVisible();
         await expect(page.getByText(/37\.4/).first()).toBeVisible();
-        await page.getByRole('button', { name: 'Bật lịch nhắc tự động' }).first().click();
+        await demo.pause(1800, 'Xem đơn thuốc đã ký số & kết quả đo lại thân nhiệt 37.4°C');
+
+        await demo.click(
+          page.getByRole('button', { name: 'Bật lịch nhắc tự động' }).first(),
+          'Bật lịch nhắc uống thuốc tự động Sáng / Trưa / Tối & xuất file .ics'
+        );
         await expect(page.getByRole('button', { name: 'Đã bật lịch nhắc tự động' })).toBeVisible();
         await expect(page.getByRole('button', { name: 'Tải lịch (.ics)' })).toBeVisible();
+        await demo.pause(1800, 'Đã kích hoạt lịch nhắc uống thuốc tự động (kèm file lịch .ics)');
 
+        await demo.setHud({ step: 'Bước 16/16' });
         const reviewCard = page.getByTestId('appointment-review-card');
         await expect(reviewCard).toBeVisible();
-        await page.getByTestId('reception-star-5').click();
-        await page.getByTestId('doctor-star-5').click();
-        await page
-          .getByPlaceholder(/Chia sẻ trải nghiệm tiếp đón/i)
-          .fill('Quy trình nhanh chóng, điều dưỡng ân cần, bác sĩ giải thích rất kỹ.');
-        await page.getByRole('button', { name: 'Gửi đánh giá' }).click();
+        await demo.click(page.getByTestId('reception-star-5'), 'Đánh giá quy trình tiếp đón: 5 / 5 sao');
+        await demo.click(page.getByTestId('doctor-star-5'), 'Đánh giá Bác sĩ điều trị: 5 / 5 sao');
+        await demo.type(
+          page.getByPlaceholder(/Chia sẻ trải nghiệm tiếp đón/i),
+          'Quy trình nhanh chóng, điều dưỡng ân cần, bác sĩ giải thích rất kỹ.',
+          'Nhập nhận xét trải nghiệm khám bệnh'
+        );
+        await demo.click(
+          page.getByRole('button', { name: 'Gửi đánh giá' }),
+          'Gửi đánh giá dịch vụ 5/5 sao'
+        );
 
         await expect(page.getByText('Cảm ơn bạn đã gửi đánh giá dịch vụ!')).toBeVisible();
+        await demo.pause(2600, 'HOÀN TẤT TOÀN TRÌNH 4 GIAI ĐOẠN! Đã lưu đánh giá 5/5 sao thành công.');
       }
     );
   });

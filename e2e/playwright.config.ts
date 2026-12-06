@@ -6,7 +6,7 @@ const isVideo = process.env.PW_VIDEO === '1';
 const slowMoMs = process.env.PW_SLOWMO
   ? Number(process.env.PW_SLOWMO)
   : isVideo
-    ? 600
+    ? 160
     : isVisual
       ? 450
       : 0;
@@ -23,7 +23,7 @@ const viewHeight = Number(process.env.PW_HEIGHT) || 1080;
 
 export default defineConfig({
   testDir: './tests',
-  timeout: isVideo || isVisual ? 240_000 : 45_000,
+  timeout: isVideo || isVisual ? 360_000 : 45_000,
   expect: { timeout: 10_000 },
   fullyParallel: false,
   workers: 1,

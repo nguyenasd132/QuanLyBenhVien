@@ -96,7 +96,7 @@ try {
   process.exit(1);
 }
 
-const slowMoMs = process.env.PW_SLOWMO || '600';
+const slowMoMs = process.env.PW_SLOWMO || '160';
 const viewWidth = process.env.PW_WIDTH || '1920';
 const viewHeight = process.env.PW_HEIGHT || '1080';
 const detectedChannel = detectBrowserChannel();
@@ -118,7 +118,7 @@ const env = {
     'postgresql://antam_user:antam_password@localhost:5432/antam_hospital?schema=public'
 };
 
-console.log(`\n[TestReport] Chay Playwright slowMo=${slowMoMs}ms (${detectedChannel || 'chromium'}) + quay video Full HD ${viewWidth}x${viewHeight}...`);
+console.log(`\n[TestReport] Chay trinh dien Full HD ${viewWidth}x${viewHeight} (${detectedChannel || 'chromium'}, slowMo=${slowMoMs}ms + Con tro muot & Phu de)...`);
 console.log(`[TestReport] Thu muc xuat: ${testReportDir}\n`);
 
 const startedAt = Date.now();
