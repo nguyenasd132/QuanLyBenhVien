@@ -3,6 +3,7 @@
  * Đối chiếu: backend/API_CONTRACT.md mục 3.5 & frontend/src/lib/api.ts (doctorApi).
  */
 import { z } from 'zod';
+import type { ClinicalReportFormData } from '../types';
 
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -70,7 +71,10 @@ export const labOrderSchema = z.object({
   technicianName: z.string().trim().max(120).optional(),
   imageUrl: z.string().trim().max(2_000_000).optional(),
   imageCaption: z.string().trim().max(300).optional(),
-  metrics: z.array(labMetricSchema).max(30).optional()
+  metrics: z.array(labMetricSchema).max(30).optional(),
+  reportForm: z
+    .custom<ClinicalReportFormData>((v) => v !== null && typeof v === 'object')
+    .optional()
 });
 
 export const nursingOrderInputSchema = z.object({

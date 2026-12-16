@@ -1011,7 +1011,7 @@ type DoctorProfile = Awaited<ReturnType<typeof getDoctorByUserId>>;
  * 4. Bệnh án → PUBLISHED kèm chữ ký số, lượt khám → COMPLETED hoặc WAITING_PAYMENT_ORDERS nếu có y lệnh điều dưỡng
  */
 async function publishInTx(tx: Tx, doctor: DoctorProfile, recordId: string): Promise<InvoiceDto[]> {
-  await tx.$queryRaw`SELECT id FROM medical_records WHERE id = ${recordId} FOR UPDATE`;
+  await tx.$queryRaw`SELECT id FROM ho_so_benh_an WHERE id = ${recordId} FOR UPDATE`;
 
   const record = await tx.medicalRecord.findUnique({
     where: { id: recordId },

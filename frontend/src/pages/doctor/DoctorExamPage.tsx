@@ -709,10 +709,7 @@ export const DoctorExamPage: React.FC = () => {
       );
       await loadWorkspace();
     } catch (err) {
-      if (
-        err instanceof ApiError &&
-        (err.code === 'ALLERGY_BLOCKED' || err.status === 409)
-      ) {
+      if (err instanceof ApiError && err.code === 'ALLERGY_BLOCKED') {
         setAllergyBlockModalOpen(true);
       } else {
         toast.error(
@@ -2409,6 +2406,54 @@ export const DoctorExamPage: React.FC = () => {
             departmentName: selectedAppointment.departmentName,
             diagnosis: diagnosis || selectedAppointment.chiefComplaint,
             appointmentCode: selectedAppointment.appointmentCode,
+          }}
+          editable={recordStatus !== 'PUBLISHED'}
+          onSaveReport={(updatedForm) => {
+            const targetOrder = reportModalTarget?.order;
+            const targetStudy = reportModalTarget?.study;
+            if (targetOrder) {
+              setLabOrders((prev) =>
+                prev.map((item) =>
+                  (targetOrder.id && item.id === targetOrder.id) ||
+                  item.testName === targetOrder.testName
+                    ? {
+                        ...item,
+                        reportForm: updatedForm,
+                        result: updatedForm.conclusion || item.result,
+                      }
+                    : item
+                )
+              );
+              setReportModalTarget((prev) =>
+                prev && prev.order
+                  ? {
+                      ...prev,
+                      order: {
+                        ...prev.order,
+                        reportForm: updatedForm,
+                        result: updatedForm.conclusion || prev.order.result,
+                      },
+                    }
+                  : prev
+              );
+            } else if (targetStudy) {
+              setPacsStudies((prev) =>
+                prev.map((s) =>
+                  s.id === targetStudy.id
+                    ? { ...s, radiologistNote: updatedForm.conclusion }
+                    : s
+                )
+              );
+            }
+            if (updatedForm.conclusion) {
+              setImagingNotes((prev) =>
+                prev.trim() ? prev : `${targetOrder?.testName || targetStudy?.title || 'CĐHA'}: ${updatedForm.conclusion}`
+              );
+            }
+            toast.success(
+              'Đã lưu mô tả & kết luận phiếu CĐHA',
+              'Bấm Lưu nháp hoặc Hoàn tất & Công bố hồ sơ để ghi xuống cơ sở dữ liệu.'
+            );
           }}
           onOpenDicomViewer={
             reportModalTarget?.study
