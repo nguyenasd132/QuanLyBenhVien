@@ -446,6 +446,10 @@ export const doctorApi = {
     apiClient.patch<MedicalRecordDto>(`/doctor/records/${id}/admission`, payload),
   publishRecord: (id: string) =>
     apiClient.post<SaveRecordResponse>(`/doctor/records/${id}/publish`),
+  simulateClsResults: (recordId: string) =>
+    apiClient.post<{ recordId: string; labOrders: LabOrderItem[]; clinicalStage: string }>(
+      `/doctor/records/${recordId}/simulate-cls-results`
+    ),
   bookFollowUp: (payload: {
     patientId: string;
     date: string;

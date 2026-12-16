@@ -626,6 +626,147 @@ export async function submitClsResult(
   });
 }
 
+/**
+ * Mô phỏng hệ thống LIS / PACS (KTV Xét nghiệm & BS CĐHA) trả toàn bộ kết quả CLS
+ * đang chờ của bệnh án về trực tiếp màn hình Bác sĩ.
+ */
+export async function receiveSimulatedClsResults(
+  doctorUserId: string,
+  recordId: string
+): Promise<{
+  recordId: string;
+  labOrders: LabOrderItem[];
+  clinicalStage: string;
+}> {
+  return prisma.$transaction(async (tx) => {
+    const doctor = await tx.doctor.findUnique({
+      where: { userId: doctorUserId },
+      select: { id: true, userId: true }
+    });
+    if (!doctor) throw notFound('Không tìm thấy hồ sơ bác sĩ');
+
+    const record = await tx.medicalRecord.findUnique({
+      where: { id: recordId },
+      include: {
+        patient: { include: { user: { select: { fullName: true } } } },
+        appointment: { select: { id: true, appointmentCode: true } }
+      }
+    });
+    if (!record) throw notFound('Không tìm thấy hồ sơ khám chứa phiếu cận lâm sàng');
+    if (record.doctorId !== doctor.id) {
+      throw conflict('Bệnh án này không thuộc bác sĩ hiện tại');
+    }
+
+    const spec: SpecialtyResultsData = parseSpecialtyResults(record.specialtyResults);
+    const labOrders: LabOrderItem[] = [...(spec.labOrders ?? [])];
+    if (labOrders.length === 0) {
+      throw badRequest('Hồ sơ chưa có chỉ định cận lâm sàng nào để nhận kết quả');
+    }
+
+    const nowIso = new Date().toISOString();
+    const updatedOrders: LabOrderItem[] = labOrders.map((order, idx) => {
+      if (order.status === 'COMPLETED') return order;
+      const lowerName = `${order.testName || ''} ${order.category || ''}`.toLowerCase();
+      if (lowerName.includes('x-quang') || lowerName.includes('xquang') || order.category === 'IMAGING') {
+        return {
+          ...order,
+          id: order.id || `${record.id}-cls-${idx + 1}`,
+          status: 'COMPLETED',
+          result:
+            'Dày thành phế quản hai bên, tăng đậm nhánh phế huyết quản vùng rốn phổi. Chưa thấy tổn thương đông đặc nhu mô hay tràn dịch màng phổi.',
+          normalRange: 'Nhu mô phổi sáng đều',
+          unit: '',
+          notes: 'Bác sĩ CĐHA đã đọc phim và ký trả kết quả qua hệ thống PACS.',
+          imageUrl: '/xray-chest-sample.svg',
+          imageCaption: 'Phim Chụp X-Quang ngực thẳng (PA) — Khoa CĐHA',
+          metrics: [
+            {
+              name: 'Nhu mô phổi & Phế quản',
+              value: 'Dày thành phế quản 2 bên',
+              normalRange: 'Sáng đều',
+              flag: 'HIGH'
+            },
+            {
+              name: 'Màng phổi & Bóng tim',
+              value: 'Bình thường, không tràn dịch',
+              normalRange: 'Bình thường',
+              flag: 'NORMAL'
+            }
+          ],
+          technicianName: 'BS. CĐHA Nguyễn Minh Khoa (PACS)',
+          completedAt: nowIso
+        };
+      }
+      if (lowerName.includes('máu') || lowerName.includes('huyết') || order.category === 'LAB_TEST') {
+        return {
+          ...order,
+          id: order.id || `${record.id}-cls-${idx + 1}`,
+          status: 'COMPLETED',
+          result: 'Bạch cầu tăng nhẹ (WBC 12.8 G/L, Neu 76%), gợi ý nhiễm khuẩn hô hấp cấp.',
+          normalRange: '4.0 - 10.0',
+          unit: 'G/L',
+          notes: 'Khoa Xét nghiệm đã duyệt và trả kết quả tự động qua hệ thống LIS.',
+          metrics: [
+            { name: 'WBC (Bạch cầu)', value: '12.8', unit: 'G/L', normalRange: '4.0 - 10.0', flag: 'HIGH' },
+            { name: 'NEU% (Bạch cầu trung tính)', value: '76.2', unit: '%', normalRange: '45.0 - 75.0', flag: 'HIGH' },
+            { name: 'RBC (Hồng cầu)', value: '4.65', unit: 'T/L', normalRange: '4.0 - 5.2', flag: 'NORMAL' },
+            { name: 'HGB (Huyết sắc tố)', value: '134', unit: 'g/L', normalRange: '120 - 160', flag: 'NORMAL' },
+            { name: 'PLT (Tiểu cầu)', value: '268', unit: 'G/L', normalRange: '150 - 400', flag: 'NORMAL' }
+          ],
+          technicianName: 'KTV. Xét nghiệm Trần Văn Hùng (LIS)',
+          completedAt: nowIso
+        };
+      }
+      return {
+        ...order,
+        id: order.id || `${record.id}-cls-${idx + 1}`,
+        status: 'COMPLETED',
+        result: 'Đã thực hiện cận lâm sàng — chỉ số trong giới hạn cho phép.',
+        notes: 'Khoa Cận lâm sàng đã duyệt và trả kết quả.',
+        technicianName: 'Khoa Cận lâm sàng (LIS/PACS)',
+        completedAt: nowIso
+      };
+    });
+
+    await tx.medicalRecord.update({
+      where: { id: record.id },
+      data: {
+        specialtyResults: {
+          ...spec,
+          labOrders: updatedOrders
+        } as unknown as Prisma.InputJsonValue
+      }
+    });
+
+    await tx.appointment.update({
+      where: { id: record.appointmentId },
+      data: { clinicalStage: 'CLS_READY' }
+    });
+
+    await tx.notification.create({
+      data: {
+        userId: doctor.userId,
+        type: 'EXAM_RESULT',
+        title: `Đã có kết quả CLS • ${record.patient.user.fullName}`,
+        message: `Hệ thống LIS/PACS đã trả đầy đủ ${updatedOrders.length} kết quả cận lâm sàng cho hồ sơ ${record.appointment.appointmentCode}.`,
+        payload: {
+          kind: 'CLS_READY',
+          medicalRecordId: record.id,
+          recordCode: record.recordCode,
+          appointmentId: record.appointmentId,
+          allCompleted: true
+        }
+      }
+    });
+
+    return {
+      recordId: record.id,
+      labOrders: updatedOrders,
+      clinicalStage: 'CLS_READY'
+    };
+  });
+}
+
 export interface NursingOrderTicketDto {
   recordId: string;
   recordCode: string;

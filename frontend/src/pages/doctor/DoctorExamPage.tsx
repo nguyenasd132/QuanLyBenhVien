@@ -145,6 +145,7 @@ export const DoctorExamPage: React.FC = () => {
   const [labOrders, setLabOrders] = useState<LabOrderItem[]>([]);
   const [selectedServiceToAdd, setSelectedServiceToAdd] = useState<string>('');
   const [dispatchingCls, setDispatchingCls] = useState<boolean>(false);
+  const [simulatingCls, setSimulatingCls] = useState<boolean>(false);
   const [xrayPreview, setXrayPreview] = useState<{ url: string; caption?: string } | null>(null);
 
   // Nursing orders, follow-up date & digital signature
@@ -540,6 +541,27 @@ export const DoctorExamPage: React.FC = () => {
       );
     } finally {
       setDispatchingCls(false);
+    }
+  };
+
+  const handleSimulateClsResults = async () => {
+    if (!existingRecordId) return;
+    setSimulatingCls(true);
+    try {
+      const res = await doctorApi.simulateClsResults(existingRecordId);
+      setLabOrders(res.labOrders);
+      toast.success(
+        'Đã nhận kết quả từ Khoa Xét nghiệm & CĐHA (LIS/PACS)',
+        'Bác sĩ có thể xem chỉ số xét nghiệm và phim X-quang ngay bên dưới.'
+      );
+      await loadWorkspace();
+    } catch (err) {
+      toast.error(
+        'Không thể nhận kết quả CLS',
+        err instanceof Error ? err.message : 'Vui lòng thử lại'
+      );
+    } finally {
+      setSimulatingCls(false);
     }
   };
 
@@ -1405,6 +1427,20 @@ export const DoctorExamPage: React.FC = () => {
                 )}
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                {existingRecordId &&
+                  recordStatus !== 'PUBLISHED' &&
+                  labOrders.some((o) => o.status !== 'COMPLETED') && (
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="secondary"
+                      loading={simulatingCls}
+                      leftIcon={<FlaskConical className="h-3.5 w-3.5" />}
+                      onClick={() => void handleSimulateClsResults()}
+                    >
+                      Nhận kết quả CLS (LIS/PACS)
+                    </Button>
+                  )}
                 <Button
                   type="button"
                   size="xs"
