@@ -1,6 +1,5 @@
 # Hệ thống Quản lý Bệnh viện & Cổng Sức Khỏe An Tâm
 
-> **Hướng dẫn cài đặt môi trường & khởi chạy dự án dành cho thành viên mới (Starter Edition — Nhánh `main`)**
 
 Nền tảng **An Tâm Hospital & Health Portal** là hệ thống quản lý khám chữa bệnh đa khoa và cổng sức khỏe trực tuyến gồm **4 cổng vai trò**: **Bệnh nhân (`PATIENT`)**, **Bác sĩ (`DOCTOR`)**, **Điều dưỡng (`NURSE`)** và **Trưởng bệnh viện (`ADMIN`)**.
 
