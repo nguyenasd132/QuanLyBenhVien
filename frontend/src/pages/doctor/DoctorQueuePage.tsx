@@ -2,10 +2,10 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Activity,
-  Calendar,
   CheckCircle2,
   Clock,
   FileText,
+  History,
   Megaphone,
   Play,
   RefreshCw,
@@ -21,7 +21,6 @@ import {
   formatDateVN,
   formatQueueNumber,
   getSessionLabel,
-  getTodayISODate,
 } from '@/lib/format';
 import type {
   AppointmentDto,
@@ -38,6 +37,7 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
+  DatePickerCalendar,
   EmptyState,
   Input,
   Spinner,
@@ -46,26 +46,73 @@ import {
 } from '@/components/ui';
 import { useAuth } from '@/contexts/AuthContext';
 
-type SessionFilter = 'ALL' | SessionType;
+type QueueTabMode = 'CURRENT' | 'MORNING' | 'AFTERNOON' | 'PAST';
+
+function getVietnamClockInfo(): {
+  dateISO: string;
+  hour: number;
+  timeLabel: string;
+  session: SessionType;
+} {
+  const now = new Date();
+  const fmt = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
+  const parts = Object.fromEntries(fmt.formatToParts(now).map((p) => [p.type, p.value]));
+  const hour = Number(parts.hour ?? 12);
+  const minute = parts.minute ?? '00';
+  return {
+    dateISO: `${parts.year}-${parts.month}-${parts.day}`,
+    hour,
+    timeLabel: `${String(hour).padStart(2, '0')}:${minute}`,
+    session: hour < 12 ? 'MORNING' : 'AFTERNOON',
+  };
+}
+
+function shiftISODate(baseISO: string, deltaDays: number): string {
+  const [y, m, d] = baseISO.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, (m || 1) - 1, (d || 1) + deltaDays));
+  return dt.toISOString().slice(0, 10);
+}
 
 export const DoctorQueuePage: React.FC = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
   const toast = useToast();
 
-  const [selectedDate, setSelectedDate] = useState<string>(getTodayISODate());
-  const [sessionFilter, setSessionFilter] = useState<SessionFilter>('ALL');
+  const [vnClock, setVnClock] = useState(() => getVietnamClockInfo());
+  const [selectedDate, setSelectedDate] = useState<string>(() => getVietnamClockInfo().dateISO);
+  const [tabMode, setTabMode] = useState<QueueTabMode>('CURRENT');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [queueData, setQueueData] = useState<DoctorQueueResponseDto | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [busyKey, setBusyKey] = useState<string | null>(null);
+
+  // Cập nhật đồng hồ giờ Việt Nam mỗi phút
+  useEffect(() => {
+    const id = window.setInterval(() => setVnClock(getVietnamClockInfo()), 60000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const effectiveSession: 'ALL' | SessionType =
+    tabMode === 'CURRENT'
+      ? vnClock.session
+      : tabMode === 'PAST'
+        ? 'ALL'
+        : tabMode;
 
   const loadQueue = useCallback(async () => {
     setLoading(true);
     try {
       const data = await doctorApi.getQueue({
         date: selectedDate,
-        session: sessionFilter === 'ALL' ? undefined : sessionFilter,
+        session: effectiveSession === 'ALL' ? undefined : effectiveSession,
       });
       setQueueData(data);
     } catch (err) {
@@ -76,7 +123,7 @@ export const DoctorQueuePage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [selectedDate, sessionFilter, toast]);
+  }, [selectedDate, effectiveSession, toast]);
 
   useEffect(() => {
     void loadQueue();
@@ -166,15 +213,26 @@ export const DoctorQueuePage: React.FC = () => {
     if (!queueData) return { total: 0, waiting: 0, inProgress: 0, completed: 0 };
     const m = queueData.morning.stats;
     const a = queueData.afternoon.stats;
-    if (sessionFilter === 'MORNING') return m;
-    if (sessionFilter === 'AFTERNOON') return a;
+    if (effectiveSession === 'MORNING') return m;
+    if (effectiveSession === 'AFTERNOON') return a;
     return {
       total: m.total + a.total,
       waiting: m.waiting + a.waiting,
       inProgress: m.inProgress + a.inProgress,
       completed: m.completed + a.completed,
     };
-  }, [queueData, sessionFilter]);
+  }, [queueData, effectiveSession]);
+
+  const handleTabChange = (nextTab: QueueTabMode) => {
+    setTabMode(nextTab);
+    if (nextTab === 'PAST') {
+      if (selectedDate >= vnClock.dateISO) {
+        setSelectedDate(shiftISODate(vnClock.dateISO, -1));
+      }
+    } else if (nextTab === 'CURRENT') {
+      setSelectedDate(vnClock.dateISO);
+    }
+  };
 
   const renderSessionSection = (sessionKey: SessionType, sessionData: DoctorQueueSessionDto) => {
     const filteredList = filterAppointments(sessionData.appointments || []);
@@ -530,23 +588,40 @@ export const DoctorQueuePage: React.FC = () => {
                 {user.doctorProfile.roomName ? ` • ${user.doctorProfile.roomName}` : ''}
               </Badge>
             )}
+            <Badge variant={vnClock.session === 'MORNING' ? 'amber' : 'violet'}>
+              Giờ VN: {vnClock.timeLabel} •{' '}
+              {vnClock.session === 'MORNING' ? 'Buổi Sáng' : 'Buổi Chiều'}
+            </Badge>
           </div>
           <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Quản lý lượt khám theo Buổi Sáng / Buổi Chiều, sắp xếp theo Số thứ tự (STT) ngày{' '}
-            <strong className="text-slate-700">{formatDateVN(selectedDate)}</strong>.
+            {tabMode === 'PAST' ? (
+              <>
+                Đang xem lại <strong className="text-slate-800">lịch khám cũ</strong> ngày{' '}
+                <strong className="text-slate-700">{formatDateVN(selectedDate)}</strong> (cả sáng &amp; chiều).
+              </>
+            ) : (
+              <>
+                Tự động hiển thị theo giờ Việt Nam ({vnClock.session === 'MORNING' ? 'Buổi Sáng' : 'Buổi Chiều'}), ngày{' '}
+                <strong className="text-slate-700">{formatDateVN(selectedDate)}</strong>.
+              </>
+            )}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <div className="flex items-center gap-2 bg-white border border-[#9FB5D0] hover:border-[#7B99BE] rounded-xl px-3 h-10">
-            <Calendar className="h-4 w-4 text-[#1D5BB8]" />
-            <input
-              type="date"
-              value={selectedDate}
-              onChange={(e) => setSelectedDate(e.target.value)}
-              className="text-xs sm:text-sm font-semibold text-slate-800 bg-transparent focus:outline-none"
-            />
-          </div>
+          <DatePickerCalendar
+            value={selectedDate}
+            onChange={(iso) => {
+              setSelectedDate(iso);
+              if (iso < vnClock.dateISO) {
+                setTabMode('PAST');
+              } else if (tabMode === 'PAST' && iso === vnClock.dateISO) {
+                setTabMode('CURRENT');
+              }
+            }}
+            align="right"
+            className="w-44"
+          />
           <Button
             variant="outline"
             size="sm"
@@ -611,24 +686,87 @@ export const DoctorQueuePage: React.FC = () => {
       </div>
 
       {/* Filters */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <Tabs
-          activeId={sessionFilter}
-          onChange={(id) => setSessionFilter(id as SessionFilter)}
-          items={[
-            { id: 'ALL', label: 'Cả ngày' },
-            { id: 'MORNING', label: 'Buổi Sáng (07:30 - 11:30)' },
-            { id: 'AFTERNOON', label: 'Buổi Chiều (13:30 - 17:00)' },
-          ]}
-        />
-        <div className="w-full sm:w-72">
-          <Input
-            placeholder="Tìm tên, mã BN, STT..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            leftIcon={<Search className="h-4 w-4" />}
+      <div className="space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <Tabs
+            activeId={tabMode}
+            onChange={(id) => handleTabChange(id as QueueTabMode)}
+            items={[
+              {
+                id: 'CURRENT',
+                label:
+                  vnClock.session === 'MORNING'
+                    ? 'Hiện tại • Buổi Sáng'
+                    : 'Hiện tại • Buổi Chiều',
+              },
+              { id: 'MORNING', label: 'Buổi Sáng (07:30 - 11:30)' },
+              { id: 'AFTERNOON', label: 'Buổi Chiều (13:30 - 17:00)' },
+              {
+                id: 'PAST',
+                label: 'Xem lại lịch khám cũ',
+                icon: <History className="h-3.5 w-3.5" />,
+              },
+            ]}
           />
+          <div className="w-full sm:w-72">
+            <Input
+              placeholder="Tìm tên, mã BN, STT..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              leftIcon={<Search className="h-4 w-4" />}
+            />
+          </div>
         </div>
+
+        {/* Quick Past Date Picker Strip with Calendar Widget when in PAST mode */}
+        {tabMode === 'PAST' && (
+          <div className="flex flex-wrap items-center gap-2.5 p-3 rounded-xl bg-slate-50 border border-[#C7D6EA] text-xs">
+            <span className="font-bold text-slate-700 inline-flex items-center gap-1.5">
+              <History className="h-4 w-4 text-[#1D5BB8]" /> Chọn ngày khám cũ:
+            </span>
+            <DatePickerCalendar
+              value={selectedDate}
+              onChange={(iso) => setSelectedDate(iso)}
+              maxDate={shiftISODate(vnClock.dateISO, -1)}
+              size="sm"
+              className="w-40"
+              quickPresets={[
+                { label: 'Hôm qua', isoDate: shiftISODate(vnClock.dateISO, -1) },
+                { label: '-3 ngày', isoDate: shiftISODate(vnClock.dateISO, -3) },
+                { label: '-7 ngày', isoDate: shiftISODate(vnClock.dateISO, -7) },
+              ]}
+            />
+            {[
+              { label: 'Hôm qua', delta: -1 },
+              { label: '2 ngày trước', delta: -2 },
+              { label: '7 ngày trước', delta: -7 },
+            ].map((d) => {
+              const iso = shiftISODate(vnClock.dateISO, d.delta);
+              const active = selectedDate === iso;
+              return (
+                <button
+                  key={d.delta}
+                  type="button"
+                  onClick={() => setSelectedDate(iso)}
+                  className={`px-2.5 py-1.5 rounded-lg font-semibold border transition-colors ${
+                    active
+                      ? 'bg-[#1D5BB8] text-white border-[#1D5BB8]'
+                      : 'bg-white text-slate-700 border-slate-200 hover:bg-[#EDF3FB]'
+                  }`}
+                >
+                  {d.label} ({formatDateVN(iso)})
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => handleTabChange('CURRENT')}
+              className="ml-auto px-2.5 py-1.5 rounded-lg font-semibold bg-white border border-sky-300 text-[#1D5BB8] hover:bg-sky-50"
+            >
+              Về buổi hiện tại ({formatDateVN(vnClock.dateISO)})
+            </button>
+          </div>
+        )}
       </div>
 
       {loading ? (
@@ -640,9 +778,9 @@ export const DoctorQueuePage: React.FC = () => {
         />
       ) : (
         <div className="space-y-6">
-          {(sessionFilter === 'ALL' || sessionFilter === 'MORNING') &&
+          {(effectiveSession === 'ALL' || effectiveSession === 'MORNING') &&
             renderSessionSection('MORNING', queueData.morning)}
-          {(sessionFilter === 'ALL' || sessionFilter === 'AFTERNOON') &&
+          {(effectiveSession === 'ALL' || effectiveSession === 'AFTERNOON') &&
             renderSessionSection('AFTERNOON', queueData.afternoon)}
         </div>
       )}

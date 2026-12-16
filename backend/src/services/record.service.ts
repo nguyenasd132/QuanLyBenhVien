@@ -317,6 +317,207 @@ export async function updateAppointmentStatus(
 }
 
 /**
+ * GET /api/doctor/my-patients — danh sách "Bệnh nhân của tôi":
+ * gộp toàn bộ hồ sơ đã khám, bệnh nhân đang điều trị (chờ CLS / y lệnh / nội trú) và đã điều trị xong.
+ */
+export async function listMyPatients(doctorUserId: string) {
+  const doctor = await getDoctorByUserId(doctorUserId);
+
+  const [records, activeAppointments, occupiedBeds] = await Promise.all([
+    prisma.medicalRecord.findMany({
+      where: { doctorId: doctor.id },
+      include: {
+        patient: { include: { user: true } },
+        appointment: {
+          select: {
+            id: true,
+            appointmentCode: true,
+            appointmentDate: true,
+            session: true,
+            status: true,
+            chiefComplaint: true
+          }
+        },
+        prescription: { select: { id: true, status: true, items: true } },
+        imagingStudies: { select: { id: true, modality: true, title: true } }
+      },
+      orderBy: { updatedAt: 'desc' },
+      take: 200
+    }),
+    prisma.appointment.findMany({
+      where: {
+        doctorId: doctor.id,
+        status: { in: ['CHECKED_IN', 'IN_PROGRESS'] }
+      },
+      include: {
+        patient: { include: { user: true } },
+        medicalRecord: { select: { id: true } }
+      },
+      orderBy: [{ appointmentDate: 'desc' }, { queueNumber: 'asc' }],
+      take: 100
+    }),
+    prisma.bed.findMany({
+      where: { status: 'OCCUPIED', currentPatientId: { not: null } },
+      select: {
+        id: true,
+        bedNumber: true,
+        room: { select: { code: true, name: true, department: { select: { name: true } } } },
+        currentPatientId: true
+      }
+    })
+  ]);
+
+  const bedByPatientId = new Map<
+    string,
+    { bedNumber: string; roomName: string; departmentName: string }
+  >();
+  for (const b of occupiedBeds) {
+    if (b.currentPatientId) {
+      bedByPatientId.set(b.currentPatientId, {
+        bedNumber: b.bedNumber,
+        roomName: b.room?.name || b.room?.code || '',
+        departmentName: b.room?.department?.name || ''
+      });
+    }
+  }
+
+  const items: Array<{
+    id: string;
+    recordId: string | null;
+    recordCode: string | null;
+    recordStatus: 'DRAFT' | 'PUBLISHED' | null;
+    appointmentId: string | null;
+    appointmentCode: string | null;
+    appointmentDate: string;
+    appointmentStatus: string | null;
+    patientId: string;
+    patientCode: string;
+    patientName: string;
+    patientPhone: string | null;
+    patientGender: string | null;
+    patientDob: string | null;
+    diagnosis: string | null;
+    icdCode: string | null;
+    symptoms: string | null;
+    treatmentPlan: string | null;
+    followUpDate: string | null;
+    clsTotal: number;
+    clsCompleted: number;
+    nursingTotal: number;
+    nursingPending: number;
+    imagingCount: number;
+    prescriptionItemsCount: number;
+    inpatientBed: { bedNumber: string; roomName: string; departmentName: string } | null;
+    careStage: 'IN_TREATMENT' | 'COMPLETED';
+    updatedAt: string;
+  }> = [];
+
+  for (const rec of records) {
+    const spec = parseSpecialtyResults(rec.specialtyResults);
+    const labOrders = Array.isArray(spec.labOrders) ? spec.labOrders : [];
+    const nursingOrders = Array.isArray(spec.nursingOrders) ? spec.nursingOrders : [];
+    const clsTotal = labOrders.length;
+    const clsCompleted = labOrders.filter((l) => l.status === 'COMPLETED').length;
+    const nursingTotal = nursingOrders.length;
+    const nursingPending = nursingOrders.filter((o) => o.status !== 'COMPLETED').length;
+    const inpatientBed = bedByPatientId.get(rec.patientId) || null;
+    const aptStatus = rec.appointment?.status || null;
+
+    const isInTreatment =
+      rec.status !== 'PUBLISHED' ||
+      clsTotal > clsCompleted ||
+      nursingPending > 0 ||
+      Boolean(inpatientBed) ||
+      (aptStatus !== null && ['CHECKED_IN', 'IN_PROGRESS'].includes(aptStatus));
+
+    items.push({
+      id: rec.id,
+      recordId: rec.id,
+      recordCode: rec.recordCode,
+      recordStatus: rec.status as 'DRAFT' | 'PUBLISHED',
+      appointmentId: rec.appointment?.id || null,
+      appointmentCode: rec.appointment?.appointmentCode || null,
+      appointmentDate: rec.appointment?.appointmentDate
+        ? rec.appointment.appointmentDate.toISOString().slice(0, 10)
+        : rec.createdAt.toISOString().slice(0, 10),
+      appointmentStatus: aptStatus,
+      patientId: rec.patientId,
+      patientCode: rec.patient.patientCode,
+      patientName: rec.patient.user.fullName,
+      patientPhone: rec.patient.user.phone,
+      patientGender: rec.patient.gender,
+      patientDob: rec.patient.dateOfBirth ? rec.patient.dateOfBirth.toISOString().slice(0, 10) : null,
+      diagnosis: rec.diagnosis,
+      icdCode: rec.icdCode,
+      symptoms: rec.symptoms,
+      treatmentPlan: rec.treatmentPlan,
+      followUpDate: spec.followUpDate || null,
+      clsTotal,
+      clsCompleted,
+      nursingTotal,
+      nursingPending,
+      imagingCount: rec.imagingStudies.length,
+      prescriptionItemsCount: Array.isArray(rec.prescription?.items)
+        ? rec.prescription.items.length
+        : 0,
+      inpatientBed,
+      careStage: isInTreatment ? 'IN_TREATMENT' : 'COMPLETED',
+      updatedAt: rec.updatedAt.toISOString()
+    });
+  }
+
+  // Bổ sung các lượt khám đang chờ/đang khám chưa tạo hồ sơ bệnh án
+  for (const apt of activeAppointments) {
+    if (apt.medicalRecord?.id) continue;
+    const inpatientBed = bedByPatientId.get(apt.patientId) || null;
+    items.push({
+      id: `apt-${apt.id}`,
+      recordId: null,
+      recordCode: null,
+      recordStatus: null,
+      appointmentId: apt.id,
+      appointmentCode: apt.appointmentCode,
+      appointmentDate: apt.appointmentDate.toISOString().slice(0, 10),
+      appointmentStatus: apt.status,
+      patientId: apt.patientId,
+      patientCode: apt.patient.patientCode,
+      patientName: apt.patient.user.fullName,
+      patientPhone: apt.patient.user.phone,
+      patientGender: apt.patient.gender,
+      patientDob: apt.patient.dateOfBirth ? apt.patient.dateOfBirth.toISOString().slice(0, 10) : null,
+      diagnosis: apt.chiefComplaint || null,
+      icdCode: null,
+      symptoms: apt.chiefComplaint || null,
+      treatmentPlan: null,
+      followUpDate: null,
+      clsTotal: 0,
+      clsCompleted: 0,
+      nursingTotal: 0,
+      nursingPending: 0,
+      imagingCount: 0,
+      prescriptionItemsCount: 0,
+      inpatientBed,
+      careStage: 'IN_TREATMENT',
+      updatedAt: apt.updatedAt.toISOString()
+    });
+  }
+
+  items.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+
+  const inTreatment = items.filter((i) => i.careStage === 'IN_TREATMENT').length;
+  const completed = items.filter((i) => i.careStage === 'COMPLETED').length;
+
+  return {
+    items,
+    counts: {
+      total: items.length,
+      inTreatment,
+      completed
+    }
+  };
+}
+
+/**
  * GET /api/doctor/patients/:id — hồ sơ, dị ứng, bệnh nền, lịch sử lượt khám (kèm sinh hiệu
  * điều dưỡng đo) và bệnh án cũ. Bác sĩ chỉ xem được bệnh nhân đã/đang khám với mình;
  * bệnh án nháp của bác sĩ khác bị ẩn.
@@ -1011,7 +1212,7 @@ type DoctorProfile = Awaited<ReturnType<typeof getDoctorByUserId>>;
  * 4. Bệnh án → PUBLISHED kèm chữ ký số, lượt khám → COMPLETED hoặc WAITING_PAYMENT_ORDERS nếu có y lệnh điều dưỡng
  */
 async function publishInTx(tx: Tx, doctor: DoctorProfile, recordId: string): Promise<InvoiceDto[]> {
-  await tx.$queryRaw`SELECT id FROM medical_records WHERE id = ${recordId} FOR UPDATE`;
+  await tx.$queryRaw`SELECT id FROM ho_so_benh_an WHERE id = ${recordId} FOR UPDATE`;
 
   const record = await tx.medicalRecord.findUnique({
     where: { id: recordId },

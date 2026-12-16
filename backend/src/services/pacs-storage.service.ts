@@ -29,6 +29,31 @@ export interface CreateImagingStudyInput {
   dicomMetadata?: Record<string, unknown>;
 }
 
+export interface UpdateImagingStudyReportInput {
+  status: 'DRAFT' | 'READ_DONE' | 'APPROVED';
+  templateScope?: 'TEMPLATE' | 'ORDER' | 'PERSONAL';
+  templateCode?: string;
+  descriptionHtml: string;
+  conclusion: string;
+  recommendation?: string;
+  price?: number;
+  selectedImages?: {
+    id: string;
+    url: string;
+    sliceIndex: number;
+    caption: string;
+    capturedAt: string;
+  }[];
+  digitalSigned?: boolean;
+  digitalSignedAt?: string;
+  digitalSignedBy?: string;
+  sentToHis?: boolean;
+  sentToHisAt?: string;
+  actionLabel?: string;
+  setAsPrimary?: boolean;
+  primaryDoctorUserId?: string;
+}
+
 export interface RegisterStorageAssetInput {
   originalName: string;
   mimeType: string;
@@ -406,6 +431,213 @@ export async function getImagingStudyViewer(user: JwtPayload, studyId: string) {
   };
 }
 
+export async function updateImagingStudyReport(
+  user: JwtPayload,
+  studyId: string,
+  input: UpdateImagingStudyReportInput
+) {
+  if (!['NURSE', 'DOCTOR', 'ADMIN'].includes(user.role)) {
+    throw forbidden('Chỉ nhân viên y tế mới được cập nhật kết quả đọc phim PACS');
+  }
+
+  const existing = await prisma.imagingStudy.findUnique({
+    where: { id: studyId },
+    include: {
+      patient: { select: { userId: true, patientCode: true, user: { select: { fullName: true } } } },
+      orderedByDoctor: { select: { doctorCode: true, title: true, user: { select: { fullName: true } } } },
+      storageAssets: true
+    }
+  });
+  if (!existing) {
+    throw notFound('Không tìm thấy ca chụp chẩn đoán hình ảnh trên hệ thống PACS');
+  }
+
+  const actorUser = await prisma.user.findUnique({
+    where: { id: user.userId },
+    select: {
+      fullName: true,
+      role: true,
+      doctorProfile: {
+        select: {
+          title: true,
+          specialty: true,
+          department: { select: { name: true } }
+        }
+      }
+    }
+  });
+  const actorTitle = actorUser?.doctorProfile?.title?.trim();
+  const rawName = actorUser?.fullName || user.email || user.role;
+  const actorName = actorTitle && !rawName.startsWith(actorTitle) ? `${actorTitle} ${rawName}` : rawName;
+  const actorSpecialty =
+    actorUser?.doctorProfile?.specialty ||
+    actorUser?.doctorProfile?.department?.name ||
+    (user.role === 'ADMIN' ? 'Ban Giám đốc' : 'Chẩn đoán hình ảnh');
+
+  const currentMeta =
+    existing.dicomMetadata && typeof existing.dicomMetadata === 'object' && !Array.isArray(existing.dicomMetadata)
+      ? ({ ...(existing.dicomMetadata as Record<string, unknown>) } as Record<string, unknown>)
+      : {};
+
+  const prevReport =
+    currentMeta.pacsReport && typeof currentMeta.pacsReport === 'object'
+      ? (currentMeta.pacsReport as Record<string, unknown>)
+      : {};
+  const prevHistory = Array.isArray(prevReport.history)
+    ? (prevReport.history as Record<string, unknown>[])
+    : [];
+  const prevDoctorReadings = Array.isArray(prevReport.doctorReadings)
+    ? (prevReport.doctorReadings as Record<string, unknown>[])
+    : [];
+  const prevPrimaryId =
+    typeof prevReport.primaryDoctorUserId === 'string' && prevReport.primaryDoctorUserId
+      ? prevReport.primaryDoctorUserId
+      : undefined;
+
+  const nowIso = new Date().toISOString();
+
+  // Trường hợp chỉ chọn bản đọc của một bác sĩ khác làm "Bản chính" (không ghi đè bản đọc của mình)
+  const isSelectingOtherPrimary =
+    Boolean(input.setAsPrimary) &&
+    Boolean(input.primaryDoctorUserId) &&
+    input.primaryDoctorUserId !== user.userId;
+
+  let nextDoctorReadings: Record<string, unknown>[];
+  if (isSelectingOtherPrimary) {
+    nextDoctorReadings = prevDoctorReadings;
+  } else {
+    const currentDoctorReading = {
+      doctorUserId: user.userId,
+      doctorName: actorName,
+      specialty: actorSpecialty,
+      status: input.status,
+      descriptionHtml: input.descriptionHtml,
+      conclusion: input.conclusion,
+      recommendation: input.recommendation ?? '',
+      updatedAt: nowIso
+    };
+    nextDoctorReadings = [
+      currentDoctorReading,
+      ...prevDoctorReadings.filter(
+        (item) => String(item.doctorUserId || '') !== user.userId
+      )
+    ].slice(0, 20);
+  }
+
+  // Xác định bản chính (bản đưa cho bệnh nhân xem)
+  let nextPrimaryId: string;
+  if (input.setAsPrimary) {
+    nextPrimaryId = input.primaryDoctorUserId || user.userId;
+  } else if (prevPrimaryId && nextDoctorReadings.some((r) => String(r.doctorUserId) === prevPrimaryId)) {
+    nextPrimaryId = prevPrimaryId;
+  } else {
+    nextPrimaryId = user.userId;
+  }
+
+  const primaryReading =
+    nextDoctorReadings.find((r) => String(r.doctorUserId) === nextPrimaryId) ||
+    nextDoctorReadings[0];
+
+  const primaryDescHtml =
+    typeof primaryReading?.descriptionHtml === 'string'
+      ? primaryReading.descriptionHtml
+      : input.descriptionHtml;
+  const primaryConclusion =
+    typeof primaryReading?.conclusion === 'string'
+      ? primaryReading.conclusion
+      : input.conclusion;
+  const primaryRecommendation =
+    typeof primaryReading?.recommendation === 'string'
+      ? primaryReading.recommendation
+      : (input.recommendation ?? '');
+  const primaryDoctorName =
+    typeof primaryReading?.doctorName === 'string' ? primaryReading.doctorName : actorName;
+
+  const nextHistory = [
+    {
+      action:
+        input.actionLabel ||
+        (input.setAsPrimary
+          ? `Chọn bản của ${primaryDoctorName} làm bản chính`
+          : input.status === 'APPROVED'
+            ? 'Duyệt kết quả'
+            : input.status === 'READ_DONE'
+              ? 'Đọc xong'
+              : 'Lưu nháp (đọc)'),
+      actor: actorName,
+      timestamp: nowIso,
+      conclusion: primaryConclusion
+    },
+    ...prevHistory
+  ].slice(0, 30);
+
+  const nextPacsReport = {
+    status: isSelectingOtherPrimary
+      ? ((primaryReading?.status as string) || (prevReport.status as string) || 'DRAFT')
+      : input.status,
+    templateScope: input.templateScope || (prevReport.templateScope as string) || 'TEMPLATE',
+    templateCode: input.templateCode ?? (prevReport.templateCode as string) ?? '',
+    descriptionHtml: primaryDescHtml,
+    conclusion: primaryConclusion,
+    recommendation: primaryRecommendation,
+    price: typeof input.price === 'number' && Number.isFinite(input.price) ? input.price : 0,
+    selectedImages: Array.isArray(input.selectedImages)
+      ? input.selectedImages
+      : Array.isArray(prevReport.selectedImages)
+        ? prevReport.selectedImages
+        : [],
+    digitalSigned:
+      input.digitalSigned !== undefined ? input.digitalSigned : Boolean(prevReport.digitalSigned),
+    digitalSignedAt:
+      input.digitalSignedAt ?? (prevReport.digitalSignedAt as string | undefined) ?? undefined,
+    digitalSignedBy:
+      input.digitalSignedBy ??
+      (input.digitalSigned ? actorName : (prevReport.digitalSignedBy as string | undefined)),
+    sentToHis: input.sentToHis !== undefined ? input.sentToHis : Boolean(prevReport.sentToHis),
+    sentToHisAt:
+      input.sentToHisAt ?? (input.sentToHis ? nowIso : (prevReport.sentToHisAt as string | undefined)),
+    updatedAt: nowIso,
+    updatedBy: primaryDoctorName,
+    primaryDoctorUserId: nextPrimaryId,
+    history: nextHistory,
+    doctorReadings: nextDoctorReadings
+  };
+
+  const nextMeta = {
+    ...currentMeta,
+    pacsReport: nextPacsReport
+  };
+
+  const updated = await prisma.imagingStudy.update({
+    where: { id: studyId },
+    data: {
+      radiologistNote: primaryConclusion?.trim() || existing.radiologistNote,
+      dicomMetadata: nextMeta as unknown as Prisma.InputJsonValue
+    },
+    include: {
+      patient: { select: { userId: true, patientCode: true, user: { select: { fullName: true } } } },
+      orderedByDoctor: { select: { doctorCode: true, title: true, user: { select: { fullName: true } } } },
+      storageAssets: true
+    }
+  });
+
+  return {
+    ...formatStudyDto(updated),
+    storageAssets: updated.storageAssets.map((a) => ({
+      id: a.id,
+      bucket: a.bucket,
+      objectKey: a.objectKey,
+      originalName: a.originalName,
+      mimeType: a.mimeType,
+      sizeBytes: a.sizeBytes,
+      category: a.category,
+      checksumSha256: a.checksumSha256,
+      presignedUrl: generateMinioPresignedUrl(a.bucket, a.objectKey, 900),
+      createdAt: a.createdAt.toISOString()
+    }))
+  };
+}
+
 export async function createImagingStudy(user: JwtPayload, input: CreateImagingStudyInput) {
   if (!['NURSE', 'DOCTOR', 'ADMIN'].includes(user.role)) {
     throw forbidden('Chỉ nhân viên y tế mới được tải phim lên hệ thống Orthanc PACS');
@@ -603,125 +835,149 @@ export function buildSimulatedClsTemplate(testName: string, category?: string): 
   const seq = String(Math.floor(1000 + Math.random() * 8999));
 
   if (lower.includes('ct') || lower.includes('cắt lớp')) {
-    const conclusion =
-      'Dày nhẹ thành phế quản phân thùy đáy phổi phải, vài nốt kính mờ rải rác kích thước nhỏ (d < 5 mm). Không tràn dịch màng phổi, trung thất bình thường.';
+    const isBrainCt = lower.includes('não') || lower.includes('sọ');
+    const ctImageUrl = isBrainCt ? '/imaging/ct-brain.png' : '/imaging/real-chest-ct.jpg';
+    const ctBodyPart = isBrainCt ? 'Sọ não không tiêm thuốc (Brain Axial)' : 'Lồng ngực độ phân giải cao (HRCT)';
     return {
       isImaging: true,
       modality: 'CT',
-      bodyPart: 'Lồng ngực độ phân giải cao (HRCT)',
+      bodyPart: ctBodyPart,
       sliceCount: 64,
-      result: conclusion,
-      normalRange: 'Nhu mô phổi sáng đều',
-      notes: 'Hệ thống tự động mô phỏng KTV Hình ảnh y học chụp CT 64 lát & xuất phiếu kết quả chuẩn Orthanc PACS.',
-      imageUrl: '/imaging/real-chest-ct.jpg',
-      imageCaption: 'CT Lồng ngực 64 lát cắt (HRCT) — Orthanc PACS',
+      result: 'Đã hoàn tất chụp phim CT — chờ bác sĩ khám đọc phim và nhập kết luận.',
+      normalRange: isBrainCt ? 'Nhu mô não bình thường' : 'Nhu mô phổi sáng đều',
+      notes: 'KTV CĐHA đã hoàn tất chụp CT 64 lát và chuyển phim lên hệ thống.',
+      imageUrl: ctImageUrl,
+      imageCaption: isBrainCt ? 'CT Sọ não 64 lát cắt (Axial)' : 'CT Lồng ngực 64 lát cắt (HRCT)',
       metrics: [
-        { name: 'Nhu mô phổi 2 bên', value: 'Dày nhẹ thành phế quản', flag: 'HIGH' },
-        { name: 'Màng phổi & Trung thất', value: 'Không tràn dịch, bình thường', flag: 'NORMAL' }
+        { name: 'Trạng thái phim chụp', value: 'Đã có phim (64 lát cắt)', flag: 'NORMAL' }
       ],
       reportForm: {
         formType: 'CT',
-        formTitle: 'KẾT QUẢ CHỤP CẮT LỚP VI TÍNH (CT) LỒNG NGỰC',
+        formTitle: isBrainCt ? 'KẾT QUẢ CHỤP CẮT LỚP VI TÍNH (CT) SỌ NÃO' : 'KẾT QUẢ CHỤP CẮT LỚP VI TÍNH (CT) LỒNG NGỰC',
         departmentHeader: 'KHOA CHẨN ĐOÁN HÌNH ẢNH',
         receiptNumber: `DA${yymmdd}-${seq}`,
         confirmationCode: `CT${yymmdd}-${seq}`,
         machineOrRoom: 'Máy CT 64 dãy GE Revolution EVO — Khu C',
-        technique: 'Chụp cắt lớp vi tính lồng ngực độ phân giải cao (HRCT) 64 lát cắt, lát dày 1.25 mm, không tiêm thuốc cản quang.',
+        technique: isBrainCt
+          ? 'Chụp cắt lớp vi tính sọ não không tiêm thuốc cản quang, lát dày 1.25 mm.'
+          : 'Chụp cắt lớp vi tính lồng ngực độ phân giải cao (HRCT) 64 lát cắt, lát dày 1.25 mm, không tiêm thuốc cản quang.',
         sections: [
-          { label: 'Nhu mô phổi hai bên', value: 'Thông khí tương đối đều, dày nhẹ thành phế quản phân thùy đáy phổi phải, vài nốt kính mờ nhỏ (d < 5 mm), chưa thấy khối u hay đông đặc.' },
-          { label: 'Cây khí – phế quản', value: 'Khí quản và các phế quản gốc thông thoáng, không hẹp lòng.' },
-          { label: 'Các khoảng phế mạc', value: 'Không tràn dịch, không tràn khí màng phổi hai bên.' },
-          { label: 'Trung thất & Hạch', value: 'Trung thất cân đối, không thấy hạch trung thất hay rốn phổi kích thước bệnh lý.' },
-          { label: 'Tim & Các mạch máu lớn', value: 'Bóng tim kích thước trong giới hạn bình thường; quai động mạch chủ không giãn, không bóc tách.' },
-          { label: 'Thành ngực & Bộ xương', value: 'Mô mềm thành ngực và khung xương sườn – cột sống ngực không thấy tổn thương hủy xương.' },
-          { label: 'Ghi nhận khác', value: 'Không có.' }
+          { label: 'Nhu mô phổi hai bên', value: '' },
+          { label: 'Cây khí – phế quản', value: '' },
+          { label: 'Các khoảng phế mạc', value: '' },
+          { label: 'Trung thất & Hạch', value: '' },
+          { label: 'Tim & Các mạch máu lớn', value: '' },
+          { label: 'Thành ngực & Bộ xương', value: '' },
+          { label: 'Ghi nhận khác', value: '' }
         ],
-        conclusion,
-        signedByDoctor: 'BS.CKI. Lê Hải Đăng',
+        conclusion: '',
+        signedByDoctor: '',
         signedAt: nowIso,
-        attachedImages: [{ url: '/imaging/real-chest-ct.jpg', caption: 'Lát cắt CT lồng ngực cửa sổ phổi (B70f)' }]
+        attachedImages: [{ url: ctImageUrl, caption: isBrainCt ? 'Lát cắt CT sọ não Axial' : 'Lát cắt CT lồng ngực cửa sổ phổi (B70f)' }]
       }
     };
   }
 
   if (lower.includes('mri') || lower.includes('cộng hưởng từ')) {
-    const conclusion = 'Cộng hưởng từ (MRI 1.5T) sọ não hiện chưa ghi nhận bất thường nhu mô hay mạch máu nội sọ.';
+    const isKneeMri = lower.includes('gối') || lower.includes('khớp');
+    const mriImageUrl = isKneeMri ? '/imaging/mri-knee.jpg' : '/imaging/real-brain-mri.jpg';
+    const mriBodyPart = isKneeMri ? 'Khớp gối (Sagittal PD/T2)' : 'Sọ não (Brain Axial T2-FLAIR)';
     return {
       isImaging: true,
       modality: 'MRI',
-      bodyPart: 'Sọ não (Brain Axial T2-FLAIR)',
+      bodyPart: mriBodyPart,
       sliceCount: 32,
-      result: conclusion,
-      normalRange: 'Nhu mô não bình thường',
-      notes: 'Hệ thống tự động mô phỏng KTV Hình ảnh y học chụp MRI 1.5T & xuất phiếu kết quả chuẩn Orthanc PACS.',
-      imageUrl: '/imaging/real-brain-mri.jpg',
-      imageCaption: 'MRI Sọ não 1.5 Tesla (Chuỗi xung T2 Axial) — Orthanc PACS',
+      result: 'Đã hoàn tất chụp phim MRI — chờ bác sĩ khám đọc phim và nhập kết luận.',
+      normalRange: isKneeMri ? 'Sụn chêm & dây chằng bình thường' : 'Nhu mô não bình thường',
+      notes: 'KTV CĐHA đã hoàn tất chụp MRI 1.5T và chuyển phim lên hệ thống.',
+      imageUrl: mriImageUrl,
+      imageCaption: isKneeMri ? 'MRI Khớp gối 1.5 Tesla (Sagittal)' : 'MRI Sọ não 1.5 Tesla (Chuỗi xung T2 Axial)',
       metrics: [
-        { name: 'Nhu mô não & Đường giữa', value: 'Đối xứng, không lệch', flag: 'NORMAL' },
-        { name: 'Hệ thống não thất', value: 'Bình thường, không giãn', flag: 'NORMAL' }
+        { name: 'Trạng thái phim chụp', value: 'Đã có phim (32 lát cắt)', flag: 'NORMAL' }
       ],
       reportForm: {
         formType: 'MRI',
-        formTitle: 'KẾT QUẢ CHỤP CỘNG HƯỞNG TỪ (MRI) SỌ NÃO',
+        formTitle: isKneeMri ? 'KẾT QUẢ CHỤP CỘNG HƯỞNG TỪ (MRI) KHỚP GỐI' : 'KẾT QUẢ CHỤP CỘNG HƯỞNG TỪ (MRI) SỌ NÃO',
         departmentHeader: 'KHOA CHẨN ĐOÁN HÌNH ẢNH',
         receiptNumber: `DA${yymmdd}-${seq}`,
         confirmationCode: `MR${yymmdd}-${seq}`,
         machineOrRoom: 'Máy MRI 1.5 Tesla Philips Ingenia — Khu C',
-        technique: 'Chụp cộng hưởng từ sọ não các chuỗi xung T1W, T2W, FLAIR, DWI/ADC không tiêm thuốc đối quang từ.',
+        technique: isKneeMri
+          ? 'Chụp cộng hưởng từ khớp gối các chuỗi xung PDW FS, T1W, T2W ba bình diện.'
+          : 'Chụp cộng hưởng từ sọ não các chuỗi xung T1W, T2W, FLAIR, DWI/ADC không tiêm thuốc đối quang từ.',
         sections: [
-          { label: 'Nhu mô đại não và tiểu não', value: 'Tín hiệu chất xám và chất trắng hai bán cầu đồng nhất, phân biệt rõ; không thấy ổ hạn chế khuếch tán trên DWI hay xuất huyết.' },
-          { label: 'Đường giữa', value: 'Cân đối, không bị di lệch.' },
-          { label: 'Hệ thống não thất & Khoang dưới nhện', value: 'Kích thước bình thường, đối xứng hai bên, không giãn não thất.' },
-          { label: 'Cấu trúc hố sau & Thân não', value: 'Cuống não, cầu não, hành não và góc cầu tiểu não bình thường.' },
-          { label: 'Tuyến yên & Xoang cạnh mũi', value: 'Tuyến yên không to; các xoang cạnh mũi và xương chũm thông khí tốt.' },
-          { label: 'Ghi nhận khác', value: 'Không có.' }
+          { label: 'Nhu mô đại não và tiểu não', value: '' },
+          { label: 'Đường giữa', value: '' },
+          { label: 'Hệ thống não thất & Khoang dưới nhện', value: '' },
+          { label: 'Cấu trúc hố sau & Thân não', value: '' },
+          { label: 'Tuyến yên & Xoang cạnh mũi', value: '' },
+          { label: 'Ghi nhận khác', value: '' }
         ],
-        conclusion,
-        signedByDoctor: 'BS.CKII. Phạm Quốc Khánh',
+        conclusion: '',
+        signedByDoctor: '',
         signedAt: nowIso,
-        attachedImages: [{ url: '/imaging/real-brain-mri.jpg', caption: 'Lát cắt MRI sọ não chuỗi xung T2W Axial' }]
+        attachedImages: isKneeMri
+          ? [{ url: '/imaging/mri-knee.jpg', caption: 'Lát cắt MRI khớp gối Sagittal' }]
+          : [
+              { url: '/imaging/real-brain-mri.jpg', caption: 'MRI sọ não T2W Axial' },
+              { url: '/imaging/mri-brain-t1.jpg', caption: 'MRI sọ não T1W Axial' },
+              { url: '/imaging/mri-brain-flair.jpg', caption: 'MRI sọ não T2-FLAIR Axial' }
+            ]
       }
     };
   }
 
   if (lower.includes('x-quang') || lower.includes('xquang') || lower.includes('x-ray')) {
-    const conclusion = 'Dày nhẹ thành phế quản cạnh rốn phổi hai bên, chưa thấy tổn thương đông đặc nhu mô hay tràn dịch màng phổi.';
+    const isKneeXray = lower.includes('gối') || lower.includes('khớp');
+    const isSpineXray = lower.includes('cột sống') || lower.includes('thắt lưng');
+    const isPneumoniaXray = lower.includes('viêm phổi');
+    const xrayUrl = isKneeXray
+      ? '/imaging/xray-knee.jpg'
+      : isSpineXray
+        ? '/imaging/xray-spine.jpg'
+        : isPneumoniaXray
+          ? '/imaging/xray-pneumonia.jpg'
+          : '/imaging/real-chest-xray.jpg';
+    const xrayBodyPart = isKneeXray
+      ? 'Khớp gối thẳng - nghiêng'
+      : isSpineXray
+        ? 'Cột sống thắt lưng thẳng - nghiêng'
+        : 'Lồng ngực thẳng (Chest PA)';
     return {
       isImaging: true,
       modality: 'XRAY',
-      bodyPart: 'Lồng ngực thẳng (Chest PA)',
+      bodyPart: xrayBodyPart,
       sliceCount: 1,
-      result: conclusion,
-      normalRange: 'Nhu mô phổi sáng đều',
-      notes: 'Hệ thống tự động mô phỏng KTV Hình ảnh y học chụp X-Quang số hóa 1 phim & xuất phiếu chuẩn Orthanc PACS.',
-      imageUrl: '/imaging/real-chest-xray.jpg',
-      imageCaption: 'X-Quang tim phổi thẳng kỹ thuật số (PA) — Orthanc PACS',
+      result: 'Đã hoàn tất chụp phim X-Quang — chờ bác sĩ khám đọc phim và nhập kết luận.',
+      normalRange: isKneeXray || isSpineXray ? 'Cấu trúc xương khớp bình thường' : 'Nhu mô phổi sáng đều',
+      notes: 'KTV CĐHA đã hoàn tất chụp X-Quang số hóa 1 phim và chuyển phim lên hệ thống.',
+      imageUrl: xrayUrl,
+      imageCaption: `X-Quang ${xrayBodyPart} kỹ thuật số`,
       metrics: [
-        { name: 'Nhu mô phổi & Phế quản', value: 'Dày nhẹ thành phế quản 2 bên', flag: 'HIGH' },
-        { name: 'Bóng tim & Màng phổi', value: 'Bình thường, góc sườn hoành sáng', flag: 'NORMAL' }
+        { name: 'Trạng thái phim chụp', value: 'Đã có phim X-Quang số hóa', flag: 'NORMAL' }
       ],
       reportForm: {
         formType: 'XRAY',
-        formTitle: 'KẾT QUẢ X-QUANG NGỰC THẲNG',
+        formTitle: isKneeXray ? 'KẾT QUẢ X-QUANG KHỚP GỐI' : isSpineXray ? 'KẾT QUẢ X-QUANG CỘT SỐNG THẮT LƯNG' : 'KẾT QUẢ X-QUANG NGỰC THẲNG',
         departmentHeader: 'KHOA CHẨN ĐOÁN HÌNH ẢNH',
         receiptNumber: `DA${yymmdd}-${seq}`,
         confirmationCode: `RA${yymmdd}-${seq}`,
         machineOrRoom: 'Khu C — Chụp X-Quang Số Hóa 1 Phim',
         sections: [
-          { label: 'Tổn thương nhu mô trong hai phổi', value: 'Dày nhẹ thành phế quản cạnh rốn phổi hai bên; không thấy đám mờ đông đặc.' },
-          { label: 'Cấu trúc các rốn phổi', value: 'Tăng đậm nhẹ nhánh phế huyết quản hai rốn phổi.' },
-          { label: 'Các khoảng phế mạc', value: 'Bình thường, góc sườn hoành hai bên sáng nhọn.' },
-          { label: 'Các cơ hoành', value: 'Bình thường.' },
-          { label: 'Tim', value: 'Không to (chỉ số tim/ngực < 0.5).' },
-          { label: 'Các mạch máu chính', value: 'Quai động mạch chủ bình thường.' },
-          { label: 'Trung thất', value: 'Không mở rộng.' },
-          { label: 'Bộ xương và mô mềm ngực', value: 'Bình thường.' },
-          { label: 'Ghi nhận khác', value: 'Không có.' }
+          { label: 'Tổn thương nhu mô trong hai phổi', value: '' },
+          { label: 'Cấu trúc các rốn phổi', value: '' },
+          { label: 'Các khoảng phế mạc', value: '' },
+          { label: 'Các cơ hoành', value: '' },
+          { label: 'Tim', value: '' },
+          { label: 'Các mạch máu chính', value: '' },
+          { label: 'Trung thất', value: '' },
+          { label: 'Bộ xương và mô mềm ngực', value: '' },
+          { label: 'Ghi nhận khác', value: '' }
         ],
-        conclusion,
-        signedByDoctor: 'BS.CKI. Võ Minh Quân',
+        conclusion: '',
+        signedByDoctor: '',
         signedAt: nowIso,
-        attachedImages: [{ url: '/imaging/real-chest-xray.jpg', caption: 'Phim X-Quang ngực thẳng số hóa (PA)' }]
+        attachedImages: [{ url: xrayUrl, caption: `Phim X-Quang ${xrayBodyPart} số hóa` }]
       }
     };
   }
@@ -755,26 +1011,25 @@ export function buildSimulatedClsTemplate(testName: string, category?: string): 
         ],
         conclusion,
         signedByDoctor: 'ThS.BS. Trần Quốc Bảo',
-        signedAt: nowIso
+        signedAt: nowIso,
+        attachedImages: [{ url: '/imaging/ecg-normal-12lead.jpg', caption: 'Băng ghi Điện tâm đồ 12 chuyển đạo chuẩn' }]
       }
     };
   }
 
   if (lower.includes('siêu âm') || lower.includes('ultrasound') || category === 'IMAGING') {
-    const conclusion = 'Chưa thấy bất thường trên siêu âm ổ bụng tổng quát.';
     return {
       isImaging: true,
       modality: 'ULTRASOUND',
       bodyPart: 'Ổ bụng tổng quát (Gan - Mật - Tụy - Lách - Thận - Bàng quang)',
       sliceCount: 4,
-      result: conclusion,
+      result: 'Đã hoàn tất chụp hình siêu âm — chờ bác sĩ khám đọc và nhập kết luận.',
       normalRange: 'Cấu trúc tạng bình thường',
-      notes: 'Hệ thống tự động mô phỏng phòng Siêu âm hoàn tất khảo sát và xuất phiếu kết quả chuẩn.',
-      imageUrl: '/imaging/real-ultrasound.jpg',
-      imageCaption: 'Siêu âm ổ bụng tổng quát — Orthanc PACS',
+      notes: 'KTV phòng Siêu âm đã ghi nhận hình ảnh và chuyển lên hệ thống.',
+      imageUrl: lower.includes('tim') ? '/imaging/ultrasound-heart.jpg' : '/imaging/real-ultrasound.jpg',
+      imageCaption: lower.includes('tim') ? 'Siêu âm tim Doppler 4 buồng' : 'Siêu âm ổ bụng tổng quát',
       metrics: [
-        { name: 'Nhu mô gan & Đường mật', value: 'Đồng nhất, không giãn', flag: 'NORMAL' },
-        { name: 'Túi mật & Hai thận', value: 'Không sỏi, không ứ nước', flag: 'NORMAL' }
+        { name: 'Trạng thái hình ảnh', value: 'Đã có hình siêu âm', flag: 'NORMAL' }
       ],
       reportForm: {
         formType: 'ULTRASOUND',
@@ -784,27 +1039,32 @@ export function buildSimulatedClsTemplate(testName: string, category?: string): 
         confirmationCode: `SA${yymmdd}-${seq}`,
         machineOrRoom: 'Siêu âm (Khu A) — Máy Samsung HS40',
         sections: [
-          { label: 'GAN', value: 'Không to, đồng nhất, bờ đều. Các tĩnh mạch trên gan và tĩnh mạch cửa bình thường.' },
-          { label: 'ĐƯỜNG MẬT', value: 'Trong và ngoài gan không giãn. Không sỏi.' },
-          { label: 'TÚI MẬT', value: 'Vách đều, không dày, lòng không có gì lạ.' },
-          { label: 'LÁCH', value: 'Không to, đồng nhất.' },
-          { label: 'TỤY', value: 'Không to, đồng nhất.' },
+          { label: 'GAN', value: '' },
+          { label: 'ĐƯỜNG MẬT', value: '' },
+          { label: 'TÚI MẬT', value: '' },
+          { label: 'LÁCH', value: '' },
+          { label: 'TỤY', value: '' },
           {
             label: 'THẬN',
             value: '',
             subItems: [
-              { label: 'Thận phải', value: 'Cấu trúc và kích thước bình thường. Phân biệt vỏ - tủy rõ, không ứ nước, không sỏi. Niệu quản phải không giãn.' },
-              { label: 'Thận trái', value: 'Cấu trúc và kích thước bình thường. Phân biệt vỏ - tủy rõ, không ứ nước, không sỏi. Niệu quản trái không giãn.' }
+              { label: 'Thận phải', value: '' },
+              { label: 'Thận trái', value: '' }
             ]
           },
-          { label: 'BÀNG QUANG', value: 'Thành đều, lòng phản âm trống.' },
-          { label: 'CÁC BỘ PHẬN KHÁC', value: 'Các mạch máu lớn và khoang sau phúc mạc không thấy gì lạ. Dịch màng phổi (-).' },
-          { label: 'XOANG BỤNG', value: 'Dịch bụng (-).' }
+          { label: 'BÀNG QUANG', value: '' },
+          { label: 'CÁC BỘ PHẬN KHÁC', value: '' },
+          { label: 'XOANG BỤNG', value: '' }
         ],
-        conclusion,
-        signedByDoctor: 'BS.CKII. Phạm Thị Lan Anh',
+        conclusion: '',
+        signedByDoctor: '',
         signedAt: nowIso,
-        attachedImages: [{ url: '/imaging/real-ultrasound.jpg', caption: 'Hình ảnh siêu âm gan – đường mật bình thường' }]
+        attachedImages: lower.includes('tim')
+          ? [{ url: '/imaging/ultrasound-heart.jpg', caption: 'Hình ảnh siêu âm tim 4 buồng' }]
+          : [
+              { url: '/imaging/real-ultrasound.jpg', caption: 'Hình ảnh siêu âm ổ bụng tổng quát' },
+              { url: '/imaging/ultrasound-gallbladder.png', caption: 'Mặt cắt siêu âm đường mật - túi mật' }
+            ]
       }
     };
   }
@@ -1027,8 +1287,8 @@ export async function executeSimulatedClsCompletion(recordId: string): Promise<{
             bodyPart: tpl.bodyPart || order.testName,
             title: order.testName,
             sliceCount,
-            radiologistNote: tpl.result,
-            technicianName: 'KTV. Nguyễn Hoàng Nam (CĐHA tự động)',
+            radiologistNote: '',
+            technicianName: 'KTV. Nguyễn Hoàng Nam',
             storageBucket: env.MINIO_BUCKET,
             dicomObjectKey,
             previewUrl: tpl.imageUrl || defaultPreviewByModality(tpl.modality!),

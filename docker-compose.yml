@@ -1,4 +1,4 @@
-services:
+﻿services:
   postgres:
     image: postgres:16-alpine
     container_name: antam-postgres
@@ -18,8 +18,9 @@ services:
       retries: 10
 
   minio:
-    image: minio/minio:latest
+    image: cgr.dev/chainguard/minio:latest
     container_name: antam-minio
+    user: "0:0"
     restart: unless-stopped
     environment:
       MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-antam_minio}
@@ -104,3 +105,4 @@ volumes:
   minio_data:
   orthanc_data:
   frontend_node_modules:
+

@@ -1,8 +1,9 @@
-import React, { useMemo } from 'react';
-import { Check, Printer, ScanLine, ShieldCheck, X } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Check, Printer, Save, ScanLine, ShieldCheck, X } from 'lucide-react';
 import type {
   ClinicalLabReportRow,
   ClinicalReportFormData,
+  ClinicalReportSectionItem,
   ImagingStudyDto,
   LabOrderItem,
 } from '@/types';
@@ -29,6 +30,8 @@ interface ClinicalReportFormModalProps {
   study?: ImagingStudyDto | null;
   patientContext: ClinicalReportPatientContext;
   onOpenDicomViewer?: () => void;
+  editable?: boolean;
+  onSaveReport?: (updatedForm: ClinicalReportFormData) => void;
 }
 
 function formatGenderVN(g?: string | null): string {
@@ -54,6 +57,20 @@ function formatSignTimeVN(iso?: string): string {
   return `${hh}:${mm}, ${dd}/${mo}/${yyyy}`;
 }
 
+function stripHtmlToPlainText(html: string): string {
+  return html
+    .replace(/<\/(p|li|div|h[1-6])>/gi, '\n')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<li[^>]*>/gi, '• ')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 /**
  * Fallback builder: ensures ANY completed LabOrderItem or ImagingStudyDto renders
  * as a complete, official hospital report form even when loaded from older records.
@@ -62,6 +79,96 @@ function resolveReportForm(
   order?: LabOrderItem | null,
   study?: ImagingStudyDto | null
 ): ClinicalReportFormData {
+  // Prefer finalized PACS report entered by BS CLS / BS Chuyên khoa / BS Lâm sàng from DICOM workstation
+  const rawMeta = study?.dicomMetadata as Record<string, unknown> | undefined;
+  const pacsReport =
+    rawMeta && typeof rawMeta === 'object' && rawMeta.pacsReport && typeof rawMeta.pacsReport === 'object'
+      ? (rawMeta.pacsReport as {
+          descriptionHtml?: string;
+          conclusion?: string;
+          recommendation?: string;
+          selectedImages?: { url: string; caption?: string }[];
+          digitalSignedBy?: string;
+          digitalSignedAt?: string;
+          updatedBy?: string;
+          updatedAt?: string;
+          primaryDoctorUserId?: string;
+          doctorReadings?: Array<{
+            doctorUserId: string;
+            doctorName: string;
+            descriptionHtml?: string;
+            conclusion?: string;
+            recommendation?: string;
+            updatedAt?: string;
+          }>;
+        })
+      : null;
+
+  const primaryReading =
+    pacsReport?.primaryDoctorUserId && Array.isArray(pacsReport.doctorReadings)
+      ? pacsReport.doctorReadings.find((r) => r.doctorUserId === pacsReport.primaryDoctorUserId)
+      : Array.isArray(pacsReport?.doctorReadings) && pacsReport.doctorReadings.length > 0
+        ? pacsReport.doctorReadings[0]
+        : null;
+
+  const effectiveDescHtml = primaryReading?.descriptionHtml || pacsReport?.descriptionHtml || '';
+  const effectiveConclusion = primaryReading?.conclusion || pacsReport?.conclusion || '';
+  const effectiveRecommendation =
+    primaryReading?.recommendation || pacsReport?.recommendation || '';
+  const effectiveSigner =
+    pacsReport?.digitalSignedBy ||
+    primaryReading?.doctorName ||
+    pacsReport?.updatedBy ||
+    study?.doctorName ||
+    'Bác sĩ CĐHA';
+  const effectiveSignedAt =
+    pacsReport?.digitalSignedAt ||
+    primaryReading?.updatedAt ||
+    pacsReport?.updatedAt ||
+    study?.capturedAt ||
+    new Date().toISOString();
+
+  if (study && pacsReport && (effectiveDescHtml || effectiveConclusion)) {
+    const plainDesc = effectiveDescHtml ? stripHtmlToPlainText(effectiveDescHtml) : '';
+    const sections: ClinicalReportSectionItem[] = [];
+    if (plainDesc) {
+      sections.push({ label: 'Mô tả hình ảnh (PACS / DICOM)', value: plainDesc });
+    }
+    if (effectiveRecommendation && stripHtmlToPlainText(effectiveRecommendation)) {
+      sections.push({
+        label: 'Khuyến nghị',
+        value: stripHtmlToPlainText(effectiveRecommendation),
+      });
+    }
+    const formType =
+      study.modality === 'CT'
+        ? 'CT'
+        : study.modality === 'MRI'
+          ? 'MRI'
+          : study.modality === 'ULTRASOUND'
+            ? 'ULTRASOUND'
+            : 'XRAY';
+
+    return {
+      formType,
+      formTitle: `KẾT QUẢ ${study.title.toUpperCase()}`,
+      departmentHeader: 'KHOA CHẨN ĐOÁN HÌNH ẢNH — HỆ THỐNG PACS',
+      receiptNumber: study.studyCode,
+      confirmationCode: study.studyCode,
+      machineOrRoom: `Orthanc PACS • ${study.bodyPart}`,
+      sections,
+      conclusion: effectiveConclusion
+        ? stripHtmlToPlainText(effectiveConclusion)
+        : study.radiologistNote || '',
+      signedByDoctor: effectiveSigner,
+      signedAt: effectiveSignedAt,
+      attachedImages:
+        pacsReport.selectedImages && pacsReport.selectedImages.length > 0
+          ? pacsReport.selectedImages.map((img) => ({ url: img.url, caption: img.caption }))
+          : [{ url: study.previewUrl, caption: study.title }],
+    };
+  }
+
   if (order?.reportForm) {
     return order.reportForm;
   }
@@ -81,23 +188,16 @@ function resolveReportForm(
       technique:
         'Chụp cắt lớp vi tính lồng ngực độ phân giải cao (HRCT) 64 lát cắt, lát dày 1.25 mm, cửa sổ phổi & trung thất.',
       sections: [
-        {
-          label: 'Tổn thương nhu mô trong hai phổi',
-          value:
-            'Dày nhẹ thành phế quản phân thùy đáy phổi phải, vài nốt kính mờ nhỏ (d < 5 mm). Chưa thấy tổn thương đông đặc hay khối u.',
-        },
-        { label: 'Cấu trúc cây khí – phế quản & Rốn phổi', value: 'Thông thoáng, không hẹp lòng.' },
-        { label: 'Các khoảng phế mạc', value: 'Không tràn dịch, không tràn khí màng phổi hai bên.' },
-        { label: 'Trung thất & Hạch', value: 'Không mở rộng, không thấy hạch kích thước bệnh lý.' },
-        { label: 'Tim & Các mạch máu chính', value: 'Bóng tim không to, quai động mạch chủ bình thường.' },
-        { label: 'Bộ xương và mô mềm thành ngực', value: 'Bình thường.' },
-        { label: 'Ghi nhận khác', value: 'Không có.' },
+        { label: 'Tổn thương nhu mô trong hai phổi', value: '' },
+        { label: 'Cấu trúc cây khí – phế quản & Rốn phổi', value: '' },
+        { label: 'Các khoảng phế mạc', value: '' },
+        { label: 'Trung thất & Hạch', value: '' },
+        { label: 'Tim & Các mạch máu chính', value: '' },
+        { label: 'Bộ xương và mô mềm thành ngực', value: '' },
+        { label: 'Ghi nhận khác', value: '' },
       ],
-      conclusion:
-        study?.radiologistNote ||
-        order?.result ||
-        'Dày nhẹ thành phế quản phân thùy đáy phổi phải, không tràn dịch màng phổi.',
-      signedByDoctor: 'BS.CKI. Lê Hải Đăng',
+      conclusion: study?.radiologistNote || '',
+      signedByDoctor: '',
       signedAt: nowIso,
       attachedImages: [
         {
@@ -118,21 +218,15 @@ function resolveReportForm(
       machineOrRoom: 'Máy MRI 1.5 Tesla Philips Ingenia — Khu C (PACS)',
       technique: 'Chuỗi xung T1W, T2W, T2-FLAIR, DWI/ADC cắt lớp ngang & đứng dọc.',
       sections: [
-        {
-          label: 'Nhu mô đại não và tiểu não',
-          value: 'Tín hiệu đồng nhất hai bán cầu, không thấy ổ nhồi máu cấp hay xuất huyết nội sọ.',
-        },
-        { label: 'Đường giữa', value: 'Cân đối, không lệch.' },
-        { label: 'Hệ thống não thất & Khoang dưới nhện', value: 'Kích thước bình thường, đối xứng.' },
-        { label: 'Thân não & Hố sau', value: 'Bình thường.' },
-        { label: 'Xoang cạnh mũi & Mô mềm', value: 'Thông khí tốt, không dày niêm mạc.' },
-        { label: 'Ghi nhận khác', value: 'Không có.' },
+        { label: 'Nhu mô đại não và tiểu não', value: '' },
+        { label: 'Đường giữa', value: '' },
+        { label: 'Hệ thống não thất & Khoang dưới nhện', value: '' },
+        { label: 'Thân não & Hố sau', value: '' },
+        { label: 'Xoang cạnh mũi & Mô mềm', value: '' },
+        { label: 'Ghi nhận khác', value: '' },
       ],
-      conclusion:
-        study?.radiologistNote ||
-        order?.result ||
-        'Cộng hưởng từ (MRI 1.5T) sọ não hiện chưa ghi nhận bất thường.',
-      signedByDoctor: 'BS.CKII. Phạm Quốc Khánh',
+      conclusion: study?.radiologistNote || '',
+      signedByDoctor: '',
       signedAt: nowIso,
       attachedImages: [
         {
@@ -152,24 +246,18 @@ function resolveReportForm(
       confirmationCode: study?.studyCode || 'RA261204-0478',
       machineOrRoom: 'Khu C — Chụp X-Quang Số Hóa 1 Phim',
       sections: [
-        {
-          label: 'Tổn thương nhu mô trong hai phổi',
-          value: 'Dày nhẹ thành phế quản cạnh rốn phổi hai bên, chưa thấy đông đặc nhu mô.',
-        },
-        { label: 'Cấu trúc các rốn phổi', value: 'Tăng đậm nhẹ nhánh phế huyết quản hai bên.' },
-        { label: 'Các khoảng phế mạc', value: 'Bình thường, góc sườn hoành hai bên sáng.' },
-        { label: 'Các cơ hoành', value: 'Bình thường.' },
-        { label: 'Tim', value: 'Không to.' },
-        { label: 'Các mạch máu chính', value: 'Quai động mạch chủ bình thường.' },
-        { label: 'Trung thất', value: 'Không mở rộng.' },
-        { label: 'Bộ xương và mô mềm ngực', value: 'Bình thường.' },
-        { label: 'Ghi nhận khác', value: 'Không có.' },
+        { label: 'Tổn thương nhu mô trong hai phổi', value: '' },
+        { label: 'Cấu trúc các rốn phổi', value: '' },
+        { label: 'Các khoảng phế mạc', value: '' },
+        { label: 'Các cơ hoành', value: '' },
+        { label: 'Tim', value: '' },
+        { label: 'Các mạch máu chính', value: '' },
+        { label: 'Trung thất', value: '' },
+        { label: 'Bộ xương và mô mềm ngực', value: '' },
+        { label: 'Ghi nhận khác', value: '' },
       ],
-      conclusion:
-        study?.radiologistNote ||
-        order?.result ||
-        'Dày nhẹ thành phế quản cạnh rốn phổi hai bên, chưa thấy tổn thương đông đặc nhu mô.',
-      signedByDoctor: 'BS.CKI. Võ Minh Quân',
+      conclusion: study?.radiologistNote || '',
+      signedByDoctor: '',
       signedAt: nowIso,
       attachedImages: [
         {
@@ -189,31 +277,25 @@ function resolveReportForm(
       confirmationCode: study?.studyCode || 'SA261204-1015',
       machineOrRoom: 'Siêu âm (Khu A) — Máy Samsung HS40',
       sections: [
-        { label: 'GAN', value: 'Không to, đồng nhất, bờ đều. Các TM trên gan và TM cửa bình thường.' },
-        { label: 'ĐƯỜNG MẬT', value: 'Trong và ngoài gan không giãn. Không sỏi.' },
-        { label: 'TÚI MẬT', value: 'Vách đều, không dày, lòng không có gì lạ.' },
-        { label: 'LÁCH', value: 'Không to, đồng nhất.' },
-        { label: 'TỤY', value: 'Không to, đồng nhất.' },
+        { label: 'GAN', value: '' },
+        { label: 'ĐƯỜNG MẬT', value: '' },
+        { label: 'TÚI MẬT', value: '' },
+        { label: 'LÁCH', value: '' },
+        { label: 'TỤY', value: '' },
         {
           label: 'THẬN',
           value: '',
           subItems: [
-            {
-              label: 'Thận phải',
-              value: 'Cấu trúc và kích thước bình thường. Phân biệt vỏ - tủy rõ, không ứ nước, không sỏi.',
-            },
-            {
-              label: 'Thận trái',
-              value: 'Cấu trúc và kích thước bình thường. Phân biệt vỏ - tủy rõ, không ứ nước, không sỏi.',
-            },
+            { label: 'Thận phải', value: '' },
+            { label: 'Thận trái', value: '' },
           ],
         },
-        { label: 'BÀNG QUANG', value: 'Thành đều, lòng phản âm trống.' },
-        { label: 'CÁC BỘ PHẬN KHÁC', value: 'Các mạch máu lớn và khoang sau phúc mạc không thấy gì lạ.' },
-        { label: 'XOANG BỤNG', value: 'Dịch bụng (-).' },
+        { label: 'BÀNG QUANG', value: '' },
+        { label: 'CÁC BỘ PHẬN KHÁC', value: '' },
+        { label: 'XOANG BỤNG', value: '' },
       ],
-      conclusion: study?.radiologistNote || order?.result || 'Chưa thấy bất thường trên siêu âm bụng.',
-      signedByDoctor: 'BS.CKII. Phạm Thị Lan Anh',
+      conclusion: study?.radiologistNote || '',
+      signedByDoctor: '',
       signedAt: nowIso,
       attachedImages: [
         {
@@ -399,15 +481,76 @@ export const ClinicalReportFormModal: React.FC<ClinicalReportFormModalProps> = (
   study,
   patientContext,
   onOpenDicomViewer,
+  editable = false,
+  onSaveReport,
 }) => {
   const form = useMemo(() => resolveReportForm(order, study), [order, study]);
+  const [draftSections, setDraftSections] = useState<ClinicalReportSectionItem[]>([]);
+  const [draftConclusion, setDraftConclusion] = useState<string>('');
+
+  useEffect(() => {
+    if (!open) return;
+    setDraftSections(
+      (form.sections || []).map((s) => ({
+        ...s,
+        subItems: s.subItems ? s.subItems.map((sub) => ({ ...sub })) : undefined,
+      }))
+    );
+    setDraftConclusion(form.conclusion || '');
+  }, [open, form]);
 
   if (!open) return null;
 
   const isLab = form.formType === 'LAB';
   const isUltrasound = form.formType === 'ULTRASOUND';
   const isEcg = form.formType === 'ECG';
-  const hasImagingViewer = Boolean(onOpenDicomViewer && (study || form.attachedImages?.length));
+  const canEditImaging = Boolean(editable && onSaveReport && !isLab && !isEcg);
+
+  const attachedImages =
+    form.attachedImages && form.attachedImages.length > 0
+      ? form.attachedImages
+      : study?.previewUrl || order?.imageUrl
+        ? [
+            {
+              url: (study?.previewUrl || order?.imageUrl)!,
+              caption: order?.imageCaption || study?.title || form.formTitle,
+            },
+          ]
+        : [];
+
+  const hasImagingViewer = Boolean(onOpenDicomViewer && (study || attachedImages.length > 0));
+  const effectiveSignerName =
+    form.signedByDoctor || patientContext.doctorName || 'Bác sĩ khám lâm sàng';
+
+  const handleSectionChange = (idx: number, value: string) => {
+    setDraftSections((prev) => prev.map((sec, i) => (i === idx ? { ...sec, value } : sec)));
+  };
+
+  const handleSubItemChange = (secIdx: number, subIdx: number, value: string) => {
+    setDraftSections((prev) =>
+      prev.map((sec, i) =>
+        i === secIdx && sec.subItems
+          ? {
+              ...sec,
+              subItems: sec.subItems.map((sub, j) => (j === subIdx ? { ...sub, value } : sub)),
+            }
+          : sec
+      )
+    );
+  };
+
+  const handleSaveDoctorReport = () => {
+    if (!onSaveReport) return;
+    const updated: ClinicalReportFormData = {
+      ...form,
+      sections: draftSections,
+      conclusion: draftConclusion.trim(),
+      signedByDoctor: patientContext.doctorName || form.signedByDoctor || 'Bác sĩ khám lâm sàng',
+      signedAt: new Date().toISOString(),
+      attachedImages: attachedImages.length > 0 ? attachedImages : form.attachedImages,
+    };
+    onSaveReport(updated);
+  };
 
   return (
     <div
@@ -700,39 +843,78 @@ export const ClinicalReportFormModal: React.FC<ClinicalReportFormModalProps> = (
                   </p>
                 )}
 
-                {form.sections && form.sections.length > 0 && (
-                  <div className="space-y-1">
+                {draftSections.length > 0 && (
+                  <div className="space-y-1.5">
                     {!isUltrasound && !isEcg && (
                       <h3 className="text-center text-xs sm:text-sm font-extrabold uppercase tracking-wide text-slate-900">
                         MÔ TẢ HÌNH ẢNH
                       </h3>
                     )}
 
+                    {canEditImaging && (
+                      <p className="no-print text-[11px] font-sans text-blue-700 bg-blue-50 border border-blue-200 rounded-lg px-2.5 py-1.5">
+                        Bác sĩ khám lâm sàng trực tiếp nhập <strong>Mô tả hình ảnh</strong> và{' '}
+                        <strong>Kết luận</strong> dưới đây sau khi xem phim chụp, rồi bấm{' '}
+                        <strong>Lưu mô tả &amp; kết luận</strong>.
+                      </p>
+                    )}
+
                     {isUltrasound ? (
-                      <div className="space-y-1 text-[12.5px]">
-                        {form.sections.map((sec, idx) => (
-                          <div key={idx} className="grid grid-cols-12 gap-2">
-                            <div className="col-span-4 font-bold text-slate-900">
+                      <div className="space-y-1.5 text-[12.5px]">
+                        {draftSections.map((sec, idx) => (
+                          <div key={idx} className="grid grid-cols-12 gap-2 items-start">
+                            <div className="col-span-4 font-bold text-slate-900 pt-0.5">
                               ■ {sec.label} :
                             </div>
-                            <div className="col-span-8 text-slate-800 space-y-0.5">
-                              {sec.value && <p>{sec.value}</p>}
-                              {sec.subItems &&
+                            <div className="col-span-8 text-slate-800 space-y-1">
+                              {sec.subItems ? (
                                 sec.subItems.map((sub, sIdx) => (
-                                  <p key={sIdx}>
-                                    <strong>{sub.label}:</strong> {sub.value}
-                                  </p>
-                                ))}
+                                  <div key={sIdx} className="flex flex-col sm:flex-row sm:items-center gap-1">
+                                    <strong className="shrink-0">{sub.label}:</strong>
+                                    {canEditImaging ? (
+                                      <input
+                                        type="text"
+                                        value={sub.value}
+                                        onChange={(e) => handleSubItemChange(idx, sIdx, e.target.value)}
+                                        placeholder={`Nhập mô tả ${sub.label.toLowerCase()}...`}
+                                        className="no-print flex-1 font-sans text-xs px-2 py-1 rounded border border-slate-300 focus:outline-none focus:border-blue-500 bg-slate-50/70"
+                                      />
+                                    ) : (
+                                      <span>{sub.value || '—'}</span>
+                                    )}
+                                  </div>
+                                ))
+                              ) : canEditImaging ? (
+                                <input
+                                  type="text"
+                                  value={sec.value}
+                                  onChange={(e) => handleSectionChange(idx, e.target.value)}
+                                  placeholder={`Nhập mô tả ${sec.label.toLowerCase()}...`}
+                                  className="no-print w-full font-sans text-xs px-2 py-1 rounded border border-slate-300 focus:outline-none focus:border-blue-500 bg-slate-50/70"
+                                />
+                              ) : (
+                                <p>{sec.value || '—'}</p>
+                              )}
                             </div>
                           </div>
                         ))}
                       </div>
                     ) : (
-                      <ul className="space-y-1 text-[12.5px] pl-2">
-                        {form.sections.map((sec, idx) => (
-                          <li key={idx} className="leading-snug">
-                            <span className="font-bold text-slate-950">- {sec.label}:</span>{' '}
-                            <span className="text-slate-800">{sec.value}</span>
+                      <ul className="space-y-1.5 text-[12.5px] pl-2">
+                        {draftSections.map((sec, idx) => (
+                          <li key={idx} className="leading-snug flex flex-col sm:flex-row sm:items-center gap-1">
+                            <span className="font-bold text-slate-950 shrink-0">- {sec.label}:</span>
+                            {canEditImaging ? (
+                              <input
+                                type="text"
+                                value={sec.value}
+                                onChange={(e) => handleSectionChange(idx, e.target.value)}
+                                placeholder="Bác sĩ nhập mô tả..."
+                                className="no-print flex-1 font-sans text-xs px-2 py-1 rounded border border-slate-300 focus:outline-none focus:border-blue-500 bg-slate-50/70"
+                              />
+                            ) : (
+                              <span className="text-slate-800">{sec.value || '—'}</span>
+                            )}
                           </li>
                         ))}
                       </ul>
@@ -740,28 +922,72 @@ export const ClinicalReportFormModal: React.FC<ClinicalReportFormModalProps> = (
                   </div>
                 )}
 
-                {/* Formal Conclusion */}
-                <div className="pt-1 text-[13px]">
-                  <p className={isEcg ? 'uppercase font-extrabold text-slate-950' : 'italic font-extrabold text-slate-950'}>
-                    <span className="not-italic underline">
-                      {isUltrasound ? 'Chẩn đoán :' : 'Kết luận:'}
-                    </span>{' '}
-                    {form.conclusion}
-                  </p>
-                </div>
-
-                {/* Embedded Real Ultrasound Scan directly on paper (matching SA261008-1015.pdf) */}
-                {isUltrasound && form.attachedImages && form.attachedImages.length > 0 && (
-                  <div className="pt-1">
-                    <div className="inline-block rounded-lg overflow-hidden border border-slate-700 bg-black p-1">
-                      <img
-                        src={form.attachedImages[0].url}
-                        alt={form.attachedImages[0].caption || 'Hình siêu âm'}
-                        className="h-36 w-auto object-contain"
-                      />
+                {/* Embedded Real Captured Diagnostic Image directly on report sheet */}
+                {!isLab && !isEcg && attachedImages.length > 0 && (
+                  <div className="pt-2">
+                    <p className="text-[11.5px] font-bold uppercase text-slate-800 mb-1.5">
+                      HÌNH ẢNH CHỤP KÈM THEO
+                    </p>
+                    <div className="flex flex-wrap gap-3">
+                      {attachedImages.map((img, i) => (
+                        <div
+                          key={i}
+                          className="rounded-lg overflow-hidden border border-slate-700 bg-black p-1.5 inline-flex flex-col items-center"
+                        >
+                          <img
+                            src={img.url}
+                            alt={img.caption || form.formTitle}
+                            onClick={() => {
+                              if (hasImagingViewer) {
+                                onClose();
+                                onOpenDicomViewer?.();
+                              }
+                            }}
+                            className={`h-44 sm:h-48 w-auto object-contain ${
+                              hasImagingViewer ? 'cursor-pointer hover:opacity-90' : ''
+                            }`}
+                          />
+                          {img.caption && (
+                            <span className="text-[10.5px] font-sans text-slate-200 mt-1 px-1">
+                              {img.caption}
+                            </span>
+                          )}
+                        </div>
+                      ))}
                     </div>
                   </div>
                 )}
+
+                {/* Formal Conclusion */}
+                <div className="pt-1.5 text-[13px]">
+                  {canEditImaging ? (
+                    <div className="space-y-1">
+                      <label className="font-extrabold underline text-slate-950 block">
+                        {isUltrasound ? 'Chẩn đoán :' : 'Kết luận:'}
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={draftConclusion}
+                        onChange={(e) => setDraftConclusion(e.target.value)}
+                        placeholder="Bác sĩ nhập kết luận chẩn đoán hình ảnh..."
+                        className="no-print w-full font-sans text-xs px-2.5 py-2 rounded-lg border border-slate-300 focus:outline-none focus:border-blue-500 bg-slate-50/70"
+                      />
+                    </div>
+                  ) : (
+                    <p
+                      className={
+                        isEcg
+                          ? 'uppercase font-extrabold text-slate-950'
+                          : 'italic font-extrabold text-slate-950'
+                      }
+                    >
+                      <span className="not-italic underline">
+                        {isUltrasound ? 'Chẩn đoán :' : 'Kết luận:'}
+                      </span>{' '}
+                      {draftConclusion || 'Chờ bác sĩ khám lâm sàng nhập kết luận.'}
+                    </p>
+                  )}
+                </div>
 
                 {/* Bottom QR ("Quét mã QR xem hình ảnh") + Digital Signature */}
                 <div className="flex flex-wrap items-end justify-between gap-4 pt-3 mt-1 font-sans">
@@ -777,7 +1003,7 @@ export const ClinicalReportFormModal: React.FC<ClinicalReportFormModalProps> = (
                   </div>
 
                   <DigitalSignatureBlock
-                    signerName={form.signedByDoctor}
+                    signerName={effectiveSignerName}
                     signedAt={form.signedAt}
                   />
                 </div>
@@ -801,6 +1027,18 @@ export const ClinicalReportFormModal: React.FC<ClinicalReportFormModalProps> = (
             Dữ liệu phim gốc được lưu trữ bảo mật trên cụm <strong>Orthanc PACS & MinIO/S3</strong>.
           </p>
           <div className="flex items-center gap-2 w-full sm:w-auto">
+            {canEditImaging && (
+              <Button
+                type="button"
+                variant="success"
+                size="md"
+                className="flex-1 sm:flex-none px-5 font-bold"
+                leftIcon={<Save className="h-4 w-4" />}
+                onClick={handleSaveDoctorReport}
+              >
+                Lưu mô tả &amp; kết luận
+              </Button>
+            )}
             {hasImagingViewer && (
               <Button
                 type="button"

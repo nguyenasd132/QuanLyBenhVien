@@ -7,3 +7,4 @@ export { AdminFacilitiesPage } from './AdminFacilitiesPage';
 export { AdminRecordsPage } from './AdminRecordsPage';
 export { AdminCatalogPage } from './AdminCatalogPage';
 export { AdminReportsPage } from './AdminReportsPage';
+export { AdminPermissionsPage } from './AdminPermissionsPage';

@@ -18,6 +18,8 @@ import {
 } from 'lucide-react';
 import { imagingApi, nurseApi } from '@/lib/api';
 import { formatDateTimeVN, formatDateVN } from '@/lib/format';
+import { useRbac } from '@/lib/rbac';
+import { useAuth } from '@/contexts/AuthContext';
 import {
   DicomPacsViewerModal,
   MODALITY_META,
@@ -56,6 +58,9 @@ type CategoryFilter = 'ALL' | 'LAB_TEST' | 'IMAGING';
 
 export const NurseClsPage: React.FC = () => {
   const toast = useToast();
+  const { user } = useAuth();
+  const { hasPermission } = useRbac();
+  const canInputPacs = hasPermission(user, 'PACS_DICOM_INPUT');
 
   const [tickets, setTickets] = useState<ClsOrderTicketDto[]>([]);
   const [loading, setLoading] = useState(true);
@@ -724,10 +729,19 @@ export const NurseClsPage: React.FC = () => {
         )}
       </Modal>
 
-      {/* Interactive DICOM PACS Viewer */}
+      {/* Interactive DICOM PACS Viewer (Quyền nhập liệu theo Ma trận phân quyền Giám đốc BV) */}
       <DicomPacsViewerModal
         open={Boolean(activeViewerStudy)}
         study={activeViewerStudy}
+        canEditReport={canInputPacs}
+        defaultShowReportPanel={canInputPacs}
+        historyStudies={pacsStudies}
+        onStudyUpdated={(updated) => {
+          setActiveViewerStudy(updated);
+          setPacsStudies((prev) =>
+            prev.map((item) => (item.id === updated.id ? updated : item))
+          );
+        }}
         onClose={() => setActiveViewerStudy(null)}
       />
 

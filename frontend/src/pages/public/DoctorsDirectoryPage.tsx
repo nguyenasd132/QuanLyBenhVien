@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { publicApi } from '@/lib/api';
 import { formatCurrencyVND } from '@/lib/format';
+import { getDepartmentImageUrl } from '@/lib/medicalImages';
 import { useAuth } from '@/contexts/AuthContext';
 import type { DepartmentDto, DoctorDto } from '@/types';
 import {
@@ -169,8 +170,20 @@ export const DoctorsDirectoryView: React.FC<{ embedded?: boolean }> = ({ embedde
               .join('');
 
             return (
-              <Card key={doc.id} padding="md" className="flex flex-col justify-between gap-4">
+              <Card key={doc.id} padding="md" className="flex flex-col justify-between gap-4 overflow-hidden">
                 <div>
+                  <div className="-mx-4 -mt-4 mb-4 h-24 overflow-hidden bg-slate-100 relative">
+                    <img
+                      src={getDepartmentImageUrl(doc.department.name)}
+                      alt={doc.department.name}
+                      loading="lazy"
+                      className="h-full w-full object-cover"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-slate-900/50 via-transparent to-transparent" />
+                    <span className="absolute bottom-2 left-3 text-[11px] font-semibold text-white bg-slate-900/60 backdrop-blur-sm px-2 py-0.5 rounded-full">
+                      {doc.department.name}
+                    </span>
+                  </div>
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">
                       <div className="h-12 w-12 rounded-2xl bg-[#DCEAFB] text-[#15458E] border border-[#9EC0EC] font-extrabold text-sm flex items-center justify-center shrink-0">
