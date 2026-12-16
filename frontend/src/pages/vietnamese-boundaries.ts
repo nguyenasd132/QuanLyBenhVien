@@ -15,7 +15,6 @@ export { ExamResultsPage as TrangKetQuaKham } from './patient/ExamResultsPage';
 export { BillingPage as TrangThanhToan } from './patient/BillingPage';
 
 export { NurseReceptionPage as TrangTiepNhanSinhHieu } from './nurse/NurseReceptionPage';
-export { NurseClsPage as TrangPhongCls } from './nurse/NurseClsPage';
 export { NurseOrdersPage as TrangYLenhDieuDuong } from './nurse/NurseOrdersPage';
 export { NurseCashierPage as TrangThuNganPhatThuoc } from './nurse/NurseCashierPage';
 export { NurseBedsPage as TrangQuanLyGiuong } from './nurse/NurseBedsPage';
