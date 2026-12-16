@@ -17,6 +17,38 @@ services:
       timeout: 5s
       retries: 10
 
+  minio:
+    image: minio/minio:latest
+    container_name: antam-minio
+    restart: unless-stopped
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-antam_minio}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-antam_minio_secret}
+    ports:
+      - "${MINIO_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - minio_data:/data
+    command: server /data --console-address ":9001"
+
+  orthanc:
+    image: orthancteam/orthanc:latest
+    container_name: antam-orthanc-pacs
+    restart: unless-stopped
+    environment:
+      ORTHANC__NAME: "An Tam Hospital PACS"
+      ORTHANC__DICOM_AET: "ANTAM_PACS"
+      ORTHANC__DICOM_PORT: 4242
+      ORTHANC__HTTP_PORT: 8042
+      ORTHANC__DICOM_WEB__ENABLE: "true"
+      ORTHANC__AUTHENTICATION_ENABLED: "true"
+      ORTHANC__REGISTERED_USERS: '{"antam_pacs": "${ORTHANC_PASSWORD:-antam_pacs_secret}"}'
+    ports:
+      - "${ORTHANC_DICOM_PORT:-4242}:4242"
+      - "${ORTHANC_HTTP_PORT:-8042}:8042"
+    volumes:
+      - orthanc_data:/var/lib/orthanc/db
+
   backend:
     build:
       context: ./backend
@@ -26,6 +58,10 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      minio:
+        condition: service_started
+      orthanc:
+        condition: service_started
     environment:
       NODE_ENV: ${NODE_ENV:-production}
       PORT: 4000
@@ -33,6 +69,14 @@ services:
       JWT_SECRET: ${JWT_SECRET:-antam-hospital-dev-jwt-secret-change-in-production}
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:5173}
+      ORTHANC_URL: ${ORTHANC_URL:-http://orthanc:8042}
+      ORTHANC_USER: ${ORTHANC_USER:-antam_pacs}
+      ORTHANC_PASSWORD: ${ORTHANC_PASSWORD:-antam_pacs_secret}
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT:-http://minio:9000}
+      MINIO_PUBLIC_URL: ${MINIO_PUBLIC_URL:-http://localhost:9000}
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-antam_minio}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-antam_minio_secret}
+      MINIO_BUCKET: ${MINIO_BUCKET:-antam-medical}
     ports:
       - "${BACKEND_PORT:-4000}:4000"
     command: >
@@ -57,4 +101,6 @@ services:
 
 volumes:
   postgres_data:
+  minio_data:
+  orthanc_data:
   frontend_node_modules:

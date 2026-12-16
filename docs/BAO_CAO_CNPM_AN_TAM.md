@@ -1,1001 +1,1000 @@
-# BÁO CÁO ĐỒ ÁN CÔNG NGHỆ PHẦN MỀM
+# BÁO CÁO ĐỒ ÁN MÔN HỌC: CÔNG NGHỆ PHẦN MỀM
 
-## HỆ THỐNG QUẢN LÝ BỆNH VIỆN & CỔNG SỨC KHỎE AN TÂM
+## HỆ THỐNG QUẢN LÝ BỆNH VIỆN VÀ CỔNG SỨC KHỎE AN TÂM
 
 ---
 
-| Thông tin tài liệu | Chi tiết |
+| Thông tin đề tài | Chi tiết |
 | :--- | :--- |
-| **Tên đề tài** | Hệ thống Quản lý Bệnh viện & Cổng Sức Khỏe An Tâm |
-| **Môn học** | Công nghệ Phần mềm |
-| **Kiến trúc hệ thống** | Ứng dụng Web tách biệt Giao diện người dùng (Client) và Máy chủ xử lý (Server) |
-| **Công nghệ sử dụng** | React, TypeScript, Vite, Tailwind CSS, Node.js, Express, Prisma, PostgreSQL 16 |
-| **Môi trường triển khai** | Docker Compose, Tailscale (hỗ trợ làm việc nhóm & truy cập từ xa) |
+| **Tên đề tài** | Hệ thống Quản lý Bệnh viện và Cổng Sức khỏe An Tâm |
+| **Học phần** | Công nghệ Phần mềm |
+| **Kiến trúc phần mềm** | Ứng dụng Web 3 tầng Client – Server (RESTful API) |
+| **Công nghệ chủ đạo** | React 18, TypeScript, Vite, Tailwind CSS, Node.js 22, Express, Prisma ORM, PostgreSQL 16 (JSONB) |
+| **Kiểm thử & Triển khai** | Vitest, Supertest, Playwright, Docker Compose, Tailscale |
 
 ---
 
-## MỤC LỤC TỔNG QUAN
+## MỤC LỤC
 
-- [Chương 1: Giới thiệu đề tài & Khảo sát nghiệp vụ](#chương-1-giới-thiệu-đề-tài--khảo-sát-nghiệp-vụ)
-- [Chương 2: Phân tích yêu cầu & Đặc tả Use Case](#chương-2-phân-tích-yêu-cầu--đặc-tả-use-case)
-- [Chương 3: Thiết kế Kiến trúc & Cơ sở dữ liệu](#chương-3-thiết-kế-kiến-trúc--cơ-sở-dữ-liệu)
-- [Chương 4: Thiết kế Giao diện & Trải nghiệm người dùng](#chương-4-thiết-kế-giao-diện--trải-nghiệm-người-dùng)
-- [Chương 5: Tổ chức Hệ thống & Triển khai](#chương-5-tổ-chức-hệ-thống--triển-khai)
-- [Chương 6: Kiểm thử & Kết luận](#chương-6-kiểm-thử--kết-luận)
+- [LỜI NÓI ĐẦU](#lời-nói-đầu)
+- [PHÂN CÔNG NHIỆM VỤ TRONG NHÓM](#phân-công-nhiệm-vụ-trong-nhóm)
+- [CHƯƠNG 1. TỔNG QUAN VÀ KHẢO SÁT NGHIỆP VỤ](#chương-1-tổng-quan-và-khảo-sát-nghiệp-vụ)
+- [CHƯƠNG 2. ĐẶC TẢ YÊU CẦU HỆ THỐNG](#chương-2-đặc-tả-yêu-cầu-hệ-thống)
+- [CHƯƠNG 3. PHÂN TÍCH HỆ THỐNG](#chương-3-phân-tích-hệ-thống)
+- [CHƯƠNG 4. THIẾT KẾ HỆ THỐNG](#chương-4-thiết-kế-hệ-thống)
+- [CHƯƠNG 5. XÂY DỰNG CHƯƠNG TRÌNH VÀ MINH HỌA GIAO DIỆN](#chương-5-xây-dựng-chương-trình-và-minh-họa-giao-diện)
+- [CHƯƠNG 6. KIỂM THỬ PHẦN MỀM](#chương-6-kiểm-thử-phần-mềm)
+- [CHƯƠNG 7. HƯỚNG DẪN CÀI ĐẶT VÀ SỬ DỤNG HỆ THỐNG](#chương-7-hướng-dẫn-cài-đặt-và-sử-dụng-hệ-thống)
+- [KẾT LUẬN VÀ HƯỚNG PHÁT TRIỂN](#kết-luận-và-hướng-phát-triển)
+- [TÀI LIỆU THAM KHẢO](#tài-liệu-tham-khảo)
+- [PHỤ LỤC](#phụ-lục)
 
 ---
 
-# Chương 1: Giới thiệu đề tài & Khảo sát nghiệp vụ
+# LỜI NÓI ĐẦU
 
-## 1.1. Bối cảnh bài toán & Lý do chọn đề tài
+Trong xu thế chuyển đổi số toàn diện của lĩnh vực chăm sóc sức khỏe, yêu cầu kết nối liền mạch giữa người bệnh, đội ngũ bác sĩ lâm sàng, bộ phận điều dưỡng – thu ngân và ban giám đốc điều hành trở thành bài toán cốt lõi tại các phòng khám đa khoa cũng như bệnh viện quy mô vừa. Các phương thức quản lý thủ công hoặc vận hành nhiều phần mềm rời rạc thường dẫn đến tình trạng quá tải tại khu vực tiếp đón đầu giờ, độ trễ trong việc chuyển giao chỉ số sinh hiệu và kết quả cận lâm sàng, cũng như nguy cơ sai sót khi kê đơn thuốc cho bệnh nhân có cơ địa dị ứng.
 
-Trong hoạt động khám chữa bệnh hằng ngày tại các phòng khám và bệnh viện đa khoa quy mô vừa, quy trình quản lý thủ công hoặc sử dụng các phần mềm rời rạc thường gặp nhiều bất cập:
+Xuất phát từ nhu cầu thực tiễn đó, nhóm đã nghiên cứu và xây dựng đề tài **“Hệ thống Quản lý Bệnh viện và Cổng Sức khỏe An Tâm”** trong khuôn khổ môn học Công nghệ Phần mềm. Hệ thống hướng tới mục tiêu số hóa khép kín chu trình khám chữa bệnh trên một nền tảng web thống nhất, hỗ trợ cả máy tính để bàn tại bệnh viện lẫn thiết bị di động của người dân, xoay quanh bốn cổng nghiệp vụ chuyên biệt: **Cổng Bệnh nhân**, **Cổng Điều dưỡng và Thu ngân**, **Cổng Bác sĩ** và **Cổng Giám đốc Bệnh viện**.
 
-1. **Ùn tắc tại quầy tiếp nhận vào giờ cao điểm:** Người bệnh thường tập trung đến lấy số thứ tự giấy vào đầu buổi sáng, không biết trước lượng người đang chờ ở từng chuyên khoa dẫn đến chờ đợi kéo dài.
-2. **Thông tin chưa liên thông giữa các bộ phận:** Chỉ số sinh hiệu do điều dưỡng đo ban đầu khó cập nhật ngay sang màn hình bác sĩ; tình trạng đóng tiền viện phí tại quầy thu ngân chưa tự động đồng bộ sang bộ phận cấp phát thuốc.
-3. **Nguy cơ sai sót khi kê đơn thuốc:** Nếu chỉ hỏi miệng, bác sĩ có thể bỏ sót tiền sử dị ứng thuốc hoặc bệnh nền mạn tính của người bệnh.
-4. **Bất cập của việc đặt lịch theo khung giờ cố định (15 phút/ca):** Thời gian khám thực tế của mỗi bệnh nhân rất khác nhau (ca tái khám chỉ mất 5–7 phút, trong khi ca phức tạp mất 20–25 phút). Nếu đặt cứng theo từng mốc 15 phút, chỉ cần một ca kéo dài sẽ làm trễ toàn bộ lịch phía sau.
-5. **Thiếu số liệu tổng hợp cho ban giám đốc:** Trưởng bệnh viện cần nắm nhanh lượt khám trong ngày, so sánh xu hướng tuần qua, danh sách bác sĩ đang trực và tỷ lệ lấp đầy giường bệnh ở từng khoa để kịp thời điều phối.
+Nội dung báo cáo được biên soạn có hệ thống theo quy trình kỹ thuật phần mềm gồm bảy chương: từ khảo sát nghiệp vụ và lập kế hoạch dự án, đặc tả chi tiết toàn bộ 25 ca sử dụng (Use Case), phân tích hệ thống bằng hệ thống biểu đồ , thiết kế kiến trúc – cơ sở dữ liệu – giao diện, đến xây dựng chương trình minh họa thực tế, kiểm thử chất lượng phần mềm và hướng dẫn triển khai sử dụng.
 
-Từ thực tế đó, đề tài **"Hệ thống Quản lý Bệnh viện & Cổng Sức Khỏe An Tâm"** được xây dựng nhằm số hóa trọn vẹn quy trình từ lúc người bệnh đặt lịch trực tuyến (hoặc đến khám trực tiếp), làm thủ tục sàng lọc, thăm khám, kê đơn, thanh toán đến quản lý giường bệnh nội trú và thống kê điều hành bệnh viện.
+---
 
-## 1.2. Khảo sát quy trình khám chữa bệnh thực tế với 4 tác nhân
+# PHÂN CÔNG NHIỆM VỤ TRONG NHÓM
 
-Hệ thống phục vụ khép kín **4 nhóm người dùng chính**:
+Đồ án được thực hiện bởi nhóm năm thành viên theo mô hình phân chia rõ ràng theo từng phân hệ tác nhân kết hợp tích hợp tập trung. Trong giai đoạn nền tảng đầu dự án (khảo sát nghiệp vụ, phân tích logic, thiết kế kiến trúc & lược đồ dữ liệu, khởi tạo cơ sở dữ liệu và thiết kế giao diện), tất cả năm thành viên cùng tham gia nghiên cứu chuyên sâu ở phân hệ tác nhân mình đảm nhận; nhóm trưởng tìm hiểu tổng quan toàn bộ các tác nhân, điều phối phân chia công việc và tổng hợp thành thiết kế thống nhất trước khi cả nhóm tiến hành lập trình nghiệp vụ chuyên sâu và kiểm thử tích hợp.
 
-| STT | Tác nhân | Vai trò | Nhiệm vụ chính trong bệnh viện |
+| Mã TV | Họ và tên | MSSV | Vai trò | Khảo sát, Phân tích & Thiết kế nền tảng | Phát triển chức năng & Kiểm thử tích hợp |
+| :---: | :--- | :---: | :---: | :--- | :--- |
+| **TV1** | **Dương Trung Nguyên** | `50.01.104.102` | Nhóm trưởng | Điều phối chung; nghiên cứu tổng quan cả 4 tác nhân, phân chia phạm vi và tổng hợp tài liệu khảo sát, đặc tả Use Case, kiến trúc, lược đồ ERD 17 bảng và chuẩn giao diện toàn hệ thống. | Thiết lập hạ tầng Docker Compose và quy trình tích hợp mã nguồn; xây dựng bộ kiểm thử tự động phía máy chủ và kịch bản kiểm thử tích hợp liên thông 4 cổng vai trò. |
+| **TV2** | **Dương Vũ Khánh Duy** | `50.01.103.014` | Thành viên | Khảo sát nghiệp vụ, phân tích Use Case, thiết kế phân hệ dữ liệu (tài khoản, hồ sơ bệnh nhân, lịch hẹn, thông báo) và thiết kế giao diện Cổng Bệnh nhân. | Xây dựng dịch vụ xác thực JWT/OTP, danh mục tra cứu công khai, thuật toán đặt lịch 3 luồng cấp số thứ tự tự động, quản lý hồ sơ sức khỏe điện tử và thông báo. |
+| **TV3** | **Phạm Trần Quốc Thịnh** | `51.01.104.098` | Thành viên | Khảo sát quy trình khám lâm sàng, phân tích Use Case, thiết kế phân hệ dữ liệu (bác sĩ, lịch trực, bệnh án, đơn thuốc) và thiết kế giao diện Cổng Bác sĩ. | Xây dựng phân hệ hàng đợi phòng khám, gọi số thứ tự, hồ sơ bệnh án điện tử chuẩn ICD-10, chỉ định cận lâm sàng, bộ kiểm tra dị ứng thuốc tự động, ký số công bố bệnh án và hẹn tái khám. |
+| **TV4** | **Nguyễn Văn Tuấn** | `50.01.104.175` | Thành viên | Khảo sát quy trình tiếp đón – thu ngân – nội trú, phân tích Use Case, thiết kế phân hệ dữ liệu (điều dưỡng, hóa đơn, thanh toán, giường bệnh) và giao diện Cổng Điều dưỡng. | Xây dựng chức năng tiếp đón QR/vãng lai, đo sinh hiệu Triage, phòng cận lâm sàng, thực hiện y lệnh, thanh toán VietQR, đối soát thu ngân nguyên tử, cấp phát thuốc và điều phối giường bệnh. |
+| **TV5** | **Châu Kiến Lâm** | `50.01.104.082` | Thành viên | Khảo sát nghiệp vụ quản trị bệnh viện, phân tích chỉ số điều hành, thiết kế phân hệ danh mục (khoa, phòng, thuốc, dịch vụ, nhật ký) và thiết kế giao diện Cổng Giám đốc. | Xây dựng bảng điều khiển thống kê KPI thời gian thực, biểu đồ xu hướng 7 ngày, công suất giường theo khoa, quản trị cơ sở vật chất – nhân sự – danh mục y tế và xuất báo cáo CSV. |
+
+---
+
+# CHƯƠNG 1. TỔNG QUAN VÀ KHẢO SÁT NGHIỆP VỤ
+
+## 1.1. Đặt vấn đề và Lý do chọn đề tài
+
+Tại các cơ sở khám chữa bệnh đa khoa quy mô vừa, hoạt động tiếp nhận hàng trăm lượt khám ngoại trú mỗi ngày cùng công tác điều phối hàng trăm giường bệnh nội trú đặt ra yêu cầu rất cao về tính chính xác, an toàn người bệnh và tốc độ luân chuyển thông tin. Năm điểm nghẽn thực tế cần giải quyết gồm:
+
+1. **Ùn tắc cục bộ tại quầy phát số đầu giờ:** Người bệnh tập trung đến lấy phiếu số thứ tự giấy vào đầu buổi sáng mà không biết trước tình trạng tải của từng phòng khám hay thời điểm dự kiến đến lượt mình.
+2. **Độ trễ thông tin giữa các khâu lâm sàng và cận lâm sàng:** Chỉ số sinh hiệu do điều dưỡng đo lúc tiếp đón, kết quả xét nghiệm/X-quang từ phòng cận lâm sàng và trạng thái nộp viện phí tại quầy thu ngân nếu không được đồng bộ tức thì sẽ làm gián đoạn mạch thăm khám của bác sĩ.
+3. **Rủi ro an toàn trong kê đơn thuốc:** Việc khai thác tiền sử dị ứng thuốc hoặc bệnh lý nền chỉ qua hỏi đáp nhanh dễ dẫn tới sơ suất kê nhầm hoạt chất cùng nhóm dị nguyên (như kê Amoxicillin cho người bệnh dị ứng nhóm Penicillin).
+4. **Hạn chế của mô hình đặt lịch theo khung giờ cứng:** Thời lượng khám thực tế biến thiên mạnh giữa ca tái khám đơn giản và ca phức tạp cần cận lâm sàng. Mô hình quản lý theo **Buổi khám (Sáng/Chiều) kết hợp cấp Số thứ tự (STT) tự động** vừa sát thực tế bệnh viện Việt Nam vừa linh hoạt điều tiết hàng đợi.
+5. **Thiếu công cụ giám sát điều hành theo thời gian thực:** Ban giám đốc cần nắm bắt tức thời lưu lượng khám trong ngày, xu hướng 7 ngày, tỷ lệ lấp đầy giường nội trú ở từng khoa và cơ cấu doanh thu.
+
+## 1.2. Khảo sát quy trình nghiệp vụ thực tế với 4 tác nhân
+
+| STT | Tác nhân | Phạm vi chức năng và nghiệp vụ trong bệnh viện |
+| :---: | :--- | :--- |
+| 1 | **Bệnh nhân** | Đăng ký/đăng nhập (mật khẩu hoặc OTP); tra cứu bác sĩ và chuyên khoa; đặt lịch khám trước theo 3 luồng kèm xác thực thẻ BHYT; theo dõi STT đang khám trực tiếp tại phòng; đổi hoặc hủy lịch hẹn; quản lý hồ sơ sức khỏe điện tử (dị ứng, bệnh nền, BHYT); xem bệnh án ký số, kết quả cận lâm sàng, lịch nhắc uống thuốc; thanh toán VietQR, nhận hóa đơn điện tử và đánh giá chất lượng dịch vụ. |
+| 2 | **Điều dưỡng & Thu ngân** | Tiếp đón quét mã QR Check-in cho bệnh nhân đặt trước; đăng ký cấp STT cho bệnh nhân vãng lai (Walk-in, gắn cờ ưu tiên); đo chỉ số sinh hiệu Triage (tự tính BMI, cảnh báo sốt) và điều phối phòng khám; tiếp nhận và cập nhật kết quả tại Phòng Cận lâm sàng (CLS); thực hiện Y lệnh điều trị tại chỗ; đối soát thu ngân nguyên tử, cấp phát thuốc trừ tồn kho và điều phối 200 giường bệnh nội trú. |
+| 3 | **Bác sĩ** | Quản lý lịch làm việc theo buổi (Sáng/Chiều) và định mức nhận bệnh; theo dõi hàng đợi STT kèm nhãn ưu tiên, cảnh báo sốt và dị ứng; gọi số bệnh nhân tiếp theo; khám lâm sàng chuẩn ICD-10; chỉ định cận lâm sàng và y lệnh điều trị; kê đơn thuốc có cơ chế tự động cảnh báo/chặn dị ứng; ký số công bố bệnh án EMR (tự động tách 2 hóa đơn khấu trừ BHYT), hẹn tái khám hoặc chỉ định nhập viện. |
+| 4 | **Giám đốc Bệnh viện** | Giám sát bảng điều khiển KPI toàn viện theo thời gian thực (lượt khám, xu hướng 7 ngày, bác sĩ đang trực, công suất giường 78%, doanh thu); quản trị cơ sở vật chất (khoa, phòng, giường), nhân sự và lịch trực; quản trị danh mục thuốc (kèm dị nguyên chống chỉ định) và dịch vụ kỹ thuật; tra cứu hồ sơ toàn viện và xuất báo cáo thống kê CSV. |
+
+```mermaid
+flowchart LR
+    subgraph S1["1. Tiếp nhận & Sàng lọc"]
+        A["Đặt lịch 3 luồng / Walk-in"] --> B["Check-in QR & Cấp STT"]
+        B --> C["Đo sinh hiệu Triage & Kiểm BHYT"]
+    end
+    subgraph S2["2. Khám lâm sàng, CLS & Kê đơn"]
+        D["Bác sĩ gọi số STT"] --> E["Khám ICD-10, CLS & Y lệnh"]
+        E --> F["Kê đơn chặn dị ứng & Ký số EMR"]
+    end
+    subgraph S3["3. Thanh toán, Dược & Hậu khám"]
+        G["Tách 2 hóa đơn trừ BHYT"] --> H["VietQR / Đối soát Thu ngân"]
+        H --> I["Phát thuốc / Nhập viện / Đánh giá"]
+    end
+    S1 --> S2 --> S3
+```
+
+## 1.3. Mô hình thông tin nghiệp vụ Input – Process – Output
+
+| Quy trình | Input (Đầu vào) | Process (Xử lý nghiệp vụ) | Output (Đầu ra) |
 | :--- | :--- | :--- | :--- |
-| 1 | **Bệnh nhân** | Người sử dụng dịch vụ khám chữa bệnh | Tra cứu bác sĩ/chuyên khoa; đặt lịch khám trước theo 3 cách; theo dõi số thứ tự đang khám tại phòng; đổi hoặc hủy lịch; quản lý hồ sơ sức khỏe (dị ứng, bệnh nền, BHYT); xem kết quả khám và đơn thuốc; thanh toán viện phí, tiền thuốc và nhận thông báo. |
-| 2 | **Bác sĩ** | Người thăm khám & điều trị | Quản lý lịch làm việc theo buổi (Sáng/Chiều) và giới hạn số lượt nhận; gọi bệnh nhân theo số thứ tự; xem hồ sơ, tiền sử dị ứng và sinh hiệu từ điều dưỡng; ghi nhận chẩn đoán, chỉ định xét nghiệm, kê đơn thuốc (có cảnh báo dị ứng tự động); hẹn lịch tái khám cho bệnh nhân. |
-| 3 | **Điều dưỡng** | Nhân viên tiếp nhận, thu ngân & chăm sóc nội trú | Tiếp nhận và xác nhận có mặt cho bệnh nhân đặt lịch trước; đăng ký khám trực tiếp cho bệnh nhân vãng lai; đo sinh hiệu ban đầu và kiểm tra giấy tờ/BHYT; xác nhận thanh toán viện phí/đơn thuốc; cấp phát thuốc đã thanh toán; xếp giường, chuyển giường và làm thủ tục xuất viện nội trú. |
-| 4 | **Trưởng bệnh viện** | Người quản lý & điều hành | Xem bảng điều khiển thống kê toàn viện (lượt khám trong ngày, so sánh 7 ngày, bác sĩ đang trực, công suất giường bệnh theo khoa, doanh thu); quản lý danh mục khoa, phòng, giường bệnh, nhân sự, thuốc, dịch vụ và xuất báo cáo thống kê. |
+| **1. Đặt lịch & Hồ sơ Bệnh nhân** | Tài khoản, chuyên khoa/bác sĩ/ngày, buổi (Sáng/Chiều), mã thẻ BHYT, tiền sử dị ứng & bệnh nền. | Kiểm tra chỉ tiêu ca trực; xác thực mức hưởng BHYT; khóa dòng tuần tự cấp STT không trùng; tính giờ khám dự kiến; giữ nguyên STT của người khác khi có ca hủy. | Phiếu khám ngoại trú có STT (`#01..#20`), mã QR check-in, mức hưởng BHYT và thông báo xác nhận. |
+| **2. Tiếp đón, CLS, Y lệnh & Nội trú** | Mã hẹn/QR (hoặc hồ sơ vãng lai), chỉ số sinh hiệu, mẫu xét nghiệm/chụp chiếu, y lệnh bác sĩ, mã giường bệnh. | Check-in hoặc cấp STT Walk-in; tự tính BMI & cảnh báo sốt; trả chỉ số CLS có gắn cờ Cao/Thấp; thực hiện y lệnh & đo lại sinh hiệu; xếp/chuyển/xuất giường nội trú. | Hồ sơ Triage và kết quả CLS đồng bộ tức thì về bác sĩ; biên bản hoàn tất y lệnh; sơ đồ công suất giường cập nhật. |
+| **3. Khám lâm sàng & Kê đơn an toàn** | Hàng đợi bệnh nhân, triệu chứng, kết quả CLS, mã bệnh ICD-10, danh mục thuốc và liều chỉ định. | Gọi số tiếp theo; đối chiếu tự động hoạt chất thuốc với tiền sử dị ứng (chặn cảnh báo Đỏ) và bệnh nền (cảnh báo Vàng); ký số khóa EMR; tách 2 hóa đơn có khấu trừ BHYT. | Bệnh án điện tử (EMR) đã ký số, đơn thuốc an toàn, hóa đơn Viện phí & hóa đơn Thuốc tách biệt, phiếu tái khám/nhập viện. |
+| **4. Thu ngân, Phát thuốc & Điều hành** | Mã hóa đơn, giao dịch VietQR/tiền mặt, đơn thuốc chờ phát, bộ lọc thời gian và chuyên khoa thống kê. | Đối soát xác nhận thu tiền nguyên tử mở khóa đơn thuốc; kiểm tra và trừ tồn kho khi phát thuốc; tổng hợp KPI, so sánh lượt khám 7 ngày và doanh thu. | Hóa đơn điện tử hợp lệ, tồn kho dược chính xác, Dashboard KPI thời gian thực và tệp báo cáo CSV UTF-8. |
 
-### Sơ đồ quy trình nghiệp vụ tổng thể ngoài thực tế
+## 1.4. Phân cấp chức năng hệ thống (BFD) và Cơ chế đặt lịch 3 luồng
 
 ```mermaid
 flowchart TD
-    subgraph G1["1. Tiếp nhận & Sàng lọc"]
-        direction LR
-        A["Bệnh nhân đặt lịch\n(3 luồng theo Buổi)"] --> B["Hệ thống cấp STT\nvà Mã xác nhận"]
-        W["Bệnh nhân đến trực tiếp\ntại quầy"] --> C["Điều dưỡng Check-in\nhoặc cấp STT mới"]
-        B --> C
-        C --> D["Đo sinh hiệu ban đầu\nvà kiểm tra BHYT"]
-    end
+    ROOT["HỆ THỐNG QUẢN LÝ BỆNH VIỆN & CỔNG SỨC KHỎE AN TÂM"]
+    ROOT --> M1["1. Cổng Bệnh nhân"]
+    ROOT --> M2["2. Cổng Điều dưỡng & Thu ngân"]
+    ROOT --> M3["3. Cổng Bác sĩ"]
+    ROOT --> M4["4. Cổng Giám đốc Bệnh viện"]
 
-    subgraph G2["2. Khám bệnh & Kê đơn"]
-        direction LR
-        E["Hàng đợi phòng khám\ntheo STT tăng dần"] --> F["Bác sĩ gọi số\nvà thăm khám"]
-        F --> G["Kê đơn thuốc\n(kiểm tra dị ứng)"]
-        G --> H["Lập hóa đơn\n(Viện phí & Tiền thuốc)"]
-    end
+    M1 --> M1a["1.1 Đăng ký, OTP & Tra cứu bác sĩ"]
+    M1 --> M1b["1.2 Đặt lịch 3 luồng, BHYT & QR/STT"]
+    M1 --> M1c["1.3 Theo dõi STT, Đổi/Hủy & Hồ sơ dị ứng"]
+    M1 --> M1d["1.4 Bệnh án ký số, VietQR, HĐĐT & Đánh giá"]
 
-    subgraph G3["3. Thanh toán & Sau khám"]
-        direction LR
-        I["Thanh toán QR\nhoặc Tiền mặt"] --> J["Điều dưỡng xác nhận\nthu tiền & phát thuốc"]
-        J --> K["Hẹn tái khám hoặc\nxếp giường nhập viện"]
-    end
+    M2 --> M2a["2.1 Check-in QR, Walk-in & Sinh hiệu Triage"]
+    M2 --> M2b["2.2 Phòng CLS Xét nghiệm & Y lệnh điều trị"]
+    M2 --> M2c["2.3 Thu ngân nguyên tử & Phát thuốc trừ kho"]
+    M2 --> M2d["2.4 Điều phối 200 Giường bệnh nội trú"]
 
-    G1 --> G2 --> G3
+    M3 --> M3a["3.1 Hàng đợi theo Buổi & Gọi số tiếp theo"]
+    M3 --> M3b["3.2 Khám ICD-10, Chỉ định CLS & Y lệnh"]
+    M3 --> M3c["3.3 Kê đơn chặn dị ứng & Ký số tách hóa đơn"]
+    M3 --> M3d["3.4 Hẹn tái khám, Nhập viện & Lịch trực"]
+
+    M4 --> M4a["4.1 Dashboard KPI, Biểu đồ 7 ngày & Giường"]
+    M4 --> M4b["4.2 Quản trị Khoa, Phòng, Giường & Nhân sự"]
+    M4 --> M4c["4.3 Danh mục Thuốc (chống chỉ định) & Dịch vụ"]
+    M4 --> M4d["4.4 Tra cứu toàn viện & Xuất báo cáo CSV"]
 ```
 
-## 1.3. Cơ chế đặt lịch 3 luồng theo Buổi (Sáng/Chiều) & Cấp Số thứ tự
+- **Tổ chức ca trực theo 2 buổi chuẩn:** Buổi Sáng (`07:30 – 11:30`) và Buổi Chiều (`13:30 – 17:00`), định mức mặc định 20 lượt/buổi.
+- **Cấp Số thứ tự tăng dần & Bảo toàn STT khi hủy:** Hệ thống cấp STT duy nhất (`#01, #02...`) kèm giờ khám dự kiến; khi một ca hủy, các ca sau vẫn giữ nguyên STT để không làm xáo trộn mã QR và phiếu hẹn đã cấp.
+- **Ba luồng đặt lịch linh hoạt:** Đặt theo Chuyên khoa, đặt theo Bác sĩ hoặc đặt theo Ngày rảnh.
 
-### 1.3.1. Nguyên tắc đặt lịch theo Buổi và đánh Số thứ tự (STT)
+## 1.5. Kế hoạch triển khai và Quản lý rủi ro dự án
 
-- **Chia ca theo 2 buổi trong ngày:**
-  - **Buổi Sáng:** từ `07:30` đến `11:30`.
-  - **Buổi Chiều:** từ `13:30` đến `17:00`.
-- **Cấp Số thứ tự tự động và không trùng lặp:** Mỗi bác sĩ trong một ngày/buổi có một giới hạn lượt khám tối đa (mặc định 20 lượt/buổi). Khi người bệnh đặt lịch thành công (hoặc điều dưỡng tiếp nhận bệnh nhân đến trực tiếp), hệ thống tự động cấp một Số thứ tự tăng dần (`#01, #02, #03...`) gắn liền với bác sĩ, ngày và buổi đó.
-- **Tính giờ khám dự kiến tham khảo:** Dựa trên giờ bắt đầu của buổi khám, số thứ tự được cấp và thời lượng khám trung bình mỗi lượt (ví dụ 12 phút/lượt), hệ thống tự động ước lượng thời gian dự kiến (ví dụ STT `#04` buổi sáng tương ứng khoảng `08:06`) để bệnh nhân chủ động sắp xếp thời gian đến viện.
-- **Giữ nguyên STT khi có người hủy lịch:** Nếu một bệnh nhân hủy lịch (ví dụ người mang STT `#02` hủy), hệ thống **không đánh lại số của những người đã đặt** (`#03` vẫn giữ nguyên `#03`) để tránh gây xáo trộn phiếu hẹn của người khác; người đặt sau vẫn nhận số tiếp theo (`#04`).
-
-### 1.3.2. Ba luồng đặt lịch linh hoạt cho người dùng cuối
-
-Tùy theo thói quen tìm kiếm, người bệnh có thể bắt đầu đặt lịch từ 1 trong 3 cách:
-
-1. **Theo Chuyên khoa:** Chọn chuyên khoa cần khám (bao gồm Nội tổng quát, Tim mạch, Nhi khoa, Da liễu, Ngoại khoa, Sản & Nhi...) $\rightarrow$ Chọn ngày khám $\rightarrow$ Chọn bác sĩ và buổi (Sáng/Chiều) còn chỗ.
-2. **Theo Bác sĩ:** Tìm và chọn đích danh bác sĩ mong muốn $\rightarrow$ Chọn ngày và buổi (Sáng/Chiều) bác sĩ có lịch trực.
-3. **Theo Ngày khám:** Chọn ngày rảnh trong tuần $\rightarrow$ Hệ thống liệt kê các chuyên khoa có bác sĩ trực trong ngày đó $\rightarrow$ Chọn chuyên khoa, bác sĩ và buổi khám.
-
-## 1.4. Phân tích lựa chọn công nghệ và Cơ sở dữ liệu
-
-### 1.4.1. Công nghệ xây dựng giao diện và máy chủ
-- **Giao diện (Frontend):** Sử dụng **React + Vite + TypeScript + Tailwind CSS** giúp thao tác mượt mà trên cả máy tính lẫn điện thoại, chuyển đổi nhanh giữa các màn hình mà không phải tải lại trang, kèm thư viện biểu đồ trực quan cho trang thống kê bệnh viện.
-- **Máy chủ xử lý (Backend):** Sử dụng **Node.js + Express + TypeScript + Prisma** tách biệt rõ tầng xử lý nghiệp vụ và phân quyền truy cập, đảm bảo mọi tính toán quan trọng (cấp STT, kiểm tra dị ứng, xác nhận thanh toán) đều được kiểm soát chặt chẽ tại máy chủ.
-
-### 1.4.2. So sánh lựa chọn cơ sở dữ liệu: PostgreSQL + JSONB hay MongoDB?
-
-Dữ liệu bệnh viện gồm hai nhóm tính chất trái ngược nhau:
-- **Nhóm cần tính kỷ luật, ràng buộc chặt chẽ:** Tài khoản, phân ca bác sĩ, cấp số thứ tự không được trùng khi nhiều người bấm cùng lúc, hóa đơn viện phí/đơn thuốc, giao dịch thu tiền, trạng thái giường bệnh.
-- **Nhóm có cấu trúc thay đổi linh hoạt theo từng chuyên khoa:** Chỉ số sinh hiệu khi sàng lọc, danh sách kiểm tra giấy tờ BHYT, tiền sử dị ứng và bệnh nền của từng bệnh nhân, kết quả khám chi tiết khác nhau giữa các khoa (Tim mạch khác Da liễu hay Nhi khoa), chi tiết các dòng thuốc/dịch vụ trong đơn và hóa đơn.
-
-| Tiêu chí đánh giá | Chỉ dùng MongoDB | Tách 2 CSDL (PostgreSQL + MongoDB) | Dùng PostgreSQL + cột JSONB *(Lựa chọn)* |
-| :--- | :--- | :--- | :--- |
-| **Chống trùng STT & Khóa đồng thời** | Kiểm soát ràng buộc chéo nhiều thực thể phức tạp hơn. | Tốt ở phần PostgreSQL, nhưng dễ phát sinh lỗi đồng bộ khi dữ liệu nằm ở 2 nơi. | **Tốt nhất.** Hỗ trợ giao dịch an toàn, khóa dữ liệu tuần tự khi cấp STT và chặn trùng lịch ở mức cơ sở dữ liệu. |
-| **Thanh toán viện phí & Đơn thuốc** | Dễ bị lệch trạng thái nếu thiếu cơ chế giao dịch chặt giữa hóa đơn và đơn thuốc. | Khó giữ giao dịch đồng bộ xuyên suốt 2 hệ CSDL khác nhau. | **An toàn tuyệt đối.** Cập nhật giao dịch thu tiền, hóa đơn, đơn thuốc và thông báo trong cùng một bước thống nhất. |
-| **Lưu thông tin linh hoạt (sinh hiệu, kết quả khoa)** | Lưu tự nhiên dưới dạng tài liệu JSON. | Lưu sang MongoDB. | **Rất thuận tiện.** Cột `JSONB` cho phép lưu dữ liệu đa dạng cấu trúc ngay trong PostgreSQL và vẫn tìm kiếm nhanh. |
-| **Thống kê Dashboard bệnh viện** | Tổng hợp số liệu từ nhiều bảng liên kết khá cồng kềnh. | Phải gom dữ liệu từ 2 nguồn khác nhau. | **Nhanh và chuẩn xác** khi tính toán lượt khám 7 ngày, công suất giường theo khoa và doanh thu. |
-| **Cài đặt & Bảo trì** | Gọn nhẹ (1 hệ thống). | Tốn công cài đặt, sao lưu và đồng bộ gấp đôi. | **Gọn nhẹ tối ưu** (chỉ 1 hệ quản trị CSDL duy nhất cho toàn bộ ứng dụng). |
-
-**Kết luận:** Chọn **PostgreSQL 16 kết hợp kiểu dữ liệu JSONB** là phương án hợp lý nhất: vừa bảo đảm an toàn tuyệt đối cho nghiệp vụ đặt lịch theo STT và thanh toán viện phí, vừa có được sự linh hoạt như NoSQL cho hồ sơ khám đa chuyên khoa mà không làm phức tạp hệ thống.
-
-### 1.4.3. Hỗ trợ làm việc nhóm với Docker Compose và Tailscale
-- **Docker Compose:** Đóng gói toàn bộ cơ sở dữ liệu PostgreSQL, máy chủ Backend và giao diện Frontend thành các khối đồng nhất. Thành viên mới chỉ cần tải mã nguồn về và chạy một lệnh khởi động là có đầy đủ môi trường và dữ liệu mẫu giống hệt nhau.
-- **Tailscale:** Tạo mạng kết nối riêng tư giữa các máy tính và điện thoại trong nhóm qua Internet mà không cần thuê máy chủ đám mây hay mở cổng mạng phức tạp, rất tiện để cả nhóm cùng kiểm thử giao diện trên điện thoại thật.
+| Giai đoạn | Thời lượng | Nội dung thực hiện và Sản phẩm bàn giao | Nhân sự thực hiện |
+| :--- | :---: | :--- | :--- |
+| **1. Khảo sát & Phân tích yêu cầu** | 5 ngày | Khảo sát quy trình bệnh viện thực tế theo 4 tác nhân; xác định mô hình IPO, cây chức năng BFD và đặc tả toàn bộ 25 Use Case. | Cả nhóm (TV1 điều phối & tổng hợp) |
+| **2. Thiết kế Hệ thống, CSDL & Giao diện** | 4 ngày | Thiết kế kiến trúc 3 tầng, các biểu đồ phân tích và thiết kế (Use Case, BCE, Tuần tự, Mô hình thực thể 20 bảng, Lớp, Gói), tích hợp cụm Orthanc PACS & MinIO/S3, chuẩn hóa hợp đồng API và thiết kế giao diện 4 cổng. | Cả nhóm theo phân hệ tác nhân |
+| **3. Xây dựng Phân hệ nền tảng & Xác thực** | 3 ngày | Thiết lập môi trường Docker Compose, lược đồ Prisma/PostgreSQL 16, dữ liệu khởi tạo, xác thực JWT/OTP, phân quyền RBAC và danh mục công khai. | Cả nhóm (5 nhánh phân hệ) |
+| **4. Phát triển Nghiệp vụ lõi & Ghép nối UI** | 9 ngày | Hiện thực hóa các dịch vụ đặt lịch khóa STT, tiếp đón – CLS – y lệnh, khám ICD-10 – cảnh báo dị ứng – ký số EMR, thu ngân – giường bệnh, Dashboard KPI và ghép nối giao diện. | Cả nhóm (TV1–TV5) |
+| **5. Kiểm thử tích hợp & Hoàn thiện** | 3 ngày | Thực thi bộ kiểm thử tự động API (Vitest), kiểm thử hành trình liên hoàn trên trình duyệt (Playwright), đánh giá đa thiết bị và hoàn thiện báo cáo. | Cả nhóm (TV1 chủ trì kiểm thử) |
 
 ---
 
-# Chương 2: Phân tích yêu cầu & Đặc tả Use Case
+# CHƯƠNG 2. ĐẶC TẢ YÊU CẦU HỆ THỐNG
 
-## 2.1. Yêu cầu chức năng đầy đủ
+## 2.1. Danh mục Tác nhân và Tổng hợp 25 Use Case
 
-### Nhóm 1: Chức năng chung & Tra cứu công khai
-- **Đăng nhập, Đăng ký & Tài khoản cá nhân:** Người bệnh tự đăng ký tài khoản mới; hỗ trợ đăng nhập bằng email và mật khẩu; cung cấp sẵn nút chọn nhanh các tài khoản mẫu cho 4 vai trò để thuận tiện kiểm thử; cho phép cập nhật thông tin cá nhân và đổi mật khẩu.
-- **Tra cứu bác sĩ & Hỗ trợ:** Cho phép xem danh sách bác sĩ theo chuyên khoa, phòng khám, kinh nghiệm và xem lịch trống theo 3 luồng; cung cấp mục Trung tâm trợ giúp hướng dẫn quy trình đặt lịch và thanh toán.
-- **Hệ thống thông báo:** Tự động gửi thông báo khi đặt lịch thành công, khi bác sĩ gọi số tới lượt, khi có kết quả khám/đơn thuốc mới, khi bác sĩ đặt lịch tái khám và khi điều dưỡng xác nhận đã thanh toán.
+| STT | Mã UC | Tên ca sử dụng (Use Case) | Tác nhân chính | Mức độ |
+| :---: | :---: | :--- | :--- | :---: |
+| 1 | `UC01` | Đăng nhập hệ thống (Email/Mật khẩu hoặc OTP) và Phân cổng vai trò | Bệnh nhân, Bác sĩ, Điều dưỡng, Giám đốc Bệnh viện | Trung bình |
+| 2 | `UC02` | Đăng ký tài khoản Bệnh nhân mới | Khách vãng lai | Đơn giản |
+| 3 | `UC03` | Tra cứu công khai Đội ngũ Bác sĩ, Chuyên khoa và Trung tâm Trợ giúp | Khách vãng lai, Bệnh nhân | Đơn giản |
+| 4 | `UC04` | Nhận, theo dõi và quản lý Thông báo hệ thống | Bệnh nhân, Bác sĩ, Điều dưỡng, Giám đốc Bệnh viện | Đơn giản |
+| 5 | `UC05` | Đặt lịch khám 3 luồng theo Buổi (Sáng/Chiều), Xác thực BHYT và Cấp Số thứ tự | Bệnh nhân | Phức tạp |
+| 6 | `UC06` | Theo dõi Số thứ tự trực tiếp, Đổi lịch và Hủy lịch hẹn (giữ nguyên STT) | Bệnh nhân | Trung bình |
+| 7 | `UC07` | Quản lý Hồ sơ sức khỏe điện tử (Dị ứng, Bệnh nền, BHYT, Liên hệ khẩn cấp) | Bệnh nhân | Trung bình |
+| 8 | `UC08` | Tra cứu Bệnh án điện tử đã ký số, Kết quả Cận lâm sàng và Lịch nhắc uống thuốc | Bệnh nhân | Trung bình |
+| 9 | `UC09` | Thanh toán Viện phí / Đơn thuốc qua VietQR và Xem Hóa đơn điện tử | Bệnh nhân | Trung bình |
+| 10 | `UC10` | Đánh giá chất lượng dịch vụ sau buổi khám | Bệnh nhân | Đơn giản |
+| 11 | `UC11` | Tiếp đón Check-in mã QR và Đăng ký khám trực tiếp vãng lai (Walk-in) | Điều dưỡng | Trung bình |
+| 12 | `UC12` | Đo chỉ số sinh hiệu Triage, Sàng lọc dị ứng/BHYT và Điều phối phòng khám | Điều dưỡng | Trung bình |
+| 13 | `UC13` | Tiếp nhận chỉ định và Cập nhật kết quả Cận lâm sàng (Xét nghiệm / Hình ảnh) | Điều dưỡng / Kỹ thuật viên CLS | Trung bình |
+| 14 | `UC14` | Thực hiện Y lệnh điều trị ngoại trú và Theo dõi sinh hiệu sau xử trí | Điều dưỡng | Trung bình |
+| 15 | `UC15` | Đối soát Thu ngân nguyên tử và Cấp phát thuốc tự động trừ tồn kho | Điều dưỡng (Thu ngân / Dược) | Phức tạp |
+| 16 | `UC16` | Điều phối Giường bệnh nội trú (Tiếp nhận nhập viện, Chuyển giường, Xuất viện) | Điều dưỡng | Trung bình |
+| 17 | `UC17` | Quản lý Hàng đợi phòng khám theo Buổi và Gọi số thứ tự tiếp theo | Bác sĩ | Trung bình |
+| 18 | `UC18` | Khám lâm sàng chuẩn ICD-10, Chỉ định Cận lâm sàng và Y lệnh điều trị | Bác sĩ | Phức tạp |
+| 19 | `UC19` | Kê đơn thuốc với cơ chế Đối chiếu Cảnh báo và Chặn Dị ứng tự động | Bác sĩ | Phức tạp |
+| 20 | `UC20` | Ký số Công bố Bệnh án (tự động tách 2 Hóa đơn trừ BHYT), Hẹn tái khám và Chỉ định nhập viện | Bác sĩ | Phức tạp |
+| 21 | `UC21` | Quản lý Lịch làm việc cá nhân theo Buổi (Sáng/Chiều) | Bác sĩ | Đơn giản |
+| 22 | `UC22` | Giám sát Bảng điều khiển KPI thời gian thực, Biểu đồ 7 ngày và Công suất giường | Giám đốc Bệnh viện (Quản trị) | Trung bình |
+| 23 | `UC23` | Quản trị Cơ sở vật chất (Khoa, Phòng, Giường) và Đội ngũ Nhân sự, Lịch trực | Giám đốc Bệnh viện | Trung bình |
+| 24 | `UC24` | Quản trị Danh mục Thuốc (kèm Dị nguyên chống chỉ định) và Dịch vụ kỹ thuật | Giám đốc Bệnh viện | Trung bình |
+| 25 | `UC25` | Tra cứu Hồ sơ toàn viện và Xuất Báo cáo thống kê CSV | Giám đốc Bệnh viện | Đơn giản |
 
-### Nhóm 2: Cổng Bệnh nhân
-- **Trang chủ cá nhân hóa:** Hiển thị lời chào, thẻ nhắc lịch hẹn sắp tới (kèm STT và giờ dự kiến), 6 ô dịch vụ truy cập nhanh, lịch hẹn gần nhất và thông báo mới.
-- **Đặt lịch khám 3 luồng:** Đặt lịch theo Chuyên khoa (gồm Nội tổng quát), theo Bác sĩ hoặc theo Ngày; chọn buổi Sáng/Chiều và nhận ngay phiếu hẹn có STT cùng mã check-in.
-- **Quản lý lịch hẹn:** Xem chi tiết lịch hẹn, theo dõi STT đang khám hiện tại tại phòng khám để ước lượng thời gian chờ, đổi lịch sang ngày/buổi khác hoặc hủy lịch kèm lý do.
-- **Hồ sơ sức khỏe:** Xem và cập nhật thông tin hành chính, số thẻ BHYT, nhóm máu, tiền sử dị ứng thuốc/thực phẩm, bệnh nền và người liên hệ khẩn cấp; tra cứu lại toàn bộ lịch sử khám và lịch sử đơn thuốc.
-- **Xem kết quả khám & đơn thuốc:** Xem đầy đủ chỉ số sinh hiệu, triệu chứng, chẩn đoán, kết quả cận lâm sàng và danh sách thuốc (liều lượng, cách dùng), hỗ trợ bản xem thân thiện để in.
-- **Thanh toán viện phí & đơn thuốc:** Phân tách rõ hóa đơn phí khám/xét nghiệm và hóa đơn tiền thuốc; hỗ trợ quét mã QR chuyển khoản mô phỏng hoặc đăng ký đóng tiền mặt tại quầy; xem biên lai đã thanh toán.
+## 2.2. Hệ thống Biểu đồ Use Case
 
-### Nhóm 3: Cổng Bác sĩ
-- **Danh sách hàng đợi theo buổi & STT:** Xem danh sách bệnh nhân phân chia theo Buổi Sáng / Buổi Chiều, sắp xếp theo STT tăng dần; thao tác nút **"Gọi số tiếp theo"** để mời bệnh nhân vào khám.
-- **Xem hồ sơ & Tiền sử người bệnh:** Xem thông tin cá nhân, **cảnh báo nổi bật tiền sử dị ứng**, chỉ số sinh hiệu do điều dưỡng đo trước đó và lịch sử các lần khám cũ.
-- **Khám bệnh, Kết luận & Kê đơn thuốc:** Nhập triệu chứng, chẩn đoán (kèm mã bệnh ICD-10), kết quả chuyên khoa, chỉ định xét nghiệm cận lâm sàng; chọn thuốc từ danh mục kèm liều dùng; hệ thống **tự động cảnh báo nếu thuốc kê trùng với dị ứng hoặc bệnh nền của bệnh nhân**; công bố kết quả khám để tự động tạo hóa đơn và gửi thông báo cho bệnh nhân.
-- **Đặt lịch tái khám cho bệnh nhân:** Đặt lịch tái khám hoặc chuyển chuyên khoa theo ngày và buổi ngay tại màn hình khám bệnh, cấp luôn STT mới cho bệnh nhân.
-- **Quản lý lịch trực cá nhân:** Bật/tắt trạng thái nhận đặt lịch cho từng buổi khám và điều chỉnh số lượt khám tối đa mỗi buổi.
-
-### Nhóm 4: Cổng Điều dưỡng
-- **Tiếp đón & Check-in:** Xác nhận bệnh nhân đặt lịch trực tuyến đã đến viện theo mã hẹn hoặc STT; tiếp nhận đăng ký khám trực tiếp tại quầy cho bệnh nhân vãng lai (có tùy chọn ưu tiên và cấp STT kế tiếp).
-- **Làm thủ tục & Đo sinh hiệu ban đầu:** Đo và ghi nhận huyết áp, mạch, nhiệt độ, SpO2, chiều cao, cân nặng (tự tính chỉ số BMI) cùng danh sách kiểm tra giấy tờ, thẻ BHYT trước khi bệnh nhân vào gặp bác sĩ.
-- **Xác nhận thanh toán & Cấp phát thuốc:** Kiểm tra các hóa đơn viện phí/đơn thuốc đang chờ thanh toán hoặc chờ đối soát chuyển khoản QR; xác nhận đã thu tiền (hoặc từ chối giao dịch QR chưa hợp lệ); thực hiện xác nhận cấp phát thuốc và tự động trừ tồn kho cho các đơn thuốc đã thanh toán.
-- **Quản lý giường bệnh nội trú:** Theo dõi sơ đồ giường theo từng khoa và phòng (Trống, Đang sử dụng, Bảo trì); thực hiện xếp giường nhập viện, chuyển giường, xuất viện hoặc chuyển trạng thái bảo trì.
-
-### Nhóm 5: Cổng Trưởng bệnh viện / Quản lý
-- **Bảng điều khiển thống kê tổng quan:** Hiển thị 4 chỉ số chính (Lượt khám hôm nay, Lịch hẹn hôm nay, Bác sĩ đang trực, Giường đang sử dụng), biểu đồ so sánh lượt khám 7 ngày qua với 7 ngày trước, danh sách bác sĩ đang trực, bảng lịch hẹn hôm nay có bộ lọc tìm kiếm, biểu đồ tỷ lệ sử dụng giường bệnh theo từng khoa và thống kê doanh thu (viện phí và tiền thuốc).
-- **Quản trị danh mục & vận hành:** Quản lý Khoa chuyên môn, Phòng khám, Giường bệnh; quản lý danh sách Bác sĩ, Điều dưỡng và phân công lịch trực; quản lý danh mục Thuốc (đơn giá, tồn kho, chống chỉ định) và Dịch vụ kỹ thuật; tra cứu toàn bộ lịch hẹn, bệnh nhân, hồ sơ bệnh án và xuất file báo cáo Excel/CSV.
-
-## 2.2. Yêu cầu phi chức năng
-
-1. **Bảo mật & Phân quyền chặt chẽ:** Mật khẩu người dùng được mã hóa một chiều; mỗi chức năng chỉ cho phép đúng vai trò truy cập (bệnh nhân chỉ xem được hồ sơ, đơn thuốc và hóa đơn của chính mình; nhân viên y tế chỉ thao tác đúng nghiệp vụ được giao).
-2. **An toàn và toàn vẹn dữ liệu:** Đảm bảo không bao giờ cấp trùng STT khi nhiều người đặt lịch cùng lúc; đảm bảo thao tác xác nhận thanh toán diễn ra trọn vẹn (hóa đơn, đơn thuốc và thông báo đồng bộ cùng lúc, nếu có sự cố thì hủy toàn bộ bước dở dang).
-3. **Giao diện thân thiện trên nhiều thiết bị:** Tự động điều chỉnh bố cục gọn gàng trên màn hình điện thoại (có thanh điều hướng phía dưới) và đầy đủ thông tin trên màn hình máy tính (có thanh menu bên trái).
-4. **Hiệu năng ổn định:** Thời gian phản hồi các thao tác tra cứu lịch trống, lưu bệnh án và tổng hợp biểu đồ thống kê nhanh chóng, mượt mà.
-
-## 2.3. Sơ đồ Use Case tổng quát & từng vai trò
-
-### 2.3.1. Sơ đồ Use Case tổng quát toàn hệ thống
+### 2.2.1. Biểu đồ Use Case tổng quan toàn hệ thống
 
 ```mermaid
 flowchart LR
-    P["Bệnh nhân"]
-    D["Bác sĩ"]
-    N["Điều dưỡng"]
-    A["Trưởng bệnh viện"]
+    G(["👤 Khách vãng lai"])
+    P(["👤 Bệnh nhân"])
+    N(["👤 Điều dưỡng"])
+    D(["👤 Bác sĩ"])
+    A(["👤 Giám đốc BV"])
 
-    subgraph System["Hệ thống Bệnh viện & Cổng Sức Khỏe An Tâm"]
-        UC_AUTH(["Đăng nhập / Đăng ký / Tài khoản"])
-        UC_BOOK(["Đặt lịch 3 luồng & Quản lý lịch hẹn"])
-        UC_PHR(["Xem Hồ sơ sức khỏe & Kết quả khám"])
-        UC_PAY(["Thanh toán viện phí / Đơn thuốc"])
-        UC_TRIAGE(["Tiếp đón Check-in, Vãng lai & Đo sinh hiệu"])
-        UC_EXAM(["Khám bệnh, Kê đơn cảnh báo dị ứng & Tái khám"])
-        UC_CASH(["Xác nhận thanh toán & Cấp phát thuốc"])
-        UC_BED(["Quản lý giường bệnh nội trú"])
-        UC_DASH(["Xem thống kê bệnh viện & Xuất báo cáo"])
-        UC_MASTER(["Quản lý Khoa, Phòng, Nhân sự, Thuốc & Dịch vụ"])
+    subgraph SYS["uc Hệ thống Quản lý Bệnh viện & Cổng Sức khỏe An Tâm"]
+        UC_AUTH(["Đăng nhập, OTP, Đăng ký & Tra cứu công khai"])
+        UC_BOOK(["Đặt lịch 3 luồng, BHYT & Theo dõi STT"])
+        UC_PROF(["Hồ sơ sức khỏe, Bệnh án ký số & Nhắc thuốc"])
+        UC_PAY(["Thanh toán VietQR, HĐĐT & Đánh giá dịch vụ"])
+        UC_REC(["Tiếp đón QR, Walk-in & Đo sinh hiệu Triage"])
+        UC_CLS(["Phòng CLS Xét nghiệm & Thực hiện Y lệnh"])
+        UC_CASH(["Thu ngân nguyên tử, Phát thuốc & 200 Giường"])
+        UC_EXAM(["Hàng đợi, Khám ICD-10, Chặn dị ứng & Ký số EMR"])
+        UC_ADM(["Dashboard KPI, Quản trị Khoa/Nhân sự/DM & CSV"])
     end
 
-    P --> UC_AUTH
-    P --> UC_BOOK
-    P --> UC_PHR
-    P --> UC_PAY
-
-    D --> UC_AUTH
-    D --> UC_EXAM
-
-    N --> UC_AUTH
-    N --> UC_TRIAGE
-    N --> UC_CASH
-    N --> UC_BED
-
-    A --> UC_AUTH
-    A --> UC_DASH
-    A --> UC_MASTER
+    P -- "|>" --> G
+    G --- UC_AUTH
+    P --- UC_BOOK & UC_PROF & UC_PAY
+    N --- UC_REC & UC_CLS & UC_CASH
+    D --- UC_AUTH & UC_EXAM
+    A --- UC_AUTH & UC_ADM
 ```
 
-### 2.3.2. Sơ đồ Use Case chi tiết theo 4 vai trò
+### 2.2.2. Biểu đồ Use Case phân rã mức 2 theo 4 vai trò
 
-#### a) Vai trò Bệnh nhân
+#### a) Phân hệ Cổng Bệnh nhân (`UC05` – `UC10`)
 
 ```mermaid
 flowchart LR
-    P["Bệnh nhân"]
-    subgraph PatientPortal["Cổng Sức Khỏe Bệnh nhân"]
-        P1(["Tra cứu Bác sĩ & Chuyên khoa"])
-        P2(["Đặt lịch theo Chuyên khoa / Bác sĩ / Ngày"])
-        P3(["Xem STT đang khám, Đổi hoặc Hủy lịch"])
-        P4(["Cập nhật Hồ sơ dị ứng & Bệnh nền"])
-        P5(["Xem Kết quả khám & Đơn thuốc"])
-        P6(["Thanh toán QR hoặc Tại quầy"])
-        P7(["Xem Thông báo kết quả & Lịch hẹn"])
-    end
-    P --> P1
-    P --> P2
-    P --> P3
-    P --> P4
-    P --> P5
-    P --> P6
-    P --> P7
+    P(["👤 Bệnh nhân"])
+    B1(["Đặt lịch khám 3 luồng (UC05)"])
+    B2(["Theo dõi Lịch hẹn & STT (UC06)"])
+    B3(["Quản lý Hồ sơ sức khỏe (UC07)"])
+    B4(["Xem Bệnh án ký số & Thanh toán (UC08, UC09)"])
+    B1a(["Xác thực thẻ BHYT & Khóa cấp STT"])
+    B2a(["Đổi lịch / Hủy lịch giữ nguyên STT"])
+    B4a(["Kích hoạt lịch nhắc uống thuốc (.ics)"])
+    B4b(["Quét VietQR & Xuất Hóa đơn điện tử"])
+    B4c(["Đánh giá chất lượng sau khám (UC10)"])
+
+    P --- B1 & B2 & B3 & B4
+    B1 -. "<<include>>" .-> B1a
+    B2a -. "<<extend>>" .-> B2
+    B4a -. "<<extend>>" .-> B4
+    B4b -. "<<extend>>" .-> B4
+    B4c -. "<<extend>>" .-> B4
 ```
 
-#### b) Vai trò Bác sĩ
+#### b) Phân hệ Cổng Điều dưỡng và Thu ngân (`UC11` – `UC16`)
 
 ```mermaid
 flowchart LR
-    D["Bác sĩ"]
-    subgraph DoctorPortal["Cổng Bác sĩ"]
-        D1(["Xem hàng đợi theo Buổi & STT"])
-        D2(["Gọi số tiếp theo & Cập nhật trạng thái"])
-        D3(["Xem hồ sơ, dị ứng & sinh hiệu người bệnh"])
-        D4(["Ghi chẩn đoán, Kết quả khám & Chỉ định XN"])
-        D5(["Kê đơn thuốc có cảnh báo dị ứng"])
-        D6(["Công bố kết quả & Đặt lịch tái khám"])
-        D7(["Quản lý lịch làm việc theo buổi"])
-    end
-    D --> D1
-    D --> D2
-    D --> D3
-    D --> D4
-    D --> D5
-    D --> D6
-    D --> D7
+    N(["👤 Điều dưỡng"])
+    N1(["Tiếp đón QR & Walk-in (UC11)"])
+    N2(["Phòng CLS & Thực hiện Y lệnh (UC13, UC14)"])
+    N3(["Đối soát Thu ngân nguyên tử (UC15)"])
+    N4(["Điều phối Giường nội trú (UC16)"])
+    N1a(["Đo sinh hiệu Triage & Tính BMI (UC12)"])
+    N1b(["Điều phối sang phòng khám ít tải"])
+    N3a(["Mở khóa đơn thuốc & Trừ tồn kho dược"])
+    N4a(["Xếp giường, Chuyển giường & Xuất viện"])
+
+    N --- N1 & N2 & N3 & N4
+    N1 -. "<<include>>" .-> N1a
+    N1b -. "<<extend>>" .-> N1
+    N3 -. "<<include>>" .-> N3a
+    N4a -. "<<extend>>" .-> N4
 ```
 
-#### c) Vai trò Điều dưỡng
+#### c) Phân hệ Cổng Bác sĩ (`UC17` – `UC21`)
 
 ```mermaid
 flowchart LR
-    N["Điều dưỡng"]
-    subgraph NursePortal["Cổng Điều dưỡng"]
-        N1(["Check-in bệnh nhân đặt lịch trước"])
-        N2(["Đăng ký bệnh nhân đến trực tiếp & Cấp STT"])
-        N3(["Đo sinh hiệu & Làm thủ tục BHYT"])
-        N4(["Xác nhận thanh toán viện phí / đơn thuốc"])
-        N5(["Cấp phát thuốc cho đơn đã thanh toán"])
-        N6(["Xếp giường, Chuyển giường & Xuất viện"])
-    end
-    N --> N1
-    N --> N2
-    N --> N3
-    N --> N4
-    N --> N5
-    N --> N6
+    D(["👤 Bác sĩ"])
+    D1(["Hàng đợi Buổi & Gọi số STT (UC17)"])
+    D2(["Khám ICD-10 & Kê đơn thuốc (UC18, UC19)"])
+    D3(["Quản lý Lịch làm việc cá nhân (UC21)"])
+    D2a(["Đối chiếu Cảnh báo / Chặn dị ứng thuốc"])
+    D2b(["Ký số EMR & Tách 2 hóa đơn BHYT (UC20)"])
+    D2c(["Chỉ định CLS & Y lệnh điều trị"])
+    D2d(["Hẹn tái khám / Chỉ định nhập viện"])
+
+    D --- D1 & D2 & D3
+    D2 -. "<<include>>" .-> D2a
+    D2 -. "<<include>>" .-> D2b
+    D2c -. "<<extend>>" .-> D2
+    D2d -. "<<extend>>" .-> D2
 ```
 
-#### d) Vai trò Trưởng bệnh viện
+#### d) Phân hệ Cổng Giám đốc Bệnh viện (`UC22` – `UC25`)
 
 ```mermaid
 flowchart LR
-    A["Trưởng bệnh viện"]
-    subgraph AdminPortal["Cổng Quản trị & Điều hành"]
-        A1(["Xem thống kê KPI & Biểu đồ 7 ngày"])
-        A2(["Theo dõi Bác sĩ trực & Công suất giường"])
-        A3(["Quản lý Khoa, Phòng khám & Giường bệnh"])
-        A4(["Quản lý Nhân sự & Lịch trực"])
-        A5(["Quản lý Danh mục Thuốc & Dịch vụ"])
-        A6(["Tra cứu hồ sơ & Xuất báo cáo"])
-    end
-    A --> A1
-    A --> A2
-    A --> A3
-    A --> A4
-    A --> A5
-    A --> A6
+    A(["👤 Giám đốc BV"])
+    A1(["Giám sát Dashboard KPI & 7 ngày (UC22)"])
+    A2(["Quản trị Khoa, Giường, Nhân sự, DM (UC23, UC24)"])
+    A3(["Tra cứu Hồ sơ toàn viện (UC25)"])
+    A1a(["Trích xuất báo cáo CSV UTF-8"])
+    A2a(["Ghi nhận Nhật ký quản trị AuditLog"])
+    A3a(["Xem chi tiết Bệnh án & Lịch sử Hóa đơn"])
+
+    A --- A1 & A2 & A3
+    A1a -. "<<extend>>" .-> A1
+    A2 -. "<<include>>" .-> A2a
+    A3a -. "<<extend>>" .-> A3
 ```
 
-## 2.4. Bảng đặc tả chi tiết các Use Case cốt lõi
+## 2.3. Đặc tả chi tiết toàn bộ 25 Use Case của hệ thống
 
-### UC-01: Đặt lịch khám 3 luồng theo Buổi & Cấp Số thứ tự
+### Đặc tả các Use Case Xác thực và Dùng chung (UC01 -- UC04)
 
-| Thành phần | Mô tả nghiệp vụ |
+#### UC01: Đăng nhập hệ thống (Email/Mật khẩu hoặc OTP) và Phân cổng vai trò
+
+| Mục đặc tả | Nội dung chi tiết |
 | :--- | :--- |
-| **Tên Use Case** | Đặt lịch khám 3 luồng theo Buổi (Sáng/Chiều) và cấp Số thứ tự tự động |
+| **Mã & Tên Use Case** | **UC01 – Đăng nhập hệ thống (Email/Mật khẩu hoặc OTP) và Phân cổng vai trò** |
+| **Tác nhân** | Bệnh nhân, Bác sĩ, Điều dưỡng, Giám đốc Bệnh viện |
+| **Mục đích** | Xác thực danh tính người dùng bằng tài khoản mật khẩu hoặc mã OTP điện thoại, cấp mã phiên JWT và tự động điều hướng vào đúng cổng nghiệp vụ tương ứng. |
+| **Tiền điều kiện** | Người dùng đã có tài khoản hoạt động trong hệ thống và mở trang Đăng nhập. |
+| **Hậu điều kiện** | Phiên đăng nhập hợp lệ được thiết lập; người dùng được chuyển đến trang chủ của vai trò tương ứng. |
+| **Luồng sự kiện chính** | 1. Người dùng chọn phương thức đăng nhập bằng Email/Mật khẩu hoặc Số điện thoại nhận mã OTP.<br/>2. Người dùng nhập thông tin định danh và gửi yêu cầu xác thực.<br/>3. Hệ thống kiểm tra thông tin tài khoản, đối chiếu mật khẩu băm (bcrypt) hoặc mã xác thực OTP còn hiệu lực.<br/>4. Hệ thống phát hành mã thông báo JWT chứa định danh cùng vai trò người dùng và trả về trình duyệt.<br/>5. Giao diện lưu phiên đăng nhập và điều hướng tự động về cổng Bệnh nhân, Bác sĩ, Điều dưỡng hoặc Giám đốc. |
+| **Luồng sự kiện thay thế** | • 3a. Thông tin đăng nhập sai hoặc mã OTP hết hạn: Hệ thống từ chối yêu cầu và hiển thị thông báo rõ ràng để người dùng nhập lại.<br/>• 3b. Tài khoản đang tạm khóa: Hệ thống thông báo trạng thái tài khoản không khả dụng và hướng dẫn liên hệ bộ phận quản trị. |
+
+#### UC02: Đăng ký tài khoản Bệnh nhân mới
+
+| Mục đặc tả | Nội dung chi tiết |
+| :--- | :--- |
+| **Mã & Tên Use Case** | **UC02 – Đăng ký tài khoản Bệnh nhân mới** |
+| **Tác nhân** | Khách vãng lai |
+| **Mục đích** | Cho phép người dân tự tạo tài khoản Cổng Sức khỏe trực tuyến kèm mã bệnh nhân định danh để đặt lịch và lưu trữ hồ sơ y tế lâu dài. |
+| **Tiền điều kiện** | Khách vãng lai chưa đăng nhập và truy cập màn hình Đăng ký tài khoản. |
+| **Hậu điều kiện** | Bản ghi tài khoản (vai trò PATIENT) và hồ sơ bệnh nhân kèm mã định danh duy nhất được khởi tạo. |
+| **Luồng sự kiện chính** | 1. Khách nhập họ tên, email, số điện thoại, mật khẩu và các thông tin tùy chọn (ngày sinh, giới tính, CCCD, số thẻ BHYT, địa chỉ).<br/>2. Hệ thống kiểm tra định dạng dữ liệu đầu vào và tính duy nhất của địa chỉ email.<br/>3. Hệ thống mã hóa mật khẩu, sinh mã bệnh nhân tự động và khởi tạo đồng thời tài khoản cùng hồ sơ sức khỏe ban đầu.<br/>4. Hệ thống tự động đăng nhập và chuyển người dùng vào Trang chủ Cổng Bệnh nhân. |
+| **Luồng sự kiện thay thế** | • 2a. Email đã tồn tại trên hệ thống: Hệ thống thông báo email đã được đăng ký và gợi ý chuyển sang màn hình đăng nhập.<br/>• 2b. Mật khẩu xác nhận không khớp hoặc thiếu trường bắt buộc: Hệ thống đánh dấu vị trí cần bổ sung ngay trên biểu mẫu. |
+
+#### UC03: Tra cứu công khai Đội ngũ Bác sĩ, Chuyên khoa và Trung tâm Trợ giúp
+
+| Mục đặc tả | Nội dung chi tiết |
+| :--- | :--- |
+| **Mã & Tên Use Case** | **UC03 – Tra cứu công khai Đội ngũ Bác sĩ, Chuyên khoa và Trung tâm Trợ giúp** |
+| **Tác nhân** | Khách vãng lai, Bệnh nhân |
+| **Mục đích** | Giúp người dân tra cứu thông tin chuyên khoa, học vị, kinh nghiệm, phí khám, trạng thái trực của bác sĩ và hướng dẫn quy trình khám trước khi đặt lịch. |
+| **Tiền điều kiện** | Người dùng truy cập trang Danh mục Bác sĩ (/doctors) hoặc Trung tâm Trợ giúp (/help). |
+| **Hậu điều kiện** | Danh sách bác sĩ phù hợp bộ lọc hoặc nội dung hướng dẫn chi tiết theo từng vai trò được hiển thị. |
+| **Luồng sự kiện chính** | 1. Người dùng mở trang Đội ngũ Bác sĩ, nhập từ khóa tìm kiếm hoặc chọn bộ lọc chuyên khoa và trạng thái đang trực hôm nay.<br/>2. Hệ thống truy vấn danh sách bác sĩ đang hoạt động kèm thông tin phòng khám, mức phí và điểm đánh giá trung bình.<br/>3. Giao diện hiển thị các thẻ thông tin bác sĩ trực quan cùng nút chuyển nhanh sang quy trình Đặt lịch khám.<br/>4. Khi người dùng chuyển sang mục Hỗ trợ, hệ thống trình bày quy trình khám 4 bước và hướng dẫn thao tác chi tiết. |
+| **Luồng sự kiện thay thế** | • 2a. Không có bác sĩ khớp điều kiện lọc: Hệ thống hiển thị thông báo trống lịch sự kèm nút xóa nhanh bộ lọc. |
+
+#### UC04: Nhận, theo dõi và quản lý Thông báo hệ thống
+
+| Mục đặc tả | Nội dung chi tiết |
+| :--- | :--- |
+| **Mã & Tên Use Case** | **UC04 – Nhận, theo dõi và quản lý Thông báo hệ thống** |
+| **Tác nhân** | Bệnh nhân, Bác sĩ, Điều dưỡng, Giám đốc Bệnh viện |
+| **Mục đích** | Cung cấp kênh thông báo tập trung về lịch hẹn, lượt gọi số phòng khám, kết quả cận lâm sàng, bệnh án mới và xác nhận thanh toán. |
+| **Tiền điều kiện** | Người dùng đã đăng nhập vào một trong bốn cổng vai trò. |
+| **Hậu điều kiện** | Danh sách thông báo và bộ đếm thông báo chưa đọc được đồng bộ chính xác. |
+| **Luồng sự kiện chính** | 1. Biểu tượng chuông trên thanh tiêu đề hiển thị số lượng thông báo mới chưa đọc của người dùng.<br/>2. Người dùng nhấn mở bảng thông báo để xem chi tiết nội dung và thời điểm phát sinh từng sự kiện.<br/>3. Người dùng chọn đánh dấu đã đọc từng thông báo hoặc đánh dấu đã đọc tất cả.<br/>4. Hệ thống cập nhật trạng thái đã đọc và làm mới bộ đếm trên giao diện. |
+| **Luồng sự kiện thay thế** | • 2a. Người dùng chưa có thông báo nào: Hệ thống hiển thị trạng thái hộp thư thông báo trống. |
+
+### Đặc tả các Use Case Phân hệ Cổng Bệnh nhân (UC05 -- UC10)
+
+#### UC05: Đặt lịch khám 3 luồng theo Buổi (Sáng/Chiều), Xác thực BHYT và Cấp Số thứ tự
+
+| Mục đặc tả | Nội dung chi tiết |
+| :--- | :--- |
+| **Mã & Tên Use Case** | **UC05 – Đặt lịch khám 3 luồng theo Buổi (Sáng/Chiều), Xác thực BHYT và Cấp Số thứ tự** |
 | **Tác nhân** | Bệnh nhân |
-| **Mô tả tóm tắt** | Người bệnh chọn đặt lịch theo Chuyên khoa, theo Bác sĩ hoặc theo Ngày; chọn buổi còn lượt trống và nhận phiếu hẹn kèm STT. |
-| **Điều kiện tiên quyết** | Bệnh nhân đã đăng nhập hệ thống; lịch làm việc của bác sĩ vào ngày và buổi đó đang mở nhận bệnh. |
-| **Kết quả sau thực hiện** | Hệ thống tạo lịch hẹn mới với STT duy nhất trong buổi, tính giờ khám dự kiến và gửi thông báo xác nhận cho bệnh nhân. |
-| **Luồng sự kiện chính** | 1. Bệnh nhân vào trang **Đặt lịch khám** và chọn cách tìm kiếm mong muốn (Theo chuyên khoa / Theo bác sĩ / Theo ngày).<br>2. Hệ thống hiển thị danh sách bác sĩ cùng số lượt còn trống và STT dự kiến của Buổi Sáng / Buổi Chiều.<br>3. Bệnh nhân chọn buổi khám phù hợp, nhập triệu chứng ban đầu và bấm **Xác nhận đặt lịch**.<br>4. Hệ thống khóa tạm lịch buổi đó để kiểm tra điều kiện (còn chỗ, chưa đặt trùng bác sĩ trong cùng buổi), cấp STT kế tiếp và lưu lịch hẹn.<br>5. Màn hình hiển thị phiếu xác nhận có mã lịch hẹn, STT và giờ dự kiến. |
-| **Trường hợp ngoại lệ** | - **Buổi khám đã đủ lượt:** Hệ thống báo buổi đã đầy và gợi ý chọn buổi/ngày khác.<br>- **Đặt trùng buổi:** Bệnh nhân đã có lịch hẹn chưa hủy với cùng bác sĩ trong cùng buổi đó $\rightarrow$ hệ thống thông báo không cho đặt trùng.<br>- **Hủy lịch sau khi đặt:** Lịch hẹn chuyển sang trạng thái đã hủy, STT của những bệnh nhân khác vẫn giữ nguyên. |
+| **Mục đích** | Cho phép bệnh nhân đặt lịch linh hoạt theo Chuyên khoa, theo Bác sĩ hoặc theo Ngày khám; kiểm tra quyền lợi BHYT và cấp Số thứ tự (STT) không trùng lặp. |
+| **Tiền điều kiện** | Bệnh nhân đã đăng nhập; bác sĩ có lịch trực mở nhận bệnh trong buổi được chọn. |
+| **Hậu điều kiện** | Lịch hẹn mới ở trạng thái BOOKED được tạo kèm STT duy nhất, mã QR check-in, giờ khám dự kiến và thông báo xác nhận. |
+| **Luồng sự kiện chính** | 1. Bệnh nhân chọn một trong 3 luồng đặt lịch: Theo Chuyên khoa, Theo Bác sĩ hoặc Theo Ngày khám.<br/>2. Hệ thống trả về các buổi khám (Sáng 07:30–11:30, Chiều 13:30–17:00) còn chỉ tiêu kèm STT dự kiến tiếp theo.<br/>3. Bệnh nhân chọn buổi khám, nhập lý do khám và tùy chọn kiểm tra áp dụng mã thẻ BHYT.<br/>4. Khi xác nhận đặt lịch, hệ thống mở giao dịch cơ sở dữ liệu, khóa tuần tự ca trực của bác sĩ để kiểm tra chỉ tiêu và chặn trùng lịch cùng buổi.<br/>5. Hệ thống tăng bộ đếm STT lên 1, tính khung giờ dự kiến, lưu lịch hẹn, sinh mã QR check-in và gửi thông báo xác nhận. |
+| **Luồng sự kiện thay thế** | • 4a. Ca trực vừa đủ số lượng tối đa: Hệ thống hủy giao dịch và đề nghị bệnh nhân chọn buổi hoặc bác sĩ khác.<br/>• 4b. Bệnh nhân đã có lịch hẹn hiệu lực với cùng bác sĩ trong buổi đó: Hệ thống từ chối tạo trùng và hiển thị mã lịch hẹn hiện có.<br/>• 3a. Mã thẻ BHYT sai quy cách: Hệ thống cảnh báo thẻ không hợp lệ và cho phép sửa lại hoặc tiếp tục khám dịch vụ. |
 
-### UC-02: Tiếp đón Check-in, Đăng ký khám trực tiếp & Đo sinh hiệu
+#### UC06: Theo dõi Số thứ tự trực tiếp, Đổi lịch và Hủy lịch hẹn (giữ nguyên STT)
 
-| Thành phần | Mô tả nghiệp vụ |
+| Mục đặc tả | Nội dung chi tiết |
 | :--- | :--- |
-| **Tên Use Case** | Tiếp đón Check-in, Đăng ký bệnh nhân đến trực tiếp và Đo sinh hiệu sàng lọc |
+| **Mã & Tên Use Case** | **UC06 – Theo dõi Số thứ tự trực tiếp, Đổi lịch và Hủy lịch hẹn (giữ nguyên STT)** |
+| **Tác nhân** | Bệnh nhân |
+| **Mục đích** | Giúp bệnh nhân theo dõi STT đang phục vụ tại phòng khám để chủ động thời gian đến viện, hoặc chủ động đổi/hủy lịch khi bận đột xuất. |
+| **Tiền điều kiện** | Bệnh nhân đã đăng nhập và có lịch hẹn trong danh sách Lịch hẹn của tôi. |
+| **Hậu điều kiện** | Thông tin tiến trình STT được cập nhật; nếu đổi lịch sẽ nhận STT ở buổi mới; nếu hủy lịch sẽ chuyển trạng thái CANCELLED mà không làm xáo trộn STT của người khác. |
+| **Luồng sự kiện chính** | 1. Bệnh nhân mở trang Lịch hẹn của tôi để xem danh sách lịch sắp tới, đang khám, đã hoàn thành và đã hủy.<br/>2. Với lịch hẹn trong ngày, hệ thống hiển thị STT của bệnh nhân đối chiếu với STT đang khám hiện tại tại phòng.<br/>3. Nếu chọn Đổi lịch: Bệnh nhân chọn ngày/buổi mới còn chỗ; hệ thống hủy ca cũ và cấp STT mới ở ca đích trong cùng giao dịch.<br/>4. Nếu chọn Hủy lịch: Bệnh nhân nhập lý do hủy và xác nhận; hệ thống đổi trạng thái sang CANCELLED và giữ nguyên bộ đếm STT của buổi khám. |
+| **Luồng sự kiện thay thế** | • 3a. Lịch hẹn đã bước sang trạng thái Đang khám hoặc Hoàn thành: Hệ thống ẩn thao tác đổi/hủy để bảo vệ dữ liệu lâm sàng. |
+
+#### UC07: Quản lý Hồ sơ sức khỏe điện tử (Dị ứng, Bệnh nền, BHYT, Liên hệ khẩn cấp)
+
+| Mục đặc tả | Nội dung chi tiết |
+| :--- | :--- |
+| **Mã & Tên Use Case** | **UC07 – Quản lý Hồ sơ sức khỏe điện tử (Dị ứng, Bệnh nền, BHYT, Liên hệ khẩn cấp)** |
+| **Tác nhân** | Bệnh nhân |
+| **Mục đích** | Lưu trữ tập trung thông tin hành chính, thẻ BHYT, nhóm máu, danh sách dị ứng và bệnh lý nền để liên thông tự động sang màn hình Bác sĩ khi kê đơn. |
+| **Tiền điều kiện** | Bệnh nhân đã đăng nhập và truy cập trang Hồ sơ sức khỏe. |
+| **Hậu điều kiện** | Dữ liệu hành chính và cấu trúc JSONB dị ứng, bệnh nền, liên hệ khẩn cấp được cập nhật an toàn. |
+| **Luồng sự kiện chính** | 1. Bệnh nhân xem thông tin cá nhân, số CCCD, số thẻ BHYT, nhóm máu và người liên hệ khẩn cấp hiện tại.<br/>2. Bệnh nhân thêm hoặc cập nhật các mục Tiền sử dị ứng (tên dị nguyên, mức độ Nhẹ/Trung bình/Nặng, biểu hiện phản ứng).<br/>3. Bệnh nhân bổ sung danh sách Bệnh lý nền mạn tính kèm năm phát hiện và ghi chú điều trị.<br/>4. Hệ thống kiểm tra tính hợp lệ và lưu toàn bộ thay đổi vào hồ sơ bệnh nhân. |
+| **Luồng sự kiện thay thế** | • 4a. Định dạng số điện thoại hoặc ngày sinh chưa hợp lệ: Hệ thống thông báo cụ thể trường cần điều chỉnh. |
+
+#### UC08: Tra cứu Bệnh án điện tử đã ký số, Kết quả Cận lâm sàng và Lịch nhắc uống thuốc
+
+| Mục đặc tả | Nội dung chi tiết |
+| :--- | :--- |
+| **Mã & Tên Use Case** | **UC08 – Tra cứu Bệnh án điện tử đã ký số, Kết quả Cận lâm sàng và Lịch nhắc uống thuốc** |
+| **Tác nhân** | Bệnh nhân |
+| **Mục đích** | Cho phép bệnh nhân xem đầy đủ chẩn đoán, chỉ số sinh hiệu, kết quả xét nghiệm/chẩn đoán hình ảnh, đơn thuốc và tải lịch nhắc uống thuốc sau khi bác sĩ công bố. |
+| **Tiền điều kiện** | Bác sĩ đã công bố và ký số hồ sơ bệnh án của lượt khám. |
+| **Hậu điều kiện** | Bệnh nhân xem/in được phiếu kết quả khám, đơn thuốc điện tử và kích hoạt được lịch nhắc uống thuốc (.ics). |
+| **Luồng sự kiện chính** | 1. Bệnh nhân mở trang Kết quả khám & Đơn thuốc, chọn hồ sơ bệnh án cần tra cứu.<br/>2. Hệ thống hiển thị thông tin chứng thư ký số của bác sĩ, chỉ số sinh hiệu, chẩn đoán ICD-10, kết quả cận lâm sàng và hướng điều trị.<br/>3. Bệnh nhân chuyển sang thẻ Đơn thuốc điện tử để xem chi tiết từng thuốc, liều dùng, số ngày và lời dặn.<br/>4. Bệnh nhân có thể nhấn In phiếu kết quả hoặc Kích hoạt lịch nhắc uống thuốc theo khung giờ Sáng/Trưa/Tối. |
+| **Luồng sự kiện thay thế** | • 1a. Hồ sơ đang được bác sĩ soạn nháp chưa công bố: Hệ thống chưa hiển thị để đảm bảo tính chính xác chuyên môn. |
+
+#### UC09: Thanh toán Viện phí / Đơn thuốc qua VietQR và Xem Hóa đơn điện tử
+
+| Mục đặc tả | Nội dung chi tiết |
+| :--- | :--- |
+| **Mã & Tên Use Case** | **UC09 – Thanh toán Viện phí / Đơn thuốc qua VietQR và Xem Hóa đơn điện tử** |
+| **Tác nhân** | Bệnh nhân |
+| **Mục đích** | Hỗ trợ bệnh nhân kiểm tra chi tiết khoản thu đã khấu trừ BHYT, thực hiện thanh toán chuyển khoản VietQR hoặc đăng ký nộp tiền mặt và nhận hóa đơn điện tử. |
+| **Tiền điều kiện** | Bệnh nhân có hóa đơn Viện phí hoặc Hóa đơn Đơn thuốc ở trạng thái UNPAID hoặc PAID. |
+| **Hậu điều kiện** | Giao dịch thanh toán được ghi nhận; hóa đơn chuyển sang chờ đối soát hoặc hoàn tất kèm chứng từ Hóa đơn điện tử. |
+| **Luồng sự kiện chính** | 1. Bệnh nhân mở trang Thanh toán để xem danh sách hóa đơn tách riêng theo Viện phí khám/CLS và Đơn thuốc, kèm số tiền BHYT đồng chi trả.<br/>2. Bệnh nhân chọn một hóa đơn chưa thanh toán và chọn phương thức Chuyển khoản VietQR (hoặc Tiền mặt tại quầy).<br/>3. Hệ thống sinh mã VietQR chuẩn chứa số tài khoản bệnh viện, số tiền chính xác và nội dung chuyển khoản định danh mã hóa đơn.<br/>4. Sau khi xác nhận thanh toán, bệnh nhân có thể mở xem và tải Hóa đơn điện tử hợp lệ ngay trên cổng. |
+| **Luồng sự kiện thay thế** | • 2a. Hóa đơn đã có giao dịch đang chờ thu ngân đối soát: Hệ thống hiển thị trạng thái chờ xác nhận và không tạo giao dịch trùng. |
+
+#### UC10: Đánh giá chất lượng dịch vụ sau buổi khám
+
+| Mục đặc tả | Nội dung chi tiết |
+| :--- | :--- |
+| **Mã & Tên Use Case** | **UC10 – Đánh giá chất lượng dịch vụ sau buổi khám** |
+| **Tác nhân** | Bệnh nhân |
+| **Mục đích** | Thu thập phản hồi khách quan của người bệnh về khâu tiếp đón và bác sĩ điều trị sau khi hoàn tất lượt khám. |
+| **Tiền điều kiện** | Lượt khám của bệnh nhân đã chuyển sang trạng thái Hoàn thành (COMPLETED). |
+| **Hậu điều kiện** | Điểm đánh giá (1–5 sao) và nhận xét được lưu gắn với lượt khám, cập nhật điểm uy tín trung bình của bác sĩ. |
+| **Luồng sự kiện chính** | 1. Trên chi tiết lịch hẹn hoặc hồ sơ khám đã hoàn thành, bệnh nhân mở mục Đánh giá trải nghiệm khám.<br/>2. Bệnh nhân chấm điểm mức độ hài lòng cho khâu Tiếp đón/Điều dưỡng, Bác sĩ thăm khám và nhập nhận xét góp ý.<br/>3. Hệ thống ghi nhận đánh giá và cập nhật thống kê chất lượng phục vụ của bác sĩ tương ứng. |
+| **Luồng sự kiện thay thế** | • 1a. Lượt khám đã được đánh giá trước đó: Hệ thống hiển thị lại nội dung đánh giá đã gửi ở chế độ chỉ xem. |
+
+### Đặc tả các Use Case Phân hệ Cổng Điều dưỡng và Thu ngân (UC11 -- UC16)
+
+#### UC11: Tiếp đón Check-in mã QR và Đăng ký khám trực tiếp vãng lai (Walk-in)
+
+| Mục đặc tả | Nội dung chi tiết |
+| :--- | :--- |
+| **Mã & Tên Use Case** | **UC11 – Tiếp đón Check-in mã QR và Đăng ký khám trực tiếp vãng lai (Walk-in)** |
 | **Tác nhân** | Điều dưỡng |
-| **Mô tả tóm tắt** | Điều dưỡng xác nhận bệnh nhân đặt trước đã có mặt hoặc tạo phiếu khám tại quầy cho bệnh nhân vãng lai, sau đó đo chỉ số sinh hiệu và kiểm tra thủ tục giấy tờ trước khi vào phòng bác sĩ. |
-| **Điều kiện tiên quyết** | Điều dưỡng đã đăng nhập; phòng khám của bác sĩ đang có lịch làm việc trong buổi hiện tại. |
-| **Kết quả sau thực hiện** | Bệnh nhân chuyển sang trạng thái sẵn sàng khám; thông tin sinh hiệu và thủ tục BHYT được gắn trực tiếp vào phiếu khám. |
-| **Luồng sự kiện chính** | 1. Điều dưỡng tìm lịch hẹn của bệnh nhân theo mã hẹn, số điện thoại hoặc STT.<br>2. Với bệnh nhân đã đặt online: bấm **Check-in** để xác nhận có mặt.<br>3. Với bệnh nhân vãng lai: chọn hồ sơ (hoặc tạo nhanh thông tin bệnh nhân), chọn bác sĩ/buổi hiện tại, đánh dấu ưu tiên nếu cần để hệ thống cấp STT kế tiếp.<br>4. Điều dưỡng đo và nhập huyết áp, nhịp tim, nhiệt độ, SpO2, chiều cao, cân nặng (tự tính BMI) cùng checklist kiểm tra BHYT.<br>5. Hệ thống lưu thông tin và đưa bệnh nhân lên danh sách chờ của bác sĩ. |
-| **Trường hợp ngoại lệ** | - **Sai mã hẹn hoặc lịch đã hủy:** Hệ thống thông báo không thể check-in.<br>- **Thiếu hoặc sai định dạng chỉ số đo:** Giao diện nhắc điều dưỡng kiểm tra lại trước khi lưu. |
+| **Mục đích** | Xác nhận bệnh nhân đặt lịch trước đã có mặt tại viện và hỗ trợ cấp STT ngay tại quầy cho người bệnh đến khám trực tiếp. |
+| **Tiền điều kiện** | Điều dưỡng đã đăng nhập và mở màn hình Tiếp nhận & Sinh hiệu. |
+| **Hậu điều kiện** | Lịch hẹn chuyển sang trạng thái CHECKED_IN (hoặc phiếu khám Walk-in mới được cấp STT và check-in ngay). |
+| **Luồng sự kiện chính** | 1. Với bệnh nhân đặt trước: Điều dưỡng quét mã QR hoặc nhập mã lịch hẹn / SĐT / STT để tra cứu nhanh và nhấn Xác nhận Check-in.<br/>2. Với bệnh nhân vãng lai: Điều dưỡng mở biểu mẫu Đăng ký Walk-in, tìm hồ sơ cũ hoặc nhập thông tin bệnh nhân mới.<br/>3. Điều dưỡng chọn chuyên khoa/bác sĩ, buổi khám, đánh dấu cờ Ưu tiên (nếu là người cao tuổi, trẻ nhỏ, cấp cứu nhẹ) và xác nhận.<br/>4. Hệ thống khóa dòng ca trực cấp STT kế tiếp, đánh dấu CHECKED_IN và đưa bệnh nhân vào danh sách chờ đo sinh hiệu. |
+| **Luồng sự kiện thay thế** | • 1a. Mã lịch hẹn không tồn tại hoặc không thuộc ngày hiện tại: Hệ thống báo lỗi cụ thể để điều dưỡng kiểm tra lại phiếu hẹn.<br/>• 3a. Phòng khám đã đạt giới hạn nhận bệnh trong buổi: Hệ thống gợi ý điều phối sang bác sĩ cùng chuyên khoa còn trống. |
 
-### UC-03: Khám bệnh, Kê đơn cảnh báo dị ứng & Đặt lịch tái khám
+#### UC12: Đo chỉ số sinh hiệu Triage, Sàng lọc dị ứng/BHYT và Điều phối phòng khám
 
-| Thành phần | Mô tả nghiệp vụ |
+| Mục đặc tả | Nội dung chi tiết |
 | :--- | :--- |
-| **Tên Use Case** | Thăm khám lâm sàng, Kê đơn thuốc cảnh báo dị ứng và Đặt lịch tái khám |
+| **Mã & Tên Use Case** | **UC12 – Đo chỉ số sinh hiệu Triage, Sàng lọc dị ứng/BHYT và Điều phối phòng khám** |
+| **Tác nhân** | Điều dưỡng |
+| **Mục đích** | Ghi nhận sinh hiệu ban đầu, tự động tính BMI, phát hiện bất thường (sốt cao, tăng huyết áp), xác thực thẻ BHYT và phân luồng vào phòng khám phù hợp. |
+| **Tiền điều kiện** | Bệnh nhân đã được Check-in tại quầy tiếp đón. |
+| **Hậu điều kiện** | Dữ liệu sinh hiệu, BMI, checklist BHYT và cảnh báo dị ứng được lưu và hiển thị tức thì trên màn hình Bác sĩ. |
+| **Luồng sự kiện chính** | 1. Điều dưỡng chọn bệnh nhân đã check-in để mở phiếu Đo sinh hiệu & Sàng lọc.<br/>2. Điều dưỡng nhập huyết áp tâm thu/tâm trương, mạch, thân nhiệt, SpO2, chiều cao và cân nặng; hệ thống tự động tính chỉ số BMI.<br/>3. Điều dưỡng tích chọn danh mục kiểm tra thẻ BHYT, giấy tờ tùy thân và hỏi sàng lọc bổ sung tiền sử dị ứng thuốc.<br/>4. Nếu phòng khám ban đầu đang quá tải, điều dưỡng có thể xem tải thực tế các phòng cùng khoa và điều phối sang phòng ít chờ hơn.<br/>5. Hệ thống lưu phiếu thủ thuật điều dưỡng và đẩy hồ sơ bệnh nhân vào hàng đợi trực tiếp của bác sĩ. |
+| **Luồng sự kiện thay thế** | • 2a. Chỉ số sinh hiệu vượt ngưỡng an toàn (như nhiệt độ >= 38.0°C): Giao diện tự động gắn nhãn cảnh báo nổi bật để bác sĩ chú ý ưu tiên. |
+
+#### UC13: Tiếp nhận chỉ định và Cập nhật kết quả Cận lâm sàng (Xét nghiệm / Hình ảnh)
+
+| Mục đặc tả | Nội dung chi tiết |
+| :--- | :--- |
+| **Mã & Tên Use Case** | **UC13 – Tiếp nhận chỉ định và Cập nhật kết quả Cận lâm sàng (Xét nghiệm / Hình ảnh)** |
+| **Tác nhân** | Điều dưỡng / Kỹ thuật viên CLS |
+| **Mục đích** | Xử lý các phiếu chỉ định xét nghiệm máu, sinh hóa, X-quang, siêu âm từ bác sĩ và trả kết quả định lượng trực tiếp về phòng khám. |
+| **Tiền điều kiện** | Bác sĩ đã gửi chỉ định cận lâm sàng trong quá trình thăm khám. |
+| **Hậu điều kiện** | Phiếu CLS chuyển trạng thái COMPLETED kèm chỉ số/kết luận; bác sĩ và bệnh nhân nhận được thông báo có kết quả. |
+| **Luồng sự kiện chính** | 1. Điều dưỡng mở trang Phòng CLS & Xét nghiệm để xem danh sách các phiếu chỉ định đang chờ thực hiện.<br/>2. Điều dưỡng chọn phiếu chỉ định, cập nhật trạng thái Đang thực hiện khi lấy mẫu hoặc chụp chiếu.<br/>3. Sau khi có kết quả, điều dưỡng nhập các chỉ số xét nghiệm (kèm ngưỡng bình thường, cờ Cao/Thấp) hoặc kết luận chẩn đoán hình ảnh.<br/>4. Hệ thống lưu kết quả vào bệnh án điện tử, tự động kiểm tra nếu toàn bộ CLS của ca khám đã xong thì gửi thông báo mời bác sĩ đọc kết quả. |
+| **Luồng sự kiện thay thế** | • 3a. Thiếu kết luận hoặc giá trị chỉ số bắt buộc: Hệ thống nhắc bổ sung đầy đủ trước khi hoàn tất phiếu CLS. |
+
+#### UC14: Thực hiện Y lệnh điều trị ngoại trú và Theo dõi sinh hiệu sau xử trí
+
+| Mục đặc tả | Nội dung chi tiết |
+| :--- | :--- |
+| **Mã & Tên Use Case** | **UC14 – Thực hiện Y lệnh điều trị ngoại trú và Theo dõi sinh hiệu sau xử trí** |
+| **Tác nhân** | Điều dưỡng |
+| **Mục đích** | Quản lý thực hiện các y lệnh chăm sóc tại chỗ do bác sĩ chỉ định (như uống thuốc hạ sốt, khí dung, tiêm truyền, theo dõi tại phòng lưu) trước khi cho bệnh nhân ra về. |
+| **Tiền điều kiện** | Bác sĩ đã tạo y lệnh điều trị trên hồ sơ bệnh án của bệnh nhân. |
+| **Hậu điều kiện** | Y lệnh được ghi nhận hoàn tất kèm chỉ số sinh hiệu đo lại, thời gian thực hiện và tên điều dưỡng phụ trách. |
+| **Luồng sự kiện chính** | 1. Điều dưỡng mở màn hình Y lệnh cần thực hiện để xem các bệnh nhân đang có y lệnh chờ xử trí.<br/>2. Điều dưỡng thực hiện thuốc/thủ thuật theo đúng liều lượng và thời gian theo dõi bác sĩ yêu cầu.<br/>3. Sau thời gian theo dõi, điều dưỡng đo lại thân nhiệt/huyết áp, nhập ghi chú đáp ứng lâm sàng và xác nhận Hoàn tất y lệnh.<br/>4. Hệ thống lưu lịch sử theo dõi sinh hiệu vào hồ sơ bệnh án và cập nhật tiến trình lượt khám. |
+| **Luồng sự kiện thay thế** | • 3a. Sinh hiệu sau xử trí chưa ổn định: Điều dưỡng ghi nhận diễn biến bất thường để báo lại bác sĩ điều trị xử lý tiếp. |
+
+#### UC15: Đối soát Thu ngân nguyên tử và Cấp phát thuốc tự động trừ tồn kho
+
+| Mục đặc tả | Nội dung chi tiết |
+| :--- | :--- |
+| **Mã & Tên Use Case** | **UC15 – Đối soát Thu ngân nguyên tử và Cấp phát thuốc tự động trừ tồn kho** |
+| **Tác nhân** | Điều dưỡng (Thu ngân / Dược) |
+| **Mục đích** | Đảm bảo quy trình thu viện phí và tiền thuốc diễn ra đồng bộ, chỉ mở khóa cấp phát thuốc sau khi hóa đơn đã thanh toán và quản lý chính xác tồn kho dược. |
+| **Tiền điều kiện** | Hóa đơn đã được sinh từ bệnh án; bệnh nhân thanh toán tại quầy hoặc đã gửi xác nhận chuyển khoản VietQR. |
+| **Hậu điều kiện** | Payment chuyển CONFIRMED, Invoice chuyển PAID, Đơn thuốc chuyển PAID rồi DISPENSED, tồn kho thuốc giảm đúng số lượng cấp phát. |
+| **Luồng sự kiện chính** | 1. Tại thẻ Thu ngân & Xác nhận thanh toán, điều dưỡng kiểm tra các hóa đơn chưa thu hoặc đang chờ đối soát QR.<br/>2. Điều dưỡng nhấn Xác nhận thu tiền; hệ thống thực thi giao dịch nguyên tử cập nhật đồng thời bảng Thanh toán, Hóa đơn và mở khóa trạng thái Đơn thuốc sang Đã thanh toán.<br/>3. Tại thẻ Cấp phát thuốc (Quầy dược), điều dưỡng chọn đơn thuốc đã thanh toán, kiểm đối danh mục thuốc và nhấn Xác nhận Phát thuốc.<br/>4. Hệ thống kiểm tra tồn kho từng mặt hàng trong một giao dịch khóa dòng, trừ số lượng tồn kho, chuyển đơn sang Đã cấp thuốc và gửi thông báo cho bệnh nhân. |
+| **Luồng sự kiện thay thế** | • 1a. Chứng từ chuyển khoản QR không khớp: Điều dưỡng chọn Từ chối đối soát kèm lý do để hóa đơn quay về trạng thái UNPAID.<br/>• 3a. Hóa đơn đơn thuốc chưa thanh toán hoặc tồn kho không đủ: Hệ thống khóa thao tác phát thuốc và thông báo nguyên nhân cụ thể. |
+
+#### UC16: Điều phối Giường bệnh nội trú (Tiếp nhận nhập viện, Chuyển giường, Xuất viện)
+
+| Mục đặc tả | Nội dung chi tiết |
+| :--- | :--- |
+| **Mã & Tên Use Case** | **UC16 – Điều phối Giường bệnh nội trú (Tiếp nhận nhập viện, Chuyển giường, Xuất viện)** |
+| **Tác nhân** | Điều dưỡng |
+| **Mục đích** | Quản lý trực quan sơ đồ 200 giường bệnh theo từng chuyên khoa, xử lý yêu cầu nhập viện từ bác sĩ, chuyển giường, xuất viện và bảo trì giường. |
+| **Tiền điều kiện** | Điều dưỡng đăng nhập và mở trang Quản lý Giường bệnh. |
+| **Hậu điều kiện** | Trạng thái giường, thông tin bệnh nhân nằm giường, nhật ký lịch sử giường và tỷ lệ lấp đầy toàn viện được cập nhật tức thì. |
+| **Luồng sự kiện chính** | 1. Hệ thống hiển thị tổng quan công suất giường toàn viện và danh sách thẻ giường trực quan theo từng chuyên khoa, phòng bệnh.<br/>2. Khi xếp giường nhập viện (thủ công hoặc tự động từ phiếu chỉ định nhập viện của bác sĩ): Hệ thống kiểm tra giường trống, gắn bệnh nhân vào giường và chuyển trạng thái sang Đang sử dụng.<br/>3. Khi chuyển giường: Hệ thống thực hiện nguyên tử việc giải phóng giường cũ sang Trống và gán bệnh nhân sang giường đích.<br/>4. Khi làm thủ tục xuất viện: Hệ thống gỡ bệnh nhân khỏi giường, ghi nhận thời điểm xuất viện vào lịch sử JSONB và mở giường sẵn sàng đón bệnh nhân mới. |
+| **Luồng sự kiện thay thế** | • 2a. Giường đích đang có người nằm hoặc đang bảo trì: Hệ thống từ chối thao tác và yêu cầu chọn giường trống hợp lệ. |
+
+### Đặc tả các Use Case Phân hệ Cổng Bác sĩ (UC17 -- UC21)
+
+#### UC17: Quản lý Hàng đợi phòng khám theo Buổi và Gọi số thứ tự tiếp theo
+
+| Mục đặc tả | Nội dung chi tiết |
+| :--- | :--- |
+| **Mã & Tên Use Case** | **UC17 – Quản lý Hàng đợi phòng khám theo Buổi và Gọi số thứ tự tiếp theo** |
 | **Tác nhân** | Bác sĩ |
-| **Mô tả tóm tắt** | Bác sĩ gọi bệnh nhân theo STT, xem sinh hiệu và tiền sử dị ứng, lập bệnh án, kê đơn thuốc có cảnh báo xung đột dị ứng tự động, phát hành hóa đơn và hẹn tái khám. |
-| **Điều kiện tiên quyết** | Bác sĩ đã đăng nhập; có bệnh nhân đang chờ khám trong danh sách buổi hiện tại. |
-| **Kết quả sau thực hiện** | Hồ sơ bệnh án, đơn thuốc, hóa đơn viện phí/tiền thuốc được lưu đồng bộ; bệnh nhân nhận được thông báo kết quả khám. |
-| **Luồng sự kiện chính** | 1. Bác sĩ bấm **Gọi số tiếp theo** để mời bệnh nhân vào khám.<br>2. Màn hình hiển thị thông tin bệnh nhân, cảnh báo dị ứng nổi bật, chỉ số sinh hiệu từ điều dưỡng và lịch sử các lần khám trước.<br>3. Bác sĩ ghi nhận triệu chứng, chẩn đoán, mã bệnh, kết quả chuyên khoa và chỉ định dịch vụ cận lâm sàng.<br>4. Khi bác sĩ thêm thuốc vào đơn, hệ thống tự động đối chiếu với danh sách dị ứng và bệnh nền của bệnh nhân; nếu có nguy cơ sẽ hiện cảnh báo đỏ ngay lập tức.<br>5. Bác sĩ bấm **Công bố kết quả & Đơn thuốc**: hệ thống lưu bệnh án, tạo hóa đơn tương ứng, gửi thông báo cho bệnh nhân và hoàn tất lượt khám.<br>6. Nếu cần, bác sĩ chọn ngày và buổi tái khám để cấp luôn STT mới cho lần hẹn sau. |
-| **Trường hợp ngoại lệ** | - **Thuốc có nguy cơ gây dị ứng:** Hệ thống cảnh báo rõ tên dị nguyên trùng khớp để bác sĩ đổi thuốc an toàn hơn.<br>- **Ngày tái khám bác sĩ không trực hoặc đã đầy:** Hệ thống thông báo để chọn ngày/buổi khác. |
+| **Mục đích** | Giúp bác sĩ nắm bắt danh sách bệnh nhân chờ khám trong buổi Sáng/Chiều theo đúng trật tự ưu tiên – STT và gọi bệnh nhân kế tiếp vào phòng. |
+| **Tiền điều kiện** | Bác sĩ đã đăng nhập và có ca trực trong ngày. |
+| **Hậu điều kiện** | Bệnh nhân kế tiếp đã check-in được chuyển sang trạng thái IN_PROGRESS và nhận được thông báo mời vào phòng khám. |
+| **Luồng sự kiện chính** | 1. Bác sĩ mở màn hình Hàng đợi khám bệnh, chọn ngày và buổi trực để xem thống kê tổng lượt, đang chờ, đang khám và đã hoàn thành.<br/>2. Danh sách hiển thị rõ STT, họ tên, nhãn Ưu tiên, cảnh báo nhiệt độ sốt cao và tóm tắt tiền sử dị ứng ngay trên từng dòng.<br/>3. Bác sĩ nhấn nút Gọi số tiếp theo (hoặc chọn trực tiếp một bệnh nhân đã check-in).<br/>4. Hệ thống cập nhật bệnh nhân sang trạng thái Đang khám, cập nhật chỉ số STT đang phục vụ của phòng và phát thông báo gọi số tới Cổng Bệnh nhân. |
+| **Luồng sự kiện thay thế** | • 3a. Bệnh nhân được gọi không có mặt tại cửa phòng: Bác sĩ đánh dấu Vắng mặt (NO_SHOW) để chuyển sang gọi STT kế tiếp. |
 
-### UC-04: Thanh toán viện phí / đơn thuốc & Cấp phát thuốc
+#### UC18: Khám lâm sàng chuẩn ICD-10, Chỉ định Cận lâm sàng và Y lệnh điều trị
 
-| Thành phần | Mô tả nghiệp vụ |
+| Mục đặc tả | Nội dung chi tiết |
 | :--- | :--- |
-| **Tên Use Case** | Thanh toán hóa đơn viện phí / đơn thuốc và Xác nhận thu ngân – cấp phát thuốc |
-| **Tác nhân** | Bệnh nhân, Điều dưỡng |
-| **Mô tả tóm tắt** | Bệnh nhân thực hiện thanh toán qua chuyển khoản QR mô phỏng hoặc đăng ký đóng tiền mặt; điều dưỡng kiểm tra đối soát xác nhận thu tiền và thực hiện cấp phát thuốc. |
-| **Điều kiện tiên quyết** | Hóa đơn viện phí hoặc đơn thuốc đã được tạo ở trạng thái chưa thanh toán. |
-| **Kết quả sau thực hiện** | Hóa đơn chuyển sang đã thanh toán, mở khóa trạng thái đơn thuốc để cấp phát, trừ tồn kho thuốc và gửi thông báo biên lai cho bệnh nhân. |
-| **Luồng sự kiện chính** | 1. Bệnh nhân vào mục **Thanh toán** để xem chi tiết từng hóa đơn (phí khám/dịch vụ tách riêng với tiền thuốc).<br>2. Bệnh nhân chọn quét mã QR chuyển khoản (chuyển sang chờ đối soát) hoặc chọn đóng tiền mặt tại quầy.<br>3. Điều dưỡng/thu ngân kiểm tra giao dịch trên màn hình Thu ngân và bấm **Xác nhận thanh toán**.<br>4. Hệ thống cập nhật đồng bộ trạng thái thanh toán của hóa đơn, đơn thuốc và gửi thông báo xác nhận cho bệnh nhân.<br>5. Điều dưỡng giao thuốc cho người bệnh và xác nhận đã cấp phát trên hệ thống (tự động trừ số lượng tồn kho). |
-| **Trường hợp ngoại lệ** | - **Giao dịch chuyển khoản không hợp lệ:** Điều dưỡng có thể bấm từ chối để đưa hóa đơn về trạng thái chưa thanh toán.<br>- **Đơn thuốc chưa thanh toán hoặc thuốc hết tồn kho:** Hệ thống ngăn không cho cấp phát và thông báo rõ lý do. |
+| **Mã & Tên Use Case** | **UC18 – Khám lâm sàng chuẩn ICD-10, Chỉ định Cận lâm sàng và Y lệnh điều trị** |
+| **Tác nhân** | Bác sĩ |
+| **Mục đích** | Cho phép bác sĩ xem toàn diện tiền sử/sinh hiệu, ghi nhận triệu chứng, tra cứu mã bệnh ICD-10, gửi chỉ định xét nghiệm/chẩn đoán hình ảnh và y lệnh chăm sóc. |
+| **Tiền điều kiện** | Lượt khám đang ở trạng thái Đang khám (IN_PROGRESS). |
+| **Hậu điều kiện** | Bản nháp bệnh án điện tử được lưu; các phiếu chỉ định CLS và y lệnh điều trị được chuyển tức thì sang Cổng Điều dưỡng. |
+| **Luồng sự kiện chính** | 1. Bác sĩ mở màn hình Khám bệnh & Kê đơn; hệ thống tự động nạp hồ sơ bệnh nhân, băng cảnh báo dị ứng, bệnh nền, sinh hiệu Triage và lịch sử các lần khám trước.<br/>2. Bác sĩ nhập triệu chứng cơ năng, kết quả khám thực thể và tìm chọn mã chẩn đoán bệnh theo danh mục chuẩn ICD-10 tiếng Việt.<br/>3. Nếu cần cận lâm sàng, bác sĩ chọn các dịch vụ xét nghiệm/X-quang/siêu âm và nhấn Gửi chỉ định CLS sang phòng xét nghiệm.<br/>4. Nếu cần xử trí tại chỗ (hạ sốt, theo dõi sinh hiệu), bác sĩ lập Y lệnh điều trị để điều dưỡng thực hiện và lưu nháp bệnh án. |
+| **Luồng sự kiện thay thế** | • 3a. Kết quả CLS trả về có chỉ số bất thường: Hệ thống hiển thị nổi bật trên màn hình khám để bác sĩ bổ sung chẩn đoán xác định. |
 
-### UC-05: Quản lý giường bệnh nội trú & Xem thống kê bệnh viện
+#### UC19: Kê đơn thuốc với cơ chế Đối chiếu Cảnh báo và Chặn Dị ứng tự động
 
-| Thành phần | Mô tả nghiệp vụ |
+| Mục đặc tả | Nội dung chi tiết |
 | :--- | :--- |
-| **Tên Use Case** | Điều phối giường bệnh nội trú và Theo dõi thống kê điều hành bệnh viện |
-| **Tác nhân** | Điều dưỡng, Trưởng bệnh viện |
-| **Mô tả tóm tắt** | Điều dưỡng cập nhật tình trạng xếp giường, chuyển giường, xuất viện theo khoa; mọi thay đổi tự động cập nhật lên biểu đồ công suất giường và các thống kê của Trưởng bệnh viện. |
-| **Điều kiện tiên quyết** | Danh mục khoa, phòng và giường bệnh đã được khởi tạo; người dùng có quyền Điều dưỡng hoặc Trưởng bệnh viện. |
-| **Kết quả sau thực hiện** | Tình trạng giường và lịch sử sử dụng giường được lưu chính xác; bảng điều khiển của Trưởng bệnh viện hiển thị số liệu thời gian thực. |
-| **Luồng sự kiện chính** | 1. Điều dưỡng mở màn hình **Quản lý Giường bệnh**, chọn giường trống để nhập viện cho bệnh nhân, chuyển sang giường khác hoặc làm thủ tục xuất viện trả giường trống.<br>2. Trưởng bệnh viện mở trang **Tổng quan bệnh viện**: hệ thống tổng hợp lượt khám trong ngày, biểu đồ so sánh 7 ngày qua với 7 ngày trước, danh sách bác sĩ đang trực, bảng lịch hẹn hôm nay, tỷ lệ giường đang sử dụng theo khoa và doanh thu.<br>3. Trưởng bệnh viện có thể lọc lịch hẹn hoặc xuất báo cáo CSV phục vụ họp giao ban. |
-| **Trường hợp ngoại lệ** | - **Xếp bệnh nhân vào giường đang có người hoặc đang bảo trì:** Hệ thống từ chối và yêu cầu chọn giường trống khác. |
+| **Mã & Tên Use Case** | **UC19 – Kê đơn thuốc với cơ chế Đối chiếu Cảnh báo và Chặn Dị ứng tự động** |
+| **Tác nhân** | Bác sĩ |
+| **Mục đích** | Ngăn ngừa sai sót y khoa thông qua việc tự động đối chiếu hoạt chất/nhóm dị nguyên của từng thuốc với tiền sử dị ứng và bệnh nền của bệnh nhân ngay khi kê đơn. |
+| **Tiền điều kiện** | Bác sĩ đang lập đơn thuốc trong màn hình Khám bệnh & Kê đơn. |
+| **Hậu điều kiện** | Đơn thuốc an toàn được thiết lập đầy đủ liều lượng, tần suất, số ngày dùng và hướng dẫn sử dụng. |
+| **Luồng sự kiện chính** | 1. Bác sĩ tìm kiếm và thêm thuốc từ danh mục dược bệnh viện vào đơn thuốc điện tử.<br/>2. Ngay khi thêm thuốc, hệ thống tự động gọi bộ kiểm tra đối chiếu danh sách dị nguyên/chống chỉ định của thuốc với tiền sử dị ứng và bệnh lý nền của bệnh nhân.<br/>3. Nếu không có xung đột, bác sĩ nhập số lượng, liều dùng, số ngày uống và lời dặn cho từng thuốc.<br/>4. Hệ thống tính toán tạm tính chi phí đơn thuốc và lưu kèm hồ sơ bệnh án. |
+| **Luồng sự kiện thay thế** | • 2a. Phát hiện trùng khớp dị ứng nghiêm trọng (ví dụ kê Amoxicillin cho bệnh nhân dị ứng nặng Penicillin): Hệ thống bật hộp thoại cảnh báo đỏ và chặn kê thuốc để bác sĩ gỡ bỏ, đổi sang nhóm thuốc thay thế an toàn.<br/>• 2b. Phát hiện xung đột mức trung bình với bệnh lý nền (ví dụ kê Ibuprofen trên bệnh nhân viêm loét dạ dày): Hệ thống hiển thị băng cảnh báo vàng nhắc bác sĩ cân nhắc liều hoặc thuốc bảo vệ dạ dày. |
 
-## 2.5. Sơ đồ hoạt động và Sơ đồ tuần tự
+#### UC20: Ký số Công bố Bệnh án (tự động tách 2 Hóa đơn trừ BHYT), Hẹn tái khám và Chỉ định nhập viện
 
-### 2.5.1. Sơ đồ hoạt động — Quy trình khám chữa bệnh khép kín tại An Tâm
+| Mục đặc tả | Nội dung chi tiết |
+| :--- | :--- |
+| **Mã & Tên Use Case** | **UC20 – Ký số Công bố Bệnh án (tự động tách 2 Hóa đơn trừ BHYT), Hẹn tái khám và Chỉ định nhập viện** |
+| **Tác nhân** | Bác sĩ |
+| **Mục đích** | Hoàn tất quy trình khám bằng chữ ký số khóa bệnh án EMR, đồng bộ sinh hóa đơn viện phí & đơn thuốc đã khấu trừ BHYT, đồng thời hỗ trợ đặt lịch tái khám hoặc yêu cầu nhập viện. |
+| **Tiền điều kiện** | Bác sĩ đã nhập chẩn đoán xác định và đơn thuốc không còn cảnh báo dị ứng nghiêm trọng bị chặn. |
+| **Hậu điều kiện** | EMR chuyển PUBLISHED kèm chữ ký số và khóa chỉnh sửa; 2 hóa đơn (HOSPITAL_FEE & PRESCRIPTION) được sinh tự động; lượt khám hoàn tất và gửi thông báo cho bệnh nhân. |
+| **Luồng sự kiện chính** | 1. Bác sĩ rà soát toàn bộ chẩn đoán, kết quả CLS, hướng điều trị, đơn thuốc và tùy chọn chỉ định Nhập viện nội trú hoặc chọn ngày Hẹn tái khám.<br/>2. Bác sĩ nhấn nút Công bố & Gửi kết quả • Ký số.<br/>3. Trong một giao dịch nguyên tử, hệ thống gắn chứng thư ký số bác sĩ, khóa chỉnh sửa bệnh án, chốt đơn thuốc ở trạng thái chờ thanh toán.<br/>4. Hệ thống tự động tổng hợp phí khám + phí dịch vụ CLS thành Hóa đơn Viện phí và tổng tiền thuốc thành Hóa đơn Đơn thuốc, áp dụng tỷ lệ khấu trừ BHYT (nếu có).<br/>5. Hệ thống chuyển trạng thái lịch khám sang Hoàn thành (hoặc chuyển bàn giao y lệnh) và gửi thông báo kết quả khám cùng hóa đơn tới bệnh nhân. |
+| **Luồng sự kiện thay thế** | • 1a. Bác sĩ đặt lịch tái khám cho bệnh nhân: Hệ thống cấp sẵn STT ở ngày/buổi hẹn tái khám với loại lịch FOLLOW_UP.<br/>• 1b. Bác sĩ bật chỉ định nhập viện nội trú: Hệ thống sinh phiếu yêu cầu nhập viện chuyển sang màn hình Quản lý Giường bệnh của Điều dưỡng. |
 
-```mermaid
-flowchart TD
-    Start(["Bắt đầu"]) --> Mode{"Hình thức đến khám?"}
-    Mode -- "Đặt lịch trước" --> Flow["Chọn theo Chuyên khoa,\nBác sĩ hoặc Ngày"]
-    Flow --> PickSession["Chọn Bác sĩ và Buổi Sáng/Chiều"]
-    PickSession --> IssueSTT["Hệ thống cấp STT và Mã hẹn"]
-    IssueSTT --> Checkin["Đến viện -> Điều dưỡng Check-in"]
+#### UC21: Quản lý Lịch làm việc cá nhân theo Buổi (Sáng/Chiều)
 
-    Mode -- "Đến trực tiếp" --> Walkin["Điều dưỡng đăng ký tại quầy\nvà cấp STT kế tiếp"]
-    Walkin --> Triage
-    Checkin --> Triage["Đo sinh hiệu & Kiểm tra BHYT"]
+| Mục đặc tả | Nội dung chi tiết |
+| :--- | :--- |
+| **Mã & Tên Use Case** | **UC21 – Quản lý Lịch làm việc cá nhân theo Buổi (Sáng/Chiều)** |
+| **Tác nhân** | Bác sĩ |
+| **Mục đích** | Cho phép bác sĩ xem lịch trực trong tuần/tháng, đăng ký ca trực mới hoặc điều chỉnh hạn mức số lượt khám tối đa mỗi buổi. |
+| **Tiền điều kiện** | Bác sĩ đã đăng nhập và mở trang Lịch làm việc. |
+| **Hậu điều kiện** | Thông tin ca trực, thời lượng khám trung bình và giới hạn số bệnh nhân mỗi buổi được cập nhật trên lịch trống công khai. |
+| **Luồng sự kiện chính** | 1. Bác sĩ xem danh sách các buổi trực Sáng/Chiều đã được phân công kèm số lượng bệnh nhân đã đặt hiện tại.<br/>2. Bác sĩ tạo buổi trực mới hoặc chỉnh sửa giới hạn lượt khám tối đa, thời gian trung bình mỗi ca và trạng thái Mở nhận bệnh.<br/>3. Hệ thống kiểm tra ràng buộc (không cho giảm chỉ tiêu xuống thấp hơn số lịch đã đặt) và lưu cấu hình ca trực. |
+| **Luồng sự kiện thay thế** | • 3a. Bác sĩ muốn tạm đóng ca trực đã có bệnh nhân đặt hẹn: Hệ thống cảnh báo số lịch hẹn hiện hữu để phối hợp điều dưỡng chuyển lịch trước. |
 
-    Triage --> Queue["Chờ gọi tại phòng khám theo STT"]
-    Queue --> CallNext["Bác sĩ gọi số tiếp theo"]
-    CallNext --> Exam["Thăm khám & Chỉ định xét nghiệm"]
-    Exam --> Prescribe["Kê đơn thuốc"]
-    Prescribe --> AllergyCheck{"Trùng dị ứng thuốc?"}
-    AllergyCheck -- "Có" --> Warn["Hiện cảnh báo đỏ -> Đổi thuốc khác"]
-    Warn --> Prescribe
-    AllergyCheck -- "Không" --> Publish["Công bố kết quả, Lập hóa đơn & Gửi thông báo"]
+### Đặc tả các Use Case Phân hệ Cổng Giám đốc Bệnh viện (UC22 -- UC25)
 
-    Publish --> Pay["Bệnh nhân thanh toán QR hoặc Tiền mặt"]
-    Pay --> ConfirmPay["Điều dưỡng xác nhận đã thu tiền"]
-    ConfirmPay --> Dispense["Cấp phát thuốc cho bệnh nhân"]
-    Dispense --> NextStep{"Bước tiếp theo?"}
-    NextStep -- "Cần tái khám" --> FollowUp["Đặt lịch tái khám & Cấp STT mới"]
-    NextStep -- "Cần nhập viện" --> Admit["Điều dưỡng xếp giường theo khoa"]
-    NextStep -- "Hoàn tất" --> Done(["Kết thúc lượt khám"])
-    FollowUp --> Done
-    Admit --> Done
-```
+#### UC22: Giám sát Bảng điều khiển KPI thời gian thực, Biểu đồ 7 ngày và Công suất giường
 
-### 2.5.2. Sơ đồ tuần tự — Đặt lịch khám theo buổi & Cấp STT
+| Mục đặc tả | Nội dung chi tiết |
+| :--- | :--- |
+| **Mã & Tên Use Case** | **UC22 – Giám sát Bảng điều khiển KPI thời gian thực, Biểu đồ 7 ngày và Công suất giường** |
+| **Tác nhân** | Giám đốc Bệnh viện (Quản trị) |
+| **Mục đích** | Cung cấp bức tranh điều hành toàn viện theo thời gian thực về lưu lượng khám, tiến độ lịch hẹn, nhân sự trực, tỷ lệ lấp đầy giường nội trú và cơ cấu doanh thu. |
+| **Tiền điều kiện** | Giám đốc Bệnh viện đã đăng nhập vào Cổng Quản trị (/admin). |
+| **Hậu điều kiện** | Toàn bộ thẻ chỉ số KPI, biểu đồ so sánh 7 ngày, danh sách bác sĩ trực và biểu đồ công suất giường hiển thị chính xác theo ngày chọn. |
+| **Luồng sự kiện chính** | 1. Giám đốc mở trang Tổng quan bệnh viện và chọn ngày cần giám sát (mặc định là ngày hiện tại).<br/>2. Hệ thống tổng hợp trực tiếp từ cơ sở dữ liệu 4 chỉ số KPI: Lượt khám hôm nay (% tăng giảm so với hôm qua), Tiến độ lịch hẹn, Số bác sĩ đang trực và Tỷ lệ sử dụng giường nội trú.<br/>3. Hệ thống hiển thị biểu đồ xu hướng lượt khám 7 ngày gần nhất so sánh với 7 ngày tuần trước, biểu đồ công suất giường theo từng khoa và tổng hợp doanh thu Viện phí/Thuốc. |
+| **Luồng sự kiện thay thế** | • 1a. Ngày được chọn chưa phát sinh lượt khám: Các thẻ KPI hiển thị giá trị 0 rõ ràng mà không gây lỗi biểu đồ. |
 
-```mermaid
-sequenceDiagram
-    actor Patient as "Bệnh nhân"
-    participant System as "Hệ thống An Tâm"
+#### UC23: Quản trị Cơ sở vật chất (Khoa, Phòng, Giường) và Đội ngũ Nhân sự, Lịch trực
 
-    Patient->>System: "Chọn cách đặt lịch (Chuyên khoa / Bác sĩ / Ngày)"
-    System-->>Patient: "Hiển thị danh sách bác sĩ, buổi Sáng/Chiều và số lượt còn trống"
-    Patient->>System: "Chọn bác sĩ, ngày, buổi khám, nhập lý do và bấm Xác nhận"
-    System->>System: "Kiểm tra điều kiện còn lượt và chưa đặt trùng buổi"
-    alt "Buổi khám đã đủ lượt hoặc bị trùng lịch"
-        System-->>Patient: "Thông báo buổi đã đầy hoặc đã đặt lịch, gợi ý chọn buổi khác"
-    else "Hợp lệ và còn lượt"
-        System->>System: "Cấp STT kế tiếp và tính giờ khám dự kiến"
-        System-->>Patient: "Hiển thị phiếu hẹn kèm STT, mã check-in và gửi thông báo xác nhận"
-    end
-```
+| Mục đặc tả | Nội dung chi tiết |
+| :--- | :--- |
+| **Mã & Tên Use Case** | **UC23 – Quản trị Cơ sở vật chất (Khoa, Phòng, Giường) và Đội ngũ Nhân sự, Lịch trực** |
+| **Tác nhân** | Giám đốc Bệnh viện |
+| **Mục đích** | Quản lý đồng bộ cơ cấu tổ chức chuyên khoa, phòng chức năng, danh mục 200 giường bệnh cùng hồ sơ bác sĩ, điều dưỡng và phân công lịch trực toàn viện. |
+| **Tiền điều kiện** | Giám đốc đã đăng nhập và mở mục Khoa & Phòng hoặc Bác sĩ & Điều dưỡng. |
+| **Hậu điều kiện** | Thông tin chuyên khoa, phòng khám, giường bệnh, tài khoản nhân sự y tế và lịch phân ca được cập nhật nhất quán. |
+| **Luồng sự kiện chính** | 1. Tại trang Khoa & Phòng: Giám đốc thêm mới hoặc cập nhật thông tin Chuyên khoa (mã khoa, vị trí, đơn giá khám chuẩn), Phòng khám/Buồng bệnh và danh sách Giường bệnh.<br/>2. Tại trang Bác sĩ & Điều dưỡng: Giám đốc tạo hồ sơ bác sĩ/điều dưỡng mới gắn với chuyên khoa, phòng khám hoặc điều chỉnh trạng thái công tác.<br/>3. Tại thẻ Lịch trực: Giám đốc lập lịch trực hàng loạt theo khoảng ngày và buổi Sáng/Chiều cho các bác sĩ trong viện.<br/>4. Hệ thống kiểm tra ràng buộc toàn vẹn khóa ngoại và ghi nhận nhật ký thao tác quản trị (AuditLog). |
+| **Luồng sự kiện thay thế** | • 1a. Yêu cầu xóa chuyên khoa hoặc giường đang có dữ liệu khám/bệnh nhân nội trú: Hệ thống chặn xóa vật lý và chuyển sang chế độ ngưng kích hoạt an toàn. |
 
-### 2.5.3. Sơ đồ tuần tự — Khám bệnh, Cảnh báo dị ứng & Công bố kết quả
+#### UC24: Quản trị Danh mục Thuốc (kèm Dị nguyên chống chỉ định) và Dịch vụ kỹ thuật
 
-```mermaid
-sequenceDiagram
-    actor Doctor as "Bác sĩ"
-    participant System as "Hệ thống An Tâm"
-    actor Patient as "Bệnh nhân"
+| Mục đặc tả | Nội dung chi tiết |
+| :--- | :--- |
+| **Mã & Tên Use Case** | **UC24 – Quản trị Danh mục Thuốc (kèm Dị nguyên chống chỉ định) và Dịch vụ kỹ thuật** |
+| **Tác nhân** | Giám đốc Bệnh viện |
+| **Mục đích** | Duy trì bảng giá, số lượng tồn kho, dữ liệu hoạt chất/dị nguyên chống chỉ định của kho thuốc và danh mục dịch vụ khám, xét nghiệm, chẩn đoán hình ảnh. |
+| **Tiền điều kiện** | Giám đốc truy cập trang Danh mục Thuốc & Dịch vụ (/admin/catalog). |
+| **Hậu điều kiện** | Danh mục thuốc và dịch vụ kỹ thuật được cập nhật, phục vụ tức thì cho nghiệp vụ kê đơn cảnh báo dị ứng và tính viện phí. |
+| **Luồng sự kiện chính** | 1. Giám đốc chuyển đổi giữa hai phân mục Kho Thuốc và Dịch vụ & Xét nghiệm, sử dụng ô tìm kiếm hoặc bộ lọc nhóm dịch vụ.<br/>2. Khi thêm/sửa thuốc: Giám đốc nhập mã thuốc, tên thương mại, hoạt chất gốc, đơn vị, đơn giá, tồn kho và danh sách dị nguyên/bệnh lý chống chỉ định.<br/>3. Khi thêm/sửa dịch vụ kỹ thuật: Giám đốc nhập mã dịch vụ, tên dịch vụ, phân nhóm (Khám, Xét nghiệm, Chẩn đoán hình ảnh, Thủ thuật), khoa phụ trách và đơn giá.<br/>4. Hệ thống lưu dữ liệu chuẩn hóa và ghi nhật ký thay đổi danh mục. |
+| **Luồng sự kiện thay thế** | • 2a. Mã thuốc hoặc mã dịch vụ bị trùng: Hệ thống cảnh báo mã đã tồn tại và yêu cầu nhập mã định danh khác. |
 
-    Doctor->>System: "Bấm Gọi số tiếp theo theo STT"
-    System-->>Doctor: "Hiển thị hồ sơ bệnh nhân, sinh hiệu từ điều dưỡng và tiền sử dị ứng"
-    Doctor->>System: "Ghi triệu chứng, chẩn đoán, chỉ định xét nghiệm và chọn thuốc kê đơn"
-    System->>System: "Đối chiếu thuốc với tiền sử dị ứng và bệnh nền của bệnh nhân"
-    opt "Phát hiện thuốc có nguy cơ gây dị ứng"
-        System-->>Doctor: "Hiển thị cảnh báo đỏ để bác sĩ điều chỉnh sang thuốc an toàn"
-    end
-    Doctor->>System: "Bấm Công bố kết quả khám & Đơn thuốc"
-    System->>System: "Lưu bệnh án, lập hóa đơn viện phí/tiền thuốc và hoàn tất lượt khám"
-    System-->>Doctor: "Xác nhận đã công bố & mở tùy chọn Hẹn tái khám"
-    System-->>Patient: "Gửi thông báo có kết quả khám và đơn thuốc mới"
-```
+#### UC25: Tra cứu Hồ sơ toàn viện và Xuất Báo cáo thống kê CSV
 
-### 2.5.4. Sơ đồ tuần tự — Thanh toán & Xác nhận cấp phát thuốc
+| Mục đặc tả | Nội dung chi tiết |
+| :--- | :--- |
+| **Mã & Tên Use Case** | **UC25 – Tra cứu Hồ sơ toàn viện và Xuất Báo cáo thống kê CSV** |
+| **Tác nhân** | Giám đốc Bệnh viện |
+| **Mục đích** | Cho phép ban giám đốc tra cứu chéo toàn bộ lịch hẹn, danh sách bệnh nhân, hồ sơ bệnh án điện tử và trích xuất dữ liệu thống kê ra tệp CSV phục vụ báo cáo quản trị. |
+| **Tiền điều kiện** | Giám đốc truy cập các trang Lịch hẹn, Bệnh nhân, Hồ sơ bệnh án hoặc Báo cáo & Doanh thu. |
+| **Hậu điều kiện** | Kết quả tra cứu phân trang hiển thị chính xác; tệp báo cáo CSV mã hóa UTF-8 (có BOM) được tải về máy tính. |
+| **Luồng sự kiện chính** | 1. Giám đốc lọc và tìm kiếm lịch hẹn toàn viện, xem hồ sơ chi tiết từng bệnh nhân (lịch sử khám, bệnh án, hóa đơn) hoặc tra cứu bệnh án theo khoa/bác sĩ/khoảng ngày.<br/>2. Tại trang Báo cáo & Doanh thu, Giám đốc chọn khoảng thời gian thống kê để xem biểu đồ cơ cấu nguồn thu.<br/>3. Giám đốc chọn loại báo cáo cần trích xuất (Lượt khám & Lịch hẹn, Doanh thu & Hóa đơn, Công suất Giường bệnh hoặc Hồ sơ Bệnh nhân) và nhấn Xuất CSV.<br/>4. Hệ thống truy vấn dữ liệu thực, kết xuất luồng tệp CSV chuẩn tiếng Việt UTF-8 mở trực tiếp trên Microsoft Excel và tải xuống trình duyệt. |
+| **Luồng sự kiện thay thế** | • 3a. Khoảng ngày chọn không có bản ghi phát sinh: Hệ thống vẫn xuất tệp CSV hợp lệ chứa dòng tiêu đề cột chuẩn. |
 
-```mermaid
-sequenceDiagram
-    actor Patient as "Bệnh nhân"
-    participant System as "Hệ thống An Tâm"
-    actor Nurse as "Điều dưỡng / Thu ngân"
+## 2.4. Đặc tả các yêu cầu phi chức năng
 
-    Patient->>System: "Chọn hóa đơn viện phí hoặc đơn thuốc để thanh toán"
-    Patient->>System: "Chọn phương thức (Chuyển khoản QR hoặc Tiền mặt tại quầy)"
-    System-->>Patient: "Hiển thị mã QR chuyển khoản / ghi nhận hóa đơn chờ xác nhận"
-
-    Nurse->>System: "Kiểm tra khoản thu và bấm Xác nhận đã thanh toán"
-    System->>System: "Cập nhật hóa đơn Đã thanh toán và mở khóa đơn thuốc"
-    System-->>Patient: "Gửi thông báo biên lai đã thanh toán thành công"
-    System-->>Nurse: "Cho phép thực hiện cấp phát thuốc cho người bệnh"
-    Nurse->>System: "Xác nhận đã giao thuốc cho bệnh nhân"
-    System-->>Nurse: "Cập nhật hoàn tất cấp phát và trừ tồn kho thuốc"
-```
+- **Toàn vẹn dữ liệu và Xử lý tương tranh:** Đảm bảo không cấp trùng Số thứ tự khi đặt lịch đồng thời cao điểm; mọi nghiệp vụ tài chính – dược phẩm – giường bệnh đều thực thi trong giao dịch nguyên tử ACID.
+- **Bảo mật và Kiểm soát truy cập:** Mật khẩu băm `bcrypt`, phiên làm việc ký số `JWT` kết hợp phân quyền `RBAC` chặt chẽ cho 4 vai trò; hồ sơ bệnh án sau công bố được gắn chứng thư ký số bác sĩ và khóa chỉnh sửa.
+- **Tính khả dụng và Trải nghiệm đa thiết bị:** Giao diện chuẩn y tế tương phản cao, thích ứng mượt mà trên cả Desktop tại bệnh viện và điện thoại di động của người bệnh; thời gian phản hồi API trung bình dưới 300 ms.
+- **Khả năng đóng gói và Mở rộng:** Triển khai đồng nhất cụm 5 dịch vụ bằng một lệnh Docker Compose (`postgres`, `minio`, `orthanc`, `backend`, `frontend`).
 
 ---
 
-# Chương 3: Thiết kế Kiến trúc & Cơ sở dữ liệu
+# CHƯƠNG 3. PHÂN TÍCH HỆ THỐNG
 
-## 3.1. Kiến trúc tổng thể hệ thống
+## 3.1. Phân tích lớp nghiệp vụ theo mô hình Boundary – Control – Entity
 
-Hệ thống được tổ chức theo mô hình **3 tầng rõ ràng**:
-
-```mermaid
-flowchart LR
-    subgraph ClientLayer["Tầng Giao diện (React + Tailwind CSS)"]
-        UI_PUB["Trang Đăng nhập & Tra cứu"]
-        UI_PAT["Cổng Bệnh nhân (Mobile & Desktop)"]
-        UI_DOC["Cổng Bác sĩ"]
-        UI_NUR["Cổng Điều dưỡng"]
-        UI_ADM["Cổng Trưởng bệnh viện"]
-    end
-
-    subgraph ApiLayer["Tầng Xử lý Nghiệp vụ (Node.js + Express)"]
-        MW["Kiểm tra đăng nhập, Phân quyền & Dữ liệu đầu vào"]
-        SVC_STT["Xử lý Đặt lịch & Cấp STT theo buổi"]
-        SVC_CLINIC["Xử lý Khám bệnh & Cảnh báo dị ứng"]
-        SVC_BILL["Xử lý Thanh toán & Cấp phát thuốc"]
-        SVC_ADMIN["Xử lý Giường bệnh & Thống kê Dashboard"]
-    end
-
-    subgraph DataLayer["Tầng Dữ liệu (PostgreSQL 16)"]
-        PG_REL["17 Bảng quan hệ chuẩn hóa"]
-        PG_JSONB["12 Cột JSONB linh hoạt + Chỉ mục tìm kiếm nhanh"]
-        PG_LOCK["Cơ chế khóa chống trùng STT & Toàn vẹn giao dịch"]
-    end
-
-    ClientLayer -- "Trao đổi dữ liệu JSON bảo mật" --> MW
-    MW --> SVC_STT
-    MW --> SVC_CLINIC
-    MW --> SVC_BILL
-    MW --> SVC_ADMIN
-    SVC_STT --> PG_REL
-    SVC_CLINIC --> PG_JSONB
-    SVC_BILL --> PG_LOCK
-    SVC_ADMIN --> PG_REL
-```
-
-1. **Tầng Giao diện:** Hiển thị trực quan cho từng vai trò, hỗ trợ cả máy tính và điện thoại. Mọi phép tính quan trọng (cấp số thứ tự, kiểm tra dị ứng thuốc, tổng tiền hóa đơn, đối soát thu tiền) đều được xử lý ở máy chủ để bảo đảm an toàn.
-2. **Tầng Xử lý Nghiệp vụ:** Kiểm tra danh tính và vai trò trước mọi thao tác; các bước lưu nhiều bảng cùng lúc (như công bố bệnh án + sinh hóa đơn, xác nhận thanh toán + mở khóa đơn thuốc) được thực hiện trọn gói trong một giao dịch.
-3. **Tầng Dữ liệu:** Sử dụng **PostgreSQL 16** với **17 bảng nghiệp vụ** kết hợp **12 cột JSONB** giúp cấu trúc gọn nhẹ mà vẫn bảo đảm tính chặt chẽ và toàn vẹn dữ liệu.
-
-## 3.2. Sơ đồ Thực thể – Liên kết (ERD) theo phân hệ
-
-Để dễ quan sát, đối chiếu và trình bày báo cáo, sơ đồ ERD của 17 bảng dữ liệu được chia nhỏ thành **4 sơ đồ theo từng phân hệ nghiệp vụ**:
-
-### 3.2.1. Phân hệ Tài khoản, Hồ sơ & Thông báo
-
-```mermaid
-erDiagram
-    users {
-        uuid id PK
-        string email UK
-        string full_name
-        string phone
-        string role
-        boolean is_active
-    }
-    patients {
-        uuid id PK
-        uuid user_id FK
-        string patient_code UK
-        date date_of_birth
-        string blood_type
-        json allergies
-        json chronic_conditions
-        json emergency_contact
-    }
-    doctors {
-        uuid id PK
-        uuid user_id FK
-        string doctor_code UK
-        string specialty
-        int consultation_fee
-        boolean is_on_duty
-    }
-    nurses {
-        uuid id PK
-        uuid user_id FK
-        string nurse_code UK
-        string shift
-    }
-    notifications {
-        uuid id PK
-        uuid user_id FK
-        string title
-        string type
-        json payload
-        boolean is_read
-    }
-    audit_logs {
-        uuid id PK
-        uuid actor_user_id FK
-        string action
-        string entity_type
-        json metadata
-    }
-
-    users ||--o| patients : "tạo hồ sơ bệnh nhân"
-    users ||--o| doctors : "tạo hồ sơ bác sĩ"
-    users ||--o| nurses : "tạo hồ sơ điều dưỡng"
-    users ||--o{ notifications : "nhận thông báo"
-    users ||--o{ audit_logs : "ghi nhận thao tác"
-```
-
-### 3.2.2. Phân hệ Tổ chức Khoa, Phòng khám & Giường bệnh
-
-```mermaid
-erDiagram
-    departments {
-        uuid id PK
-        string code UK
-        string name
-        int consultation_fee
-    }
-    rooms {
-        uuid id PK
-        string code UK
-        string name
-        string room_type
-        uuid department_id FK
-    }
-    beds {
-        uuid id PK
-        string bed_number UK
-        uuid room_id FK
-        uuid department_id FK
-        string status
-        uuid current_patient_id FK
-        json assignment_history
-    }
-    doctors {
-        uuid id PK
-        uuid department_id FK
-        uuid room_id FK
-        string specialty
-    }
-    nurses {
-        uuid id PK
-        uuid department_id FK
-        string shift
-    }
-    patients {
-        uuid id PK
-        string patient_code UK
-    }
-
-    departments ||--o{ rooms : "gồm các phòng"
-    departments ||--o{ beds : "quản lý giường"
-    departments ||--o{ doctors : "quản lý bác sĩ"
-    departments ||--o{ nurses : "phân công điều dưỡng"
-    rooms ||--o{ doctors : "phòng khám trực"
-    rooms ||--o{ beds : "chứa giường bệnh"
-    patients ||--o| beds : "đang nằm giường"
-```
-
-### 3.2.3. Phân hệ Lịch trực, Đặt lịch (STT) & Khám chữa bệnh
-
-```mermaid
-erDiagram
-    doctor_schedules {
-        uuid id PK
-        uuid doctor_id FK
-        date schedule_date
-        string session
-        int max_patients
-        int last_queue_number
-        boolean is_available
-    }
-    appointments {
-        uuid id PK
-        string appointment_code UK
-        uuid patient_id FK
-        uuid doctor_id FK
-        uuid department_id FK
-        uuid schedule_id FK
-        date appointment_date
-        string session
-        int queue_number
-        string status
-        json triage_data
-    }
-    medical_records {
-        uuid id PK
-        string record_code UK
-        uuid appointment_id FK
-        uuid patient_id FK
-        uuid doctor_id FK
-        string diagnosis
-        string icd_code
-        json specialty_results
-        string status
-    }
-    prescriptions {
-        uuid id PK
-        string prescription_code UK
-        uuid medical_record_id FK
-        uuid patient_id FK
-        uuid doctor_id FK
-        json items
-        json allergy_warnings
-        int total_amount
-        string status
-    }
-    patients {
-        uuid id PK
-        string patient_code UK
-    }
-    doctors {
-        uuid id PK
-        string doctor_code UK
-    }
-
-    doctors ||--o{ doctor_schedules : "mở ca sáng/chiều"
-    doctor_schedules ||--o{ appointments : "cấp STT trong buổi"
-    patients ||--o{ appointments : "đặt lịch khám"
-    doctors ||--o{ appointments : "phụ trách khám"
-    appointments ||--o| medical_records : "tạo bệnh án"
-    patients ||--o{ medical_records : "sở hữu bệnh án"
-    doctors ||--o{ medical_records : "lập bệnh án"
-    medical_records ||--o| prescriptions : "kèm đơn thuốc"
-```
-
-### 3.2.4. Phân hệ Thanh toán, Cấp phát thuốc & Danh mục Dịch vụ
-
-```mermaid
-erDiagram
-    invoices {
-        uuid id PK
-        string invoice_code UK
-        uuid patient_id FK
-        uuid appointment_id FK
-        uuid prescription_id FK
-        string invoice_type
-        json items
-        int total_amount
-        string status
-    }
-    payments {
-        uuid id PK
-        string payment_code UK
-        uuid invoice_id FK
-        uuid patient_id FK
-        int amount
-        string method
-        string status
-        uuid confirmed_by_nurse_id FK
-    }
-    prescriptions {
-        uuid id PK
-        string prescription_code UK
-        string status
-        uuid dispensed_by_nurse_id FK
-    }
-    medicines {
-        uuid id PK
-        string code UK
-        string name
-        int unit_price
-        int stock_quantity
-        json contraindications
-    }
-    services {
-        uuid id PK
-        string code UK
-        string name
-        string category
-        int unit_price
-        uuid department_id FK
-    }
-    nurses {
-        uuid id PK
-        string nurse_code UK
-    }
-
-    invoices ||--o{ payments : "thanh toán qua"
-    prescriptions ||--o| invoices : "tạo hóa đơn thuốc"
-    nurses ||--o{ payments : "xác nhận thu ngân"
-    nurses ||--o{ prescriptions : "cấp phát thuốc"
-    medicines ||..o{ prescriptions : "tham chiếu khi kê đơn"
-    services ||..o{ invoices : "tham chiếu khi tính phí"
-```
-
-## 3.3. Mô tả chi tiết 17 bảng dữ liệu
-
-Hệ thống tổ chức cơ sở dữ liệu gồm **17 bảng nghiệp vụ** trên PostgreSQL 16, chia thành 5 phân hệ dữ liệu:
-
-### Nhóm 1: Tài khoản, Tổ chức & Cơ sở vật chất (4 bảng)
-| Tên bảng | Ý nghĩa | Thông tin chính lưu trữ |
-| :--- | :--- | :--- |
-| `users` | Tài khoản đăng nhập | Email, mật khẩu đã mã hóa, họ tên, số điện thoại, vai trò (`Bệnh nhân`, `Bác sĩ`, `Điều dưỡng`, `Quản lý`), trạng thái hoạt động. |
-| `departments` | Chuyên khoa | Mã khoa, tên khoa (Nội tổng quát, Tim mạch, Nhi khoa, Da liễu, Ngoại khoa...), vị trí, mức phí khám mặc định. |
-| `rooms` | Phòng khám & Phòng bệnh | Mã phòng, tên phòng (Phòng 201, Phòng 305, Phòng 102...), loại phòng (phòng khám, phòng nội trú, phòng xét nghiệm...), thuộc khoa nào. |
-| `beds` | Giường bệnh nội trú | Số giường, thuộc phòng/khoa nào, trạng thái (`Trống`, `Đang sử dụng`, `Bảo trì`), bệnh nhân đang nằm (mỗi bệnh nhân chỉ nằm tối đa 1 giường), và **lịch sử nhập/chuyển/xuất giường dạng JSON**. |
-
-### Nhóm 2: Hồ sơ người bệnh & Nhân sự (3 bảng)
-| Tên bảng | Ý nghĩa | Thông tin chính lưu trữ |
-| :--- | :--- | :--- |
-| `patients` | Hồ sơ bệnh nhân | Mã bệnh nhân (`BN-08250`), ngày sinh, giới tính, địa chỉ, CCCD, số BHYT, nhóm máu, **danh sách dị ứng (JSON)**, **bệnh nền (JSON)**, **người liên hệ khẩn cấp (JSON)**. |
-| `doctors` | Hồ sơ bác sĩ | Mã bác sĩ, chuyên khoa, phòng trực chính, học vị, số năm kinh nghiệm, phí khám, trạng thái đang trực. |
-| `nurses` | Hồ sơ điều dưỡng | Mã điều dưỡng, khoa công tác, ca trực. |
-
-### Nhóm 3: Lịch trực & Đặt lịch khám (2 bảng)
-| Tên bảng | Ý nghĩa | Thông tin chính lưu trữ |
-| :--- | :--- | :--- |
-| `doctor_schedules` | Lịch trực theo buổi | Bác sĩ, ngày trực, buổi (`Sáng`/`Chiều`), giờ bắt đầu–kết thúc, số lượt tối đa/buổi, thời lượng khám TB, bộ đếm STT cao nhất đã cấp, trạng thái mở/khóa buổi. |
-| `appointments` | Lịch hẹn & Hàng đợi | Mã lịch hẹn, bệnh nhân, bác sĩ, khoa, ngày khám, buổi (`Sáng`/`Chiều`), **Số thứ tự (`STT`)**, giờ dự kiến, hình thức đặt (`Online`/`Vãng lai`/`Tái khám`), luồng đặt, trạng thái, lý do khám, và **dữ liệu sàng lọc Triage của điều dưỡng dạng JSON**. |
-
-### Nhóm 4: Khám bệnh, Danh mục Thuốc & Dịch vụ (4 bảng)
-| Tên bảng | Ý nghĩa | Thông tin chính lưu trữ |
-| :--- | :--- | :--- |
-| `medical_records` | Hồ sơ kết quả khám | Mã hồ sơ, gắn với 1 lịch hẹn, triệu chứng, chẩn đoán, mã bệnh ICD-10, ghi chú lâm sàng, hướng điều trị, **kết quả chuyên khoa & xét nghiệm cận lâm sàng (JSON)**, trạng thái nháp/đã công bố. |
-| `medicines` | Danh mục thuốc | Mã thuốc, tên thuốc, hoạt chất, đơn vị tính, đơn giá, số lượng tồn kho, dạng bào chế, **thông tin chống chỉ định & dị nguyên (JSON)**. |
-| `services` | Danh mục dịch vụ y tế | Mã dịch vụ, tên dịch vụ (Khám chuyên khoa, Xét nghiệm máu, Siêu âm, Điện tâm đồ...), đơn giá. |
-| `prescriptions` | Đơn thuốc | Mã đơn, gắn với hồ sơ khám, lời dặn bác sĩ, **cảnh báo dị ứng phát hiện (JSON)**, **danh sách chi tiết các thuốc đã kê (JSON)**, tổng tiền, trạng thái thanh toán/cấp phát, điều dưỡng phát thuốc. |
-
-### Nhóm 5: Thanh toán, Thông báo & Nhật ký (4 bảng)
-| Tên bảng | Ý nghĩa | Thông tin chính lưu trữ |
-| :--- | :--- | :--- |
-| `invoices` | Hóa đơn | Mã hóa đơn, loại hóa đơn (`Viện phí` hoặc `Đơn thuốc`), **danh sách các khoản thu chi tiết (JSON)**, tạm tính, miễn giảm BHYT, tổng tiền cần trả, trạng thái thanh toán. |
-| `payments` | Giao dịch thanh toán | Mã giao dịch, gắn với hóa đơn, số tiền, phương thức (`Chuyển khoản QR`, `Tiền mặt tại quầy`), trạng thái (`Chờ đối soát`, `Đã xác nhận`, `Từ chối`), điều dưỡng xác nhận. |
-| `notifications` | Thông báo người dùng | Người nhận, tiêu đề, nội dung, phân loại (Lịch hẹn, Gọi số, Kết quả khám, Thanh toán), **dữ liệu đính kèm điều hướng nhanh (JSON)**, trạng thái đã đọc. |
-| `audit_logs` | Nhật ký hệ thống | Người thao tác, hành động thực hiện, đối tượng tác động, **chi tiết thay đổi (JSON)**, thời điểm thực hiện. |
-
-## 3.4. Thiết kế dữ liệu dạng JSON (JSONB)
-
-Nhờ kiểu dữ liệu `JSONB` kèm chỉ mục tìm kiếm nhanh của PostgreSQL, hệ thống lưu **12 nhóm thông tin bán cấu trúc** dưới dạng JSON ngay trong các bảng chính:
-
-| Bảng chứa & Cột JSON | Nội dung lưu bên trong | Lợi ích thiết kế |
-| :--- | :--- | :--- |
-| `patients` $\rightarrow$ Dị ứng, Bệnh nền, Liên hệ khẩn cấp | Danh sách dị nguyên + mức độ nặng nhẹ; danh sách bệnh mạn tính; tên/SĐT người thân. | Dễ mở rộng nhiều mục cho từng bệnh nhân mà vẫn gọn trong một bảng hồ sơ. |
-| `appointments` $\rightarrow$ Dữ liệu sàng lọc Triage | Chỉ số sinh hiệu (huyết áp, nhịp tim, nhiệt độ, SpO2, chiều cao, cân nặng, BMI), checklist BHYT và tên điều dưỡng đo. | Lưu trọn bộ thông tin sàng lọc 1-1 ngay trên lịch hẹn, truy xuất nhanh khi bác sĩ mở danh sách khám. |
-| `medical_records` $\rightarrow$ Kết quả chuyên khoa & Cận lâm sàng | Kết quả khám đặc thù từng khoa và danh sách kết quả xét nghiệm, siêu âm. | Đáp ứng linh hoạt mẫu kết quả khác nhau giữa các chuyên khoa. |
-| `medicines` $\rightarrow$ Chống chỉ định | Danh sách dị nguyên và bệnh nền không được dùng thuốc. | Đối chiếu tự động với hồ sơ dị ứng của bệnh nhân ngay khi kê đơn. |
-| `prescriptions` $\rightarrow$ Danh sách thuốc & Cảnh báo dị ứng | Chi tiết tên thuốc, đơn giá lúc kê, liều dùng, số ngày, số lượng và các cảnh báo dị ứng đã phát hiện. | Đọc trọn bộ đơn thuốc chỉ với một truy vấn và bảo toàn đúng tên/giá thuốc tại thời điểm kê đơn. |
-| `invoices` $\rightarrow$ Chi tiết khoản thu | Từng dòng phí khám, phí xét nghiệm hoặc thuốc trong hóa đơn. | Quản lý chi tiết các mục thu gọn nhẹ trong khi vẫn giữ cột tổng tiền để thống kê doanh thu chính xác. |
-| `beds` $\rightarrow$ Lịch sử điều phối giường | Nhật ký các lần nhập viện, chuyển giường, xuất viện gắn trên từng giường. | Tra cứu trực tiếp lịch sử sử dụng trên từng giường bệnh nội trú. |
-| `notifications` & `audit_logs` $\rightarrow$ Dữ liệu đính kèm | Mã lịch hẹn, STT, mã hóa đơn hoặc thông tin thay đổi khi ghi log. | Hỗ trợ bấm vào thông báo là mở đúng trang chi tiết liên quan. |
-
-## 3.5. Cơ chế chống trùng Số thứ tự (STT) khi đặt lịch đồng thời
-
-Để xử lý tình huống hai bệnh nhân (hoặc điều dưỡng tại quầy) cùng đặt lịch cho một bác sĩ vào cùng một buổi tại cùng một thời điểm, hệ thống áp dụng **2 lớp bảo vệ**:
-1. **Lớp khóa xử lý tuần tự:** Trước khi cấp STT, hệ thống khóa tạm đúng dòng lịch trực của bác sĩ trong buổi đó để các yêu cầu trùng thời điểm tự động xếp hàng xử lý lần lượt, đảm bảo không vượt quá số lượt tối đa (`maxPatients`) và bộ đếm STT tăng liên tiếp không trùng nhau.
-2. **Lớp ràng buộc cứng ở cơ sở dữ liệu:** Cơ sở dữ liệu có sẵn quy tắc tự động từ chối nếu xuất hiện 2 lịch hẹn còn hiệu lực (chưa hủy) có cùng bác sĩ, ngày, buổi và trùng STT; đồng thời chặn một bệnh nhân tự đặt 2 lịch còn hiệu lực với cùng bác sĩ trong cùng một buổi. Khi người bệnh hủy lịch cũ, quy tắc này tự động cho phép họ đặt lại lịch mới trong buổi đó và nhận STT mới ở cuối hàng đợi.
-
----
-
-# Chương 4: Thiết kế Giao diện & Trải nghiệm người dùng
-
-## 4.1. Ngôn ngữ thiết kế (Design System "An Tâm")
-
-Giao diện hệ thống được thiết kế thống nhất theo phong cách y tế hiện đại: sáng sủa, sạch sẽ, độ tương phản rõ nét để nhân viên y tế làm việc liên tục không mỏi mắt và người lớn tuổi dễ đọc trên điện thoại:
-
-| Thành phần giao diện | Màu sắc sử dụng | Vai trò & Ý nghĩa |
-| :--- | :--- | :--- |
-| **Nền trang tổng thể** | Xanh băng nhạt (`#EEF4FB`) | Làm nổi bật rõ các khối thẻ nội dung màu trắng phía trên. |
-| **Thẻ nội dung & Bảng** | Trắng tinh khiết (`#FFFFFF`), viền `#C7D6EA` | Bo góc mềm mại, phân tách rõ ràng từng khu vực thông tin. |
-| **Màu xanh chủ đạo** | Xanh y tế đậm (`#1D5BB8`) | Dùng cho nút hành động chính, thanh điều hướng đang chọn và biểu đồ chính, bảo đảm độ tương phản chữ trắng rõ nét. |
-| **Màu nhấn nhẹ & Khối phụ** | Xanh nhạt (`#DCEAFB` / `#EDF3FB`) | Làm nền cho ô menu đang chọn, thẻ thông báo, khối dịch vụ và đầu bảng dữ liệu. |
-| **Màu trạng thái nghiệp vụ** | Xanh lá / Xanh dương / Vàng / Đỏ | Phân biệt trực quan trạng thái: *Hoàn thành / Đang trực*, *Đã xác nhận / Đang khám*, *Chờ xác nhận*, *Đã hủy / Cảnh báo dị ứng*. |
-| **Phông chữ** | `Plus Jakarta Sans`, `Inter` | Hỗ trợ đầy đủ dấu tiếng Việt và hiển thị rõ ràng các con số KPI, STT (`#01`, `#02`). |
-
-Ngoài ra, giao diện kết quả khám và đơn thuốc hỗ trợ chế độ in ấn (tự động ẩn menu khi bấm in).
-
-## 4.2. Thiết kế thích ứng Desktop và Mobile
-
-Khung giao diện chung tự động thay đổi theo kích thước màn hình:
-- **Trên máy tính (Desktop):** Thanh menu cố định bên trái hiển thị vai trò và các mục chức năng; thanh tiêu đề phía trên hiển thị đường dẫn trang, chuông thông báo (tự cập nhật định kỳ) và menu tài khoản.
-- **Trên điện thoại (Mobile):** Thanh menu bên trái thu gọn thành nút mở ngăn kéo (Drawer) ở góc trên, kết hợp với **thanh điều hướng cố định dưới đáy màn hình** chứa các mục thao tác chính giúp thao tác thuận tiện bằng một tay.
-
-## 4.3. Bản đồ màn hình & Luồng chuyển trang theo từng vai trò
-
-Để từng màn hình dễ quan sát trên báo cáo và slide thuyết trình, luồng điều hướng được tách thành sơ đồ phân luồng chung và sơ đồ riêng cho từng vai trò:
-
-### 4.3.1. Luồng điều hướng Đăng nhập & Phân cổng vai trò
-
-```mermaid
-flowchart LR
-    ROOT["Mở trang web"] --> AUTH_CHK{"Đã đăng nhập?"}
-    AUTH_CHK -- "Chưa" --> LOGIN["Trang Đăng nhập\n(hỗ trợ chọn nhanh Demo)"]
-    LOGIN <--> REG["Đăng ký Bệnh nhân mới"]
-    LOGIN --> PUB_DOC["Tra cứu Bác sĩ công khai"]
-    LOGIN --> PUB_HELP["Trung tâm Trợ giúp"]
-
-    AUTH_CHK -- "Bệnh nhân" --> PAT["Cổng Bệnh nhân"]
-    AUTH_CHK -- "Bác sĩ" --> DOC["Cổng Bác sĩ"]
-    AUTH_CHK -- "Điều dưỡng" --> NUR["Cổng Điều dưỡng"]
-    AUTH_CHK -- "Trưởng bệnh viện" --> ADM["Cổng Quản lý Bệnh viện"]
-```
-
-### 4.3.2. Bản đồ màn hình Cổng Bệnh nhân
-
-```mermaid
-flowchart LR
-    P_HOME["Trang chủ\n& Lịch hẹn sắp tới"] --> P_BOOK["Đặt lịch 3 luồng\n(theo Buổi & STT)"]
-    P_HOME --> P_APPTS["Lịch hẹn của tôi\n(xem STT, đổi/hủy lịch)"]
-    P_HOME --> P_PROF["Hồ sơ sức khỏe\n(dị ứng, bệnh nền, BHYT)"]
-    P_HOME --> P_REC["Kết quả khám\n& Đơn thuốc"]
-    P_HOME --> P_BILL["Thanh toán viện phí\n& Đơn thuốc (QR / Quầy)"]
-    P_HOME --> P_DOC["Tìm bác sĩ\n& Trung tâm trợ giúp"]
-```
-
-### 4.3.3. Bản đồ màn hình Cổng Bác sĩ
-
-```mermaid
-flowchart LR
-    D_Q["Hàng đợi khám theo Buổi & STT\n(nút Gọi số tiếp theo)"] --> D_EXAM["Phòng khám bệnh\n(Xem sinh hiệu, Kê đơn cảnh báo dị ứng, Tái khám)"]
-    D_Q --> D_SCHED["Quản lý Lịch làm việc\n(Bật/tắt buổi & Giới hạn lượt)"]
-```
-
-### 4.3.4. Bản đồ màn hình Cổng Điều dưỡng
-
-```mermaid
-flowchart LR
-    N_MENU["Điều hướng\nCổng Điều dưỡng"] --> N_REC["Tiếp đón Check-in,\nKhám vãng lai & Đo sinh hiệu"]
-    N_MENU --> N_CASH["Thu ngân xác nhận thanh toán\n& Cấp phát thuốc"]
-    N_MENU --> N_BED["Sơ đồ & Quản lý\nGiường bệnh nội trú"]
-```
-
-### 4.3.5. Bản đồ màn hình Cổng Trưởng bệnh viện
-
-```mermaid
-flowchart LR
-    A_DASH["Tổng quan bệnh viện\n(KPI, Biểu đồ 7 ngày, Công suất giường)"] --> A_OPS["Quản lý Lịch hẹn,\nBệnh nhân & Hồ sơ bệnh án"]
-    A_DASH --> A_RES["Quản lý Khoa, Phòng,\nNhân sự, Thuốc & Dịch vụ"]
-    A_DASH --> A_REP["Báo cáo thống kê\n& Xuất file CSV"]
-```
-
-### Tóm tắt các màn hình chính theo từng vai trò
-
-| Cổng vai trò | Các màn hình chính | Chức năng nổi bật trên giao diện |
-| :--- | :--- | :--- |
-| **Công khai & Đăng nhập** | Đăng nhập, Đăng ký, Tìm bác sĩ, Hỗ trợ | Cho phép chọn nhanh 1 chạm tài khoản mẫu của 4 vai trò; tra cứu đội ngũ bác sĩ không cần đăng nhập. |
-| **Bệnh nhân** | Trang chủ, Đặt lịch khám, Lịch hẹn của tôi, Hồ sơ sức khỏe, Kết quả khám, Thanh toán | Đặt lịch 3 tab linh hoạt hiển thị số lượt trống & STT dự kiến; theo dõi STT đang khám tại phòng; tách riêng viện phí & tiền thuốc; tạo mã QR chuyển khoản. |
-| **Bác sĩ** | Hàng đợi hôm nay, Phòng khám bệnh, Lịch làm việc | Gọi số thứ tự tiếp theo; xem sinh hiệu điều dưỡng đo & cảnh báo dị ứng đỏ khi kê đơn; đặt lịch tái khám cấp STT ngay trong màn hình khám. |
-| **Điều dưỡng** | Tiếp đón & Sinh hiệu, Thu ngân & Phát thuốc, Quản lý Giường bệnh | Check-in theo mã/STT; tiếp nhận khách vãng lai; nhập sinh hiệu tự tính BMI; đối soát thanh toán QR/tiền mặt; sơ đồ giường trực quan theo từng khoa. |
-| **Trưởng bệnh viện** | Tổng quan bệnh viện, Lịch hẹn, Bệnh nhân, Bác sĩ, Khoa & phòng, Hồ sơ bệnh án, Thuốc & DV, Báo cáo | 4 thẻ KPI, biểu đồ so sánh lượt khám 7 ngày, bác sĩ đang trực, bảng lịch hẹn hôm nay, biểu đồ công suất giường 78% theo khoa, biểu đồ doanh thu và xuất CSV. |
-
----
-
-# Chương 5: Tổ chức Hệ thống & Triển khai
-
-## 5.1. Tổ chức mã nguồn dự án
-
-Dự án được chia tách gọn gàng thành hai phần độc lập nằm chung trong thư mục gốc `CNPM/`:
-- **Thư mục gốc (`CNPM/`):** Chứa file cấu hình khởi chạy Docker (`docker-compose.yml`), file biến môi trường mẫu (`.env.example`), tài liệu hướng dẫn (`README.md`) và thư mục báo cáo (`docs/`).
-- **Phần Máy chủ (`backend/`):**
-  - `prisma/`: Chứa file định nghĩa 17 bảng dữ liệu (`schema.prisma`), file khởi tạo cấu trúc bảng kèm chỉ mục tối ưu (`migration.sql`) và chương trình nạp dữ liệu mẫu (`seed.ts`).
-  - `src/`: Phân chia thành các nhóm xử lý rõ ràng gồm kiểm tra xác thực/phân quyền (`middleware/`), nhóm tiếp nhận yêu cầu theo từng vai trò (`routes/` cho Bệnh nhân, Bác sĩ, Điều dưỡng, Quản lý, Công khai, Thông báo), nhóm xử lý nghiệp vụ cốt lõi (`services/` cho Đặt lịch STT, Bệnh án & Dị ứng, Thanh toán & Phát thuốc, Giường bệnh, Thống kê) và bộ kiểm thử tự động (`tests/`).
-- **Phần Giao diện (`frontend/`):**
-  - `src/components/`: Chứa bộ thành phần giao diện dùng chung (`ui/`), khung bố cục thích ứng Mobile/Desktop (`layout/`) và các biểu đồ thống kê (`charts/`).
-  - `src/pages/`: Chia thành các thư mục trang màn hình riêng cho từng vai trò (`auth/`, `public/`, `patient/`, `doctor/`, `nurse/`, `admin/`).
-
-## 5.2. Tổng hợp các nhóm chức năng xử lý phía máy chủ
-
-| Nhóm xử lý | Phạm vi quyền truy cập | Các nghiệp vụ đảm nhiệm |
-| :--- | :--- | :--- |
-| **Xác thực & Danh mục chung** | Công khai / Người đã đăng nhập | Đăng nhập, đăng ký bệnh nhân, xem lịch trống 3 luồng theo buổi, tra cứu bác sĩ/khoa/dịch vụ, nhận và đánh dấu đã đọc thông báo. |
-| **Nghiệp vụ Bệnh nhân** | Chỉ Bệnh nhân | Đặt lịch cấp STT, xem danh sách & STT đang khám, đổi lịch/hủy lịch, cập nhật hồ sơ dị ứng & bệnh nền, xem bệnh án & đơn thuốc, xem hóa đơn và khởi tạo thanh toán QR/tiền mặt. |
-| **Nghiệp vụ Bác sĩ** | Chỉ Bác sĩ | Xem hàng đợi theo buổi/STT, gọi số tiếp theo, xem hồ sơ & sinh hiệu bệnh nhân, kiểm tra cảnh báo dị ứng, lưu/công bố bệnh án + đơn thuốc + hóa đơn, đặt lịch tái khám, quản lý lịch trực. |
-| **Nghiệp vụ Điều dưỡng** | Chỉ Điều dưỡng | Check-in bệnh nhân đặt trước, tạo phiếu vãng lai cấp STT, nhập sinh hiệu & thủ tục BHYT, đối soát xác nhận/từ chối thanh toán, cấp phát thuốc trừ tồn kho, xếp/chuyển/xuất giường bệnh. |
-| **Nghiệp vụ Quản lý** | Chỉ Trưởng bệnh viện | Tổng hợp Dashboard KPI & biểu đồ, quản lý Khoa/Phòng/Giường/Nhân sự/Lịch trực/Thuốc/Dịch vụ, tra cứu hồ sơ toàn viện và xuất file báo cáo CSV. |
-
-## 5.3. Dữ liệu mẫu khởi tạo phục vụ chạy thử & trình diễn
-
-Khi khởi chạy lần đầu, hệ thống tự động nạp sẵn một kịch bản bệnh viện hoàn chỉnh:
-- **07 Chuyên khoa:** Nội tổng quát, Ngoại khoa, Sản & Nhi, Tim mạch, Nhi khoa, Da liễu và Các khoa khác.
-- **Đội ngũ bác sĩ & điều dưỡng:** Gồm các bác sĩ gắn liền với phòng khám (như BS. Hoàng Minh Long – Phòng 201 Nội tổng quát, BS. Trần Thảo Nguyên – Phòng 305 Tim mạch, BS. Nguyễn Quốc Huy – Phòng 102 Nhi khoa) và điều dưỡng trực tiếp nhận.
-- **200 Giường bệnh nội trú:** Phân bổ trên các khoa với tỷ lệ sử dụng thực tế **156/200 giường (78%)**, còn 39 giường trống và 5 giường đang bảo trì.
-- **Dữ liệu bệnh nhân & lịch sử 14 ngày:** Có sẵn tài khoản mẫu cho cả 4 vai trò (mật khẩu chung `123456`), lịch sử khám trong 14 ngày để vẽ biểu đồ so sánh 7 ngày, bệnh nhân có tiền sử dị ứng Penicillin để kiểm chứng cảnh báo kê đơn, hóa đơn đã thanh toán và hóa đơn chờ đối soát QR.
-
-## 5.4. Hướng dẫn cài đặt & Chạy hệ thống
-
-Cách đơn giản nhất để chạy toàn bộ hệ thống trên mọi máy tính:
-1. Cài đặt và mở **Docker Desktop**.
-2. Sao chép file `.env.example` thành `.env` ở thư mục gốc dự án.
-3. Chạy lệnh khởi động Docker Compose tại thư mục gốc (`docker compose up --build`): Docker sẽ tự động khởi tạo cơ sở dữ liệu PostgreSQL 16, tạo 17 bảng, nạp dữ liệu mẫu và mở cả máy chủ xử lý lẫn giao diện web.
-4. Truy cập trang web trên trình duyệt tại địa chỉ `http://localhost:5173` và dùng chức năng chọn nhanh tài khoản mẫu trên màn hình đăng nhập để trải nghiệm đầy đủ cả 4 vai trò.
-5. Nếu muốn chia sẻ cho thành viên trong nhóm truy cập từ xa vào máy mình để dùng thử (kể cả trên điện thoại), chỉ cần bật **Tailscale** giữa các máy trong nhóm.
-
----
-
-# Chương 6: Kiểm thử & Kết luận
-
-## 6.1. Chiến lược kiểm thử
-
-Hệ thống được kiểm tra chất lượng theo 3 lớp:
-1. **Kiểm tra hợp lệ cấu trúc & kiểu dữ liệu:** Bảo đảm mô hình cơ sở dữ liệu, mã nguồn giao diện và máy chủ không có lỗi cú pháp hay sai lệch kiểu dữ liệu trước khi đóng gói.
-2. **Kiểm thử logic nghiệp vụ cốt lõi:** Kiểm tra các tình huống quan trọng như đặt lịch không trùng STT, giữ nguyên STT khi hủy lịch, tính giờ dự kiến, phát hiện dị ứng thuốc, xác nhận thanh toán trọn gói và điều phối giường bệnh.
-3. **Kiểm thử phân quyền & Vận hành thực tế trên Docker:** Kiểm tra việc chặn truy cập trái vai trò và chạy thử nghiệm trực tiếp với cơ sở dữ liệu PostgreSQL 16 thật trong Docker Compose.
-
-## 6.2. Bảng kịch bản kiểm thử (Test Cases)
-
-### 6.2.1. Kịch bản kiểm thử nghiệp vụ 4 vai trò
-
-| Mã TC | Đối tượng | Tên kịch bản | Các bước thực hiện | Kết quả mong đợi |
-| :--- | :--- | :--- | :--- | :--- |
-| `TC-01` | Bệnh nhân | Đặt lịch 3 luồng & nhận STT | Chọn luồng đặt lịch (Khoa/Bác sĩ/Ngày) $\rightarrow$ Chọn Buổi Sáng $\rightarrow$ Nhập lý do khám và xác nhận. | Tạo lịch thành công, cấp STT tăng dần, hiển thị giờ dự kiến và gửi thông báo xác nhận. |
-| `TC-02` | Bệnh nhân | Hủy lịch vẫn giữ nguyên STT người khác | Đang có STT `#1, #2, #3`; người `#2` bấm hủy lịch $\rightarrow$ người mới đặt thêm vào buổi đó. | Người `#2` chuyển sang Đã hủy; người `#3` vẫn giữ nguyên STT `#03`; người mới nhận STT `#04`. |
-| `TC-03` | Bệnh nhân | Thanh toán chuyển khoản QR | Mở hóa đơn chưa thanh toán $\rightarrow$ Chọn hình thức chuyển khoản QR và xác nhận đã chuyển. | Hóa đơn chuyển sang trạng thái *Chờ đối soát* để điều dưỡng kiểm tra xác nhận. |
-| `TC-04` | Bác sĩ | Gọi số tiếp theo | Trong buổi khám đang có bệnh nhân khám dở hoặc chờ $\rightarrow$ Bấm nút **Gọi số tiếp theo**. | Nhắc hoàn tất ca cũ (nếu đang khám), chuyển bệnh nhân kế tiếp vào trạng thái *Đang khám* và gửi thông báo gọi số. |
-| `TC-05` | Bác sĩ | Cảnh báo dị ứng khi kê đơn | Mở bệnh nhân có tiền sử dị ứng `Penicillin` và bệnh nền `Loét dạ dày` $\rightarrow$ Thử kê `Amoxicillin` và `Ibuprofen`. | Hệ thống hiển thị cảnh báo mức độ nặng cho `Amoxicillin` (dị ứng Penicillin) và mức độ trung bình cho `Ibuprofen` (loét dạ dày). |
-| `TC-06` | Bác sĩ | Công bố bệnh án & Tự tạo hóa đơn | Nhập chẩn đoán, chỉ định xét nghiệm, đơn thuốc và bấm **Công bố kết quả**. | Bệnh án được công bố, tự động tạo hóa đơn viện phí và hóa đơn thuốc tách biệt, hoàn tất lượt khám và báo cho bệnh nhân. |
-| `TC-07` | Điều dưỡng | Tiếp đón Walk-in & Đo sinh hiệu | Đăng ký cho bệnh nhân đến trực tiếp (có đánh dấu ưu tiên) $\rightarrow$ Nhập huyết áp, mạch, nhiệt độ, chiều cao, cân nặng. | Cấp STT kế tiếp trong buổi, tự động tính chỉ số BMI và đưa bệnh nhân lên danh sách sẵn sàng khám của bác sĩ. |
-| `TC-08` | Điều dưỡng | Xác nhận thanh toán & Phát thuốc | Vào mục Thu ngân bấm xác nhận thu tiền hóa đơn thuốc $\rightarrow$ Chuyển sang cấp phát thuốc. | Hóa đơn chuyển *Đã thanh toán*, mở khóa đơn thuốc và khi bấm cấp phát sẽ tự trừ tồn kho. Chặn cấp phát nếu hóa đơn chưa thanh toán. |
-| `TC-09` | Điều dưỡng | Điều phối giường bệnh | Chọn giường trống để xếp nhập viện $\rightarrow$ Chuyển sang giường khác $\rightarrow$ Làm thủ tục xuất viện. | Trạng thái giường và lịch sử thay đổi chính xác; không cho phép xếp thêm bệnh nhân vào giường đang có người nằm. |
-| `TC-10` | Trưởng BV | Xem Dashboard & Xuất báo cáo | Mở trang Tổng quan bệnh viện và bấm xuất file báo cáo CSV. | Hiển thị đủ 4 KPI, biểu đồ 7 ngày, bác sĩ đang trực, công suất giường theo khoa (78%) và tải xuống được file CSV mở chuẩn tiếng Việt trên Excel. |
-
-### 6.2.2. Kịch bản kiểm thử an toàn dữ liệu & Phân quyền
-
-| Mã TC | Nhóm kiểm tra | Kịch bản kiểm thử | Kết quả mong đợi |
+| Phân hệ | Lớp biên (`<<boundary>>`) | Lớp điều khiển (`<<control>>`) | Lớp thực thể (`<<entity>>`) |
 | :--- | :--- | :--- | :--- |
-| `TC-11` | Chống trùng STT khi đặt cùng lúc | Hai yêu cầu cùng đặt lịch cho một bác sĩ vào một buổi tại cùng một thời điểm. | Cơ chế khóa tuần tự bảo đảm cấp 2 STT liên tiếp khác nhau, tuyệt đối không trùng số. |
-| `TC-12` | Chống đặt trùng buổi | Một bệnh nhân cố tình đặt 2 lịch còn hiệu lực với cùng một bác sĩ trong cùng buổi. | Hệ thống từ chối lượt đặt thứ 2 và thông báo bệnh nhân đã có lịch trong buổi này. |
-| `TC-13` | Phân quyền truy cập | Chưa đăng nhập truy cập các trang nội bộ, hoặc dùng tài khoản Bệnh nhân thử vào trang của Bác sĩ / Điều dưỡng / Quản lý. | Hệ thống chặn truy cập trái phép và tự động điều hướng về đúng cổng vai trò hợp lệ. |
+| **Xác thực & Công khai** | `LoginPage`, `RegisterPage`, `DoctorsDirectoryPage`, `HelpCenterPage`, `NotificationBell` | `AuthService`, `PublicController`, `NotificationController` | `User`, `Patient`, `Department`, `Doctor`, `Notification` |
+| **Cổng Bệnh nhân** | `PatientHomePage`, `BookingWizardPage`, `MyAppointmentsPage`, `HealthProfilePage`, `ExamResultsPage`, `BillingPage` | `AppointmentService`, `PatientResultService`, `PaymentService` | `Patient`, `DoctorSchedule`, `Appointment`, `MedicalRecord`, `Prescription`, `Invoice` |
+| **Cổng Điều dưỡng & Thu ngân** | `NurseReceptionPage`, `NurseClsPage`, `NurseOrdersPage`, `NurseCashierPage`, `NurseBedsPage` | `ClinicalWorkflowService`, `PaymentService`, `BedService` | `Nurse`, `NursingProcedure`, `MedicalRecord`, `Invoice`, `Payment`, `Medicine`, `Bed` |
+| **Cổng Bác sĩ** | `DoctorQueuePage`, `DoctorExamPage`, `DoctorSchedulePage` | `RecordService`, `AllergyChecker`, `ClinicalWorkflowService`, `InvoiceFormatter` | `Doctor`, `DoctorSchedule`, `Appointment`, `MedicalRecord`, `Medicine`, `Prescription`, `Invoice` |
+| **Cổng Giám đốc Bệnh viện** | `AdminDashboardPage`, `AdminFacilitiesPage`, `AdminStaffPage`, `AdminCatalogPage`, `AdminAppointmentsPage`, `AdminPatientsPage`, `AdminRecordsPage`, `AdminReportsPage` | `AdminService` | `Department`, `Room`, `Bed`, `Doctor`, `Nurse`, `Medicine`, `Service`, `AuditLog` |
 
-## 6.3. Kết quả kiểm tra và chạy thử thực tế
+## 3.2. Phân tích động thái với Biểu đồ Hoạt động và Biểu đồ Tuần tự
 
-Hệ thống (**17 bảng PostgreSQL + 12 cột JSONB**, Backend, Frontend và Docker Compose) đã được kiểm thử và chạy thực tế thành công:
+### 3.2.1. Biểu đồ tuần tự: Đặt lịch khám 3 luồng và Khóa cấp STT
 
-| Hạng mục kiểm tra | Phạm vi thực hiện | Kết quả đạt được |
-| :--- | :--- | :--- |
-| **Kiểm tra cấu trúc CSDL** | Kiểm tra thiết kế Prisma & 17 bảng PostgreSQL | Hợp lệ hoàn toàn; khởi tạo sạch trên PostgreSQL 16 cùng dữ liệu mẫu (200 giường, 7 bác sĩ, 2 điều dưỡng, 21 lịch hẹn mẫu). |
-| **Bộ kiểm thử tự động Backend** | 4 nhóm kiểm thử nghiệp vụ (Đặt lịch STT, Dị ứng & Bệnh án, Thanh toán & Giường, Phân quyền) | **Đạt 20/20 tình huống kiểm thử** *(chạy bằng dữ liệu giả lập trong môi trường test tự động)*. |
-| **Đóng gói Backend & Frontend** | Biên dịch TypeScript và đóng gói bản phát hành | Cả Backend và Frontend đều biên dịch thành công, không còn lỗi kiểu hay lỗi giao diện. |
-| **Chạy thực tế trên Docker Compose** | Khởi chạy đồng thời 3 dịch vụ (PostgreSQL, Backend, Frontend) | Trang web hoạt động mượt mà trên trình duyệt; các màn hình Bệnh nhân, Bác sĩ, Điều dưỡng và Dashboard Quản lý hiển thị đúng số liệu từ JSONB (công suất giường 78%, sinh hiệu, đơn thuốc, hóa đơn). |
+```mermaid
+sequenceDiagram
+    actor BN as Bệnh nhân
+    participant UI as BookingWizardPage
+    participant SVC as AppointmentService
+    participant DB as PostgreSQL 16
 
-## 6.4. Đánh giá và Hướng phát triển
+    BN->>UI: Chọn luồng, Bác sĩ, Ngày/Buổi & thẻ BHYT
+    UI->>SVC: POST /api/patient/appointments
+    SVC->>DB: BEGIN + SELECT schedule FOR UPDATE
+    alt Ca trực còn chỗ & chưa đặt trùng buổi
+        SVC->>DB: UPDATE last_queue_number + 1 & INSERT Appointment
+        SVC->>DB: INSERT Notification & COMMIT
+        SVC-->>UI: Phiếu khám (STT, Mã QR, BHYT 80%)
+    else Hết chỗ hoặc trùng buổi
+        SVC->>DB: ROLLBACK
+        SVC-->>UI: Thông báo từ chối hợp lệ (409)
+    end
+```
 
-### 6.4.1. Kết quả đạt được
-- Hoàn thành trọn vẹn mô hình bệnh viện điện tử 4 vai trò sát với quy trình thực tế tại Việt Nam (đặt lịch 3 luồng theo Buổi Sáng/Chiều và cấp STT tự động).
-- Tối ưu hóa cơ sở dữ liệu trên một hệ quản trị **PostgreSQL 16 + JSONB** duy nhất, cân bằng tốt giữa tính an toàn tài chính/y tế và tính linh hoạt dữ liệu.
-- Giao diện đồng bộ, rõ nét, hỗ trợ cả máy tính và điện thoại.
+### 3.2.2. Biểu đồ tuần tự: Chỉ định Cận lâm sàng và Đồng bộ kết quả xét nghiệm
 
-### 6.4.2. Hạn chế và Hướng phát triển tiếp theo
-1. **Cập nhật STT trực tiếp (Realtime):** Hiện tại trang theo dõi của bệnh nhân và thông báo đang đồng bộ định kỳ; trong phiên bản tới có thể nâng cấp truyền tải tức thời qua WebSocket để màn hình phòng chờ nhảy số ngay lập tức khi bác sĩ gọi bệnh nhân.
-2. **Thanh toán trực tuyến thực tế:** Tích hợp cổng thanh toán ngân hàng/VietQR thật có xác nhận giao dịch tự động thay cho bước đối soát thủ công mô phỏng.
-3. **Liên thông Bảo hiểm Y tế & Tối ưu tải trang:** Kết nối tra cứu thẻ BHYT trực tuyến và tách nhỏ mã giao diện theo từng vai trò để tăng tốc độ tải trang trên mạng di động.
+```mermaid
+sequenceDiagram
+    actor BS as Bác sĩ
+    participant UI as Giao diện Web
+    participant CLS as ClinicalWorkflowService
+    participant DB as PostgreSQL 16
+    actor DD as Điều dưỡng CLS
+
+    BS->>UI: Chọn dịch vụ Xét nghiệm / X-quang & gửi chỉ định
+    UI->>CLS: POST /api/doctor/appointments/:id/dispatch-cls
+    CLS->>DB: Lưu JSONB labOrders (ORDERED)
+    CLS-->>UI: Hiển thị phiếu chờ tại Phòng CLS (/nurse/cls)
+    DD->>UI: Nhập chỉ số xét nghiệm & kết luận X-quang
+    UI->>CLS: PATCH /api/nurse/cls/orders/:recId/:key/result
+    CLS->>DB: Cập nhật COMPLETED, gắn cờ HIGH/NORMAL & tạo Notification
+    CLS-->>BS: Đồng bộ kết quả trực tiếp lên màn hình Khám bệnh
+```
+
+### 3.2.3. Biểu đồ tuần tự: Khám bệnh, Chặn dị ứng thuốc và Ký số Công bố
+
+```mermaid
+sequenceDiagram
+    actor BS as Bác sĩ
+    participant UI as DoctorExamPage
+    participant REC as RecordService / AllergyChecker
+    participant DB as PostgreSQL 16
+
+    BS->>UI: Chọn thuốc thêm vào đơn
+    UI->>REC: POST /api/doctor/prescriptions/check-allergies
+    REC->>DB: Đối chiếu Patient.allergies & Medicine.contraindications
+    REC-->>UI: Cảnh báo Đỏ (chặn Penicillin) / Cảnh báo Vàng (bệnh nền)
+    BS->>UI: Đổi thuốc an toàn & nhấn Công bố • Ký số
+    UI->>REC: POST /api/doctor/records/:id/publish
+    REC->>DB: Transaction: Ký số khóa EMR + Tạo Đơn thuốc + Tách 2 Hóa đơn trừ BHYT
+    REC-->>UI: Hoàn tất ca khám & gửi thông báo cho Bệnh nhân
+```
+
+### 3.2.4. Biểu đồ tuần tự: Thanh toán VietQR, Thu ngân nguyên tử và Phát thuốc
+
+```mermaid
+sequenceDiagram
+    actor BN as Bệnh nhân
+    actor DD as Điều dưỡng Thu ngân
+    participant PAY as PaymentService
+    participant DB as PostgreSQL 16
+
+    BN->>PAY: POST /api/patient/payments (VietQR)
+    PAY->>DB: Tạo Payment PENDING & chuyển Invoice PENDING_VERIFICATION
+    DD->>PAY: POST /api/nurse/payments/:id/confirm
+    PAY->>DB: Transaction: Payment CONFIRMED + Invoice PAID + Đơn thuốc PAID
+    DD->>PAY: POST /api/nurse/prescriptions/:id/dispense
+    PAY->>DB: Transaction: Kiểm tra & trừ tồn kho Medicine + Đơn thuốc DISPENSED
+```
+
+## 3.3. Mô hình Thực thể – Liên kết (ERD)
+
+Hệ thống cơ sở dữ liệu gồm **17 thực thể quan hệ** chia thành 4 phân hệ: *(1) Tài khoản, Hồ sơ & Thông báo (`users`, `patients`, `doctors`, `nurses`, `notifications`, `audit_logs`)*; *(2) Cơ sở vật chất (`departments`, `rooms`, `beds`)*; *(3) Lịch trực & Khám chữa bệnh (`lich_truc_bac_si`, `appointments`, `nursing_procedures`, `medical_records`)*; và *(4) Dược, Dịch vụ & Thanh toán (`medicines`, `services`, `prescriptions`, `invoices`, `payments`)*.
+
+---
+
+# CHƯƠNG 4. THIẾT KẾ HỆ THỐNG
+
+## 4.1. Thiết kế Kiến trúc tổng thể và Lựa chọn công nghệ
+
+- **Kiến trúc 3 tầng Client – Server:** Tách biệt hoàn toàn giao diện React SPA (`frontend`), máy chủ RESTful API Node.js/Express (`backend`) và hệ quản trị cơ sở dữ liệu `PostgreSQL 16`.
+- **Lựa chọn PostgreSQL 16 kết hợp JSONB:** Bảo đảm tính toàn vẹn giao dịch ACID tuyệt đối cho bài toán khóa cấp STT, tách hóa đơn BHYT, đối soát thu ngân và trừ tồn kho dược, đồng thời tận dụng 14 cột `JSONB` (có chỉ mục `GIN`) để lưu trữ linh hoạt sinh hiệu, kết quả cận lâm sàng, thông số DICOM, chữ ký số và lịch sử giường bệnh.
+- **Kiến trúc tích hợp Chẩn đoán hình ảnh (Orthanc PACS) & Lưu trữ tệp (MinIO/S3) đã triển khai:**
+  - **PostgreSQL 16 (+ JSONB):** Hai bảng `ca_chup_pacs` và `tep_luu_tru` lưu trữ hồ sơ ca chụp, `study_instance_uid`, `orthanc_study_id`, `object_key`, `checksum_sha256`, thông số máy chụp `dicom_metadata` và kết luận của bác sĩ chẩn đoán hình ảnh.
+  - **Orthanc PACS (container `antam_orthanc`, GPLv3 miễn phí):** Tiếp nhận chuỗi phim X-quang, CT 64 lát, MRI 1.5T chuẩn DICOM (`AET: ANTAM_PACS`, cổng `:4242`) và cung cấp chuẩn `DICOMweb` (`:8042`) phục vụ Trình xem phim DICOM tương tác đa lát cắt ngay trên giao diện web.
+  - **MinIO / AWS S3 (container `antam_minio`, cổng `:9000/:9001`):** Lưu trữ vật lý tệp DICOM gốc, PDF hóa đơn điện tử và ảnh thẻ BHYT trong bucket riêng tư `antam-medical`, cấp quyền tải qua cơ chế **AWS SigV4 Presigned URL** (TTL 15 phút) phía sau tầng kiểm soát quyền **JWT + RBAC** (`/api/imaging/*`).
+
+## 4.2. Thiết kế chi tiết Gói và Lớp
+
+```mermaid
+classDiagram
+    class AppointmentService {
+        -PrismaClient prisma
+        +getAvailableSlots(query) ScheduleAvailabilityDto[]
+        +verifyBhyt(cardNumber) BhytVerificationDto
+        +createAppointment(dto) AppointmentDto
+        +reschedule(id, dto) AppointmentDto
+        +cancelKeepSTT(id, reason) AppointmentDto
+    }
+    class ClinicalWorkflowService {
+        -PrismaClient prisma
+        +dispatchClsOrders(apptId, orders) MedicalRecordDto
+        +submitClsResult(recId, key, res) ClsOrderTicketDto
+        +executeNursingOrder(recId, dto) NursingOrderTicketDto
+        +submitReview(apptId, dto) AppointmentReviewDto
+    }
+    class RecordService {
+        -PrismaClient prisma
+        -AllergyChecker allergy
+        +checkAllergies(patientId, medIds) AllergyWarningDto[]
+        +saveDraft(apptId, dto) MedicalRecordDto
+        +publishSignAndInvoice(id) SaveRecordResponse
+        +bookFollowUp(dto) AppointmentDto
+    }
+    class PaymentAndBedService {
+        -PrismaClient prisma
+        +createPayment(invId, method) PaymentDto
+        +confirmPaymentAtomic(payId) InvoiceDto
+        +dispensePrescription(rxId) PrescriptionDto
+        +assignTransferDischargeBed(dto) BedDto
+    }
+```
+
+## 4.3. Thiết kế Cơ sở dữ liệu vật lý và Cơ chế chống trùng STT
+
+- **20 bảng dữ liệu chuẩn hóa:** `users`, `departments`, `rooms`, `beds`, `patients`, `doctors`, `nurses`, `lich_truc_bac_si`, `appointments`, `medical_records`, `medicines`, `services`, `prescriptions`, `invoices`, `payments`, `notifications`, `audit_logs`, `appointment_reviews`, `ca_chup_pacs`, `tep_luu_tru`.
+- **Cơ chế chống trùng Số thứ tự hai lớp:** Kết hợp khóa dòng tuần tự `SELECT ... FOR UPDATE` trên bảng `lich_truc_bac_si` trong giao dịch cấp số và ràng buộc `Partial Unique Index` trên `(doctor_id, appointment_date, session, queue_number) WHERE status <> 'CANCELLED'`.
+
+## 4.4. Thiết kế Giao diện và Cấu trúc 26 màn hình theo vai trò
+
+Hệ thống gồm **26 màn hình chức năng** sử dụng bảng màu xanh y tế An Tâm (`#1D5BB8` / `#10356E`) độ tương phản cao, hỗ trợ đáp ứng trên cả máy tính và điện thoại:
+- **Xác thực & Công khai (4 trang):** Đăng nhập (`/login`), Đăng ký (`/register`), Đội ngũ Bác sĩ (`/doctors`), Trung tâm Trợ giúp (`/help`).
+- **Cổng Bệnh nhân (6 trang):** Trang chủ (`/patient`), Đặt lịch khám (`/patient/book`), Lịch hẹn của tôi (`/patient/appointments`), Hồ sơ sức khỏe (`/patient/profile`), Kết quả khám & Đơn thuốc (`/patient/records`), Thanh toán (`/patient/billing`).
+- **Cổng Điều dưỡng & Thu ngân (5 trang):** Tiếp nhận & Sinh hiệu (`/nurse`), Phòng CLS & Xét nghiệm (`/nurse/cls`), Y lệnh cần thực hiện (`/nurse/orders`), Thu ngân & Phát thuốc (`/nurse/cashier`), Quản lý Giường bệnh (`/nurse/beds`).
+- **Cổng Bác sĩ (3 trang):** Hàng đợi khám (`/doctor`), Khám bệnh & Kê đơn (`/doctor/exam/:id`), Lịch làm việc (`/doctor/schedules`).
+- **Cổng Giám đốc Bệnh viện (8 trang):** Tổng quan bệnh viện (`/admin`), Lịch hẹn (`/admin/appointments`), Bệnh nhân (`/admin/patients`), Bác sĩ & Điều dưỡng (`/admin/staff`), Khoa & Phòng (`/admin/facilities`), Hồ sơ bệnh án (`/admin/records`), Danh mục Thuốc & DV (`/admin/catalog`), Báo cáo & Doanh thu (`/admin/reports`).
+
+---
+
+# CHƯƠNG 5. XÂY DỰNG CHƯƠNG TRÌNH VÀ MINH HỌA GIAO DIỆN
+
+## 5.1. Công nghệ và Quy mô thực hiện
+
+| Phân hệ mã nguồn | Đường dẫn | Số tệp | Số dòng mã | Thành phần bao gồm |
+| :--- | :--- | :---: | :---: | :--- |
+| **Máy chủ nghiệp vụ** | `backend/src/` | 36 | 11.596 | Routes, Middleware JWT/RBAC, Schemas Zod, 12 Services (gồm `pacs-storage.service.ts`) |
+| **Lược đồ & Dữ liệu mẫu** | `backend/prisma/` | 4 | 2.790 | `schema.prisma` (20 bảng), SQL Migrations (gồm PACS/MinIO), `seed.ts` |
+| **Kiểm thử API máy chủ** | `backend/tests/` | 18 | 6.002 | Các bộ kiểm thử tự động nghiệp vụ, phân quyền và Orthanc PACS/MinIO S3 |
+| **Giao diện 4 cổng & Biểu mẫu CLS** | `frontend/src/` | 64 | 19.350 | 26 trang giao diện, `DicomPacsViewerModal`, `ClinicalReportFormModal`, Biểu đồ, API Client |
+| **Kiểm thử giao diện E2E** | `e2e/` | 12 | 1.304 | Kịch bản kiểm thử trình duyệt tự động Playwright |
+| **Tổng cộng toàn dự án** | — | **134** | **41.390** | Đóng gói triển khai 5 container đồng bộ qua `docker-compose.yml` |
+
+## 5.2. Minh họa đầy đủ giao diện và chức năng theo từng vai trò
+
+### 5.2.1. Giao diện Xác thực và Tra cứu công khai
+
+Nhóm giao diện đầu tiên phục vụ mọi đối tượng truy cập trước và trong khi xác thực vào hệ thống, đảm bảo trải nghiệm rõ ràng, thân thiện ngay từ điểm chạm đầu tiên.
+
+![Màn hình Đăng nhập hệ thống](images/ui/clean-01-login.png)
+*Màn hình Đăng nhập hệ thống*
+
+![Màn hình Đăng ký tài khoản Bệnh nhân](images/ui/clean-02-register.png)
+*Màn hình Đăng ký tài khoản Bệnh nhân*
+
+![Trang Danh mục Đội ngũ Bác sĩ](images/ui/clean-03-public-doctors.png)
+*Trang Danh mục Đội ngũ Bác sĩ*
+
+![Trang Trung tâm Trợ giúp](images/setup/app-help.png)
+*Trang Trung tâm Trợ giúp*
+
+
+### 5.2.2. Giao diện Phân hệ Cổng Bệnh nhân
+
+Cổng Bệnh nhân gồm 6 màn hình chuyên biệt, đồng hành cùng người bệnh xuyên suốt hành trình từ lúc đặt lịch, theo dõi số thứ tự tại phòng khám, quản lý tiền sử dị ứng đến nhận kết quả bệnh án ký số và thanh toán viện phí.
+
+![Trang chủ Cổng Bệnh nhân](images/ui/clean-04-patient-home.png)
+*Trang chủ Cổng Bệnh nhân*
+
+![Màn hình Đặt lịch khám ngoại trú](images/ui/clean-05-patient-book.png)
+*Màn hình Đặt lịch khám ngoại trú*
+
+![Màn hình Lịch hẹn của tôi](images/ui/clean-06-patient-appointments.png)
+*Màn hình Lịch hẹn của tôi*
+
+![Màn hình Hồ sơ sức khỏe điện tử](images/ui/clean-07-patient-profile.png)
+*Màn hình Hồ sơ sức khỏe điện tử*
+
+![Màn hình Kết quả khám và Đơn thuốc](images/ui/clean-08-patient-records.png)
+*Màn hình Kết quả khám và Đơn thuốc*
+
+![Màn hình Thanh toán viện phí và đơn thuốc](images/ui/clean-09-patient-billing.png)
+*Màn hình Thanh toán viện phí và đơn thuốc*
+
+
+### 5.2.3. Giao diện Phân hệ Cổng Điều dưỡng và Thu ngân
+
+Cổng Điều dưỡng tích hợp 5 màn hình vận hành tuyến đầu tại bệnh viện: từ quầy tiếp đón đo sinh hiệu, phòng thực hiện cận lâm sàng, phòng lưu theo dõi y lệnh đến quầy thu ngân – phát thuốc và điều phối giường bệnh nội trú.
+
+![Màn hình Tiếp nhận Bệnh nhân và Đo sinh hiệu](images/ui/clean-10-nurse-reception.png)
+*Màn hình Tiếp nhận Bệnh nhân và Đo sinh hiệu*
+
+![Màn hình Phòng Xét nghiệm và Chẩn đoán hình ảnh](images/ui/clean-23-nurse-pacs-cls.png)
+*Màn hình Phòng Xét nghiệm và Chẩn đoán hình ảnh*
+
+![Trình xem hình ảnh y tế (DICOM) chuyên dụng](images/ui/clean-24-dicom-pacs-viewer.png)
+*Trình xem hình ảnh y tế (DICOM) chuyên dụng*
+
+![Biểu mẫu Phiếu kết quả Chẩn đoán hình ảnh](images/ui/clean-27-cls-form-imaging.png)
+*Biểu mẫu Phiếu kết quả Chẩn đoán hình ảnh*
+
+![Biểu mẫu Phiếu kết quả Xét nghiệm](images/ui/clean-28-cls-form-lab-iso.png)
+*Biểu mẫu Phiếu kết quả Xét nghiệm*) các chỉ số ngoài khoảng tham chiếu và Barcode định danh mẫu*
+
+![Màn hình Thực hiện Y lệnh điều trị](images/ui/clean-12-nurse-orders.png)
+*Màn hình Thực hiện Y lệnh điều trị*
+
+![Màn hình Thu ngân Viện phí và Cấp phát thuốc](images/ui/clean-13-nurse-cashier.png)
+*Màn hình Thu ngân Viện phí và Cấp phát thuốc*
+
+![Màn hình Quản lý Giường bệnh nội trú](images/ui/clean-14-nurse-beds.png)
+*Màn hình Quản lý Giường bệnh nội trú*
+
+
+### 5.2.4. Giao diện Phân hệ Cổng Bác sĩ
+
+Cổng Bác sĩ được thiết kế tối ưu cho thao tác lâm sàng cường độ cao, giúp bác sĩ bao quát hàng đợi STT kèm cảnh báo sinh hiệu/dị ứng, thăm khám chuẩn ICD-10, kiểm soát an toàn kê đơn và chủ động lịch trực.
+
+![Màn hình Hàng đợi Khám bệnh theo buổi](images/ui/clean-15-doctor-queue.png)
+*Màn hình Hàng đợi Khám bệnh theo buổi*
+
+![Màn hình Khám bệnh và Kê đơn thuốc](images/ui/clean-16-doctor-exam.png)
+*Màn hình Khám bệnh và Kê đơn thuốc*
+
+![Kho phim Chẩn đoán hình ảnh trong màn hình Khám bệnh](images/ui/clean-25-doctor-pacs-exam.png)
+*Kho phim Chẩn đoán hình ảnh trong màn hình Khám bệnh*
+
+![Màn hình Quản lý Lịch làm việc của Bác sĩ](images/ui/clean-17-doctor-schedules.png)
+*Màn hình Quản lý Lịch làm việc của Bác sĩ*
+
+
+### 5.2.5. Giao diện Phân hệ Cổng Giám đốc Bệnh viện
+
+Cổng Giám đốc cung cấp hệ thống quản trị toàn diện từ bảng điều khiển chỉ số thời gian thực, quản lý hạ tầng khoa/phòng/giường, đội ngũ y bác sĩ, danh mục dược/dịch vụ đến kết xuất báo cáo phân tích.
+
+![Màn hình Tổng quan Bệnh viện An Tâm](images/ui/clean-18-admin-dashboard.png)
+*Màn hình Tổng quan Bệnh viện An Tâm*
+
+![Màn hình Quản lý Khoa, Phòng và Giường bệnh](images/ui/clean-19-admin-facilities.png)
+*Màn hình Quản lý Khoa, Phòng và Giường bệnh*
+
+![Màn hình Giám sát hạ tầng PACS và lưu trữ tệp](images/ui/clean-26-admin-pacs-minio.png)
+*Màn hình Giám sát hạ tầng PACS và lưu trữ tệp*
+
+![Màn hình Quản lý Bác sĩ, Điều dưỡng và Lịch trực](images/ui/clean-20-admin-staff.png)
+*Màn hình Quản lý Bác sĩ, Điều dưỡng và Lịch trực*
+
+![Màn hình Quản lý Danh mục Thuốc và Dịch vụ](images/ui/clean-21-admin-catalog.png)
+*Màn hình Quản lý Danh mục Thuốc và Dịch vụ*
+
+![Màn hình Báo cáo và Thống kê Doanh thu](images/ui/clean-22-admin-reports.png)
+*Màn hình Báo cáo và Thống kê Doanh thu*
+
+---
+
+# CHƯƠNG 6. KIỂM THỬ PHẦN MỀM
+
+## 6.1. Phương pháp kiểm thử đa tầng
+
+1. **Kiểm tra tĩnh kiểu dữ liệu & lược đồ:** TypeScript, Zod và Prisma bảo đảm tính nhất quán giữa giao diện, API và cơ sở dữ liệu.
+2. **Kiểm thử đơn vị & tích hợp API:** Vitest và Supertest kiểm chứng độc lập các thuật toán khóa cấp STT, cảnh báo dị ứng, giao dịch thu ngân nguyên tử, trừ tồn kho và phân quyền RBAC.
+3. **Kiểm thử đầu – cuối trên trình duyệt:** Playwright tự động hóa toàn bộ hành trình liên thông giữa 4 cổng vai trò trên giao diện thực tế.
+
+## 6.2. Kịch bản và Kết quả kiểm thử chức năng toàn diện
+
+| Mã TC | Phân hệ | Kịch bản kiểm thử | Thao tác & Dữ liệu đầu vào | Kết quả kỳ vọng | Kết quả |
+| :---: | :--- | :--- | :--- | :--- | :---: |
+| `TC-01` | Xác thực | Đăng nhập 4 vai trò & OTP | Đăng nhập bằng tài khoản Bệnh nhân, Bác sĩ, Điều dưỡng, Giám đốc và xác thực OTP SĐT. | Cấp JWT hợp lệ, điều hướng đúng cổng vai trò; báo lỗi rõ khi sai mật khẩu/OTP. | **Đạt** |
+| `TC-02` | Xác thực | Đăng ký tài khoản Bệnh nhân | Nhập thông tin cá nhân, thẻ BHYT trên trang Đăng ký; thử lại với email đã tồn tại. | Tạo tài khoản & mã BN thành công; chặn trùng email với mã lỗi 409. | **Đạt** |
+| `TC-03` | Bệnh nhân | Đặt lịch 3 luồng & Xác thực BHYT | Đặt lịch lần lượt theo Khoa, Bác sĩ, Ngày ở Buổi Sáng có áp dụng thẻ BHYT hợp lệ. | Cấp STT tăng dần, sinh mã QR check-in, ghi nhận mức hưởng BHYT 80% và gửi thông báo. | **Đạt** |
+| `TC-04` | Bệnh nhân | Đổi lịch & Hủy lịch giữ nguyên STT | Có STT #01, #02, #03; người #02 hủy lịch, người mới đặt tiếp vào cùng buổi. | Lịch #02 chuyển Đã hủy; #03 giữ nguyên STT #03; người đặt mới nhận STT #04. | **Đạt** |
+| `TC-05` | Bệnh nhân | Cập nhật Hồ sơ dị ứng & Bệnh nền | Thêm dị ứng Penicillin (Nặng) và bệnh nền Viêm loét dạ dày trên trang Hồ sơ sức khỏe. | Lưu chính xác vào cột JSONB và đồng bộ tức thì sang màn hình khám của Bác sĩ. | **Đạt** |
+| `TC-06` | Bệnh nhân | Thanh toán VietQR & Hóa đơn điện tử | Chọn hóa đơn chưa trả, khởi tạo thanh toán VietQR, đối soát và mở Hóa đơn điện tử. | Hiển thị đúng số tiền sau trừ BHYT, mã VietQR hợp lệ và xuất chứng từ hóa đơn điện tử. | **Đạt** |
+| `TC-07` | Bệnh nhân | Xem Bệnh án ký số & Đánh giá dịch vụ | Mở Kết quả khám đã công bố, tải lịch nhắc thuốc và gửi đánh giá 5 sao sau khám. | Hiển thị chứng thư ký số, kết quả CLS, đơn thuốc và cập nhật điểm đánh giá bác sĩ. | **Đạt** |
+| `TC-08` | Điều dưỡng | Check-in QR, Walk-in & Đo sinh hiệu | Quét mã hẹn Check-in; tạo ca Walk-in ưu tiên; nhập HA, mạch, nhiệt độ 38.6°C, chiều cao, cân nặng. | Cấp STT chuẩn, tự tính BMI, bật nhãn cảnh báo sốt 38.6°C và chuyển vào hàng đợi bác sĩ. | **Đạt** |
+| `TC-09` | Điều dưỡng | Thực hiện CLS & Trả kết quả xét nghiệm | Mở Phòng CLS, tiếp nhận phiếu CBC và X-quang ngực, nhập chỉ số WBC 11.8 G/L và hoàn tất. | Phiếu CLS chuyển Đã trả kết quả, gắn cờ chỉ số Cao và thông báo ngay cho bác sĩ. | **Đạt** |
+| `TC-10` | Điều dưỡng | Thực hiện Y lệnh điều trị tại chỗ | Mở màn hình Y lệnh, xác nhận cho uống thuốc hạ sốt và nhập thân nhiệt đo lại sau 30 phút. | Lưu lịch sử sinh hiệu sau xử trí và đánh dấu hoàn tất y lệnh điều trị. | **Đạt** |
+| `TC-11` | Điều dưỡng | Thu ngân nguyên tử & Phát thuốc trừ kho | Xác nhận thu tiền hóa đơn đơn thuốc; chuyển sang Quầy dược nhấn Xác nhận Phát thuốc. | Mở khóa đơn thuốc nguyên tử, trừ chính xác tồn kho thuốc; chặn phát nếu chưa thanh toán. | **Đạt** |
+| `TC-12` | Điều dưỡng | Điều phối Giường bệnh nội trú | Xếp bệnh nhân vào giường trống, chuyển sang giường khác rồi làm thủ tục xuất viện. | Cập nhật đúng trạng thái giường, công suất khoa và nhật ký JSONB; chặn xếp giường đang có người. | **Đạt** |
+| `TC-13` | Bác sĩ | Hàng đợi theo Buổi & Gọi số tiếp theo | Xem hàng đợi Buổi Sáng và nhấn nút Gọi số tiếp theo. | Chuyển bệnh nhân kế tiếp đã check-in sang Đang khám và gửi thông báo mời vào phòng. | **Đạt** |
+| `TC-14` | Bác sĩ | Cảnh báo & Chặn kê đơn thuốc dị ứng | Trên bệnh nhân dị ứng Penicillin và loét dạ dày, thử kê Amoxicillin 500mg và Ibuprofen 400mg. | Bật cảnh báo đỏ chặn kê Amoxicillin; cảnh báo vàng với Ibuprofen; cho phép kê Azithromycin. | **Đạt** |
+| `TC-15` | Bác sĩ | Ký số Công bố EMR & Tách 2 hóa đơn | Nhập chẩn đoán ICD-10 J20.9, đơn thuốc an toàn và nhấn Công bố & Ký số. | Khóa chỉnh sửa EMR kèm chữ ký số, sinh tách biệt Hóa đơn Viện phí & Hóa đơn Thuốc đã trừ BHYT. | **Đạt** |
+| `TC-16` | Giám đốc BV | Dashboard KPI, Quản trị DM & Xuất CSV | Kiểm tra số liệu Tổng quan bệnh viện, thêm/sửa danh mục thuốc và xuất 4 loại báo cáo CSV. | Hiển thị chính xác KPI, biểu đồ 7 ngày, công suất giường 78% và tải tệp CSV tiếng Việt UTF-8. | **Đạt** |
+| `TC-17` | Hệ thống | Chống trùng STT khi đặt lịch đồng thời | Gửi đồng thời nhiều yêu cầu đặt lịch vào cùng một bác sĩ và cùng một buổi khám. | Cơ chế khóa dòng tuần tự cấp các STT liên tiếp duy nhất, không xảy ra trùng số. | **Đạt** |
+| `TC-18` | Bảo mật | Kiểm soát phân quyền RBAC 4 vai trò | Truy cập trái quyền giữa các cổng (ví dụ tài khoản Bệnh nhân gọi API Bác sĩ hoặc Quản trị). | Middleware RBAC chặn truy cập với mã HTTP 401/403 và giao diện tự điều hướng về cổng hợp lệ. | **Đạt** |
+| `TC-19` | CĐHA / PACS | Tự động mô phỏng KTV Hình ảnh trả phim sau 5s | Bác sĩ gửi phiếu chỉ định CT 64 lát / X-Quang / MRI qua `POST /api/doctor/appointments/:id/dispatch-cls`, chờ đồng hồ đếm ngược 5 giây và mở Trình xem DICOM. | Hệ thống tự mô phỏng KTV CĐHA hoàn tất sau 5 giây, ghi nguyên tử `ca_chup_pacs` + `tep_luu_tru` kèm ảnh chụp thực tế và tự làm mới kết quả cho Bác sĩ. | **Đạt** |
+| `TC-20` | Lưu trữ S3 | Cấp MinIO/S3 Presigned URL & Chặn xem chéo | Yêu cầu xem chi tiết phim của bệnh nhân khác bằng tài khoản Bệnh nhân; kiểm tra chữ ký URL tải tệp. | Chặn truy cập phim của bệnh nhân khác với mã HTTP 403; sinh liên kết AWS4-HMAC-SHA256 hợp lệ với TTL 900 giây cho chủ sở hữu và bác sĩ. | **Đạt** |
+
+---
+
+# CHƯƠNG 7. HƯỚNG DẪN CÀI ĐẶT VÀ SỬ DỤNG HỆ THỐNG
+
+## 7.1. Yêu cầu môi trường và Quy trình cài đặt
+
+- **Yêu cầu môi trường:** Máy tính 64-bit RAM từ 8 GB, cài đặt **Docker Desktop** (hỗ trợ Windows WSL 2, macOS, Linux) và trình duyệt web hiện đại.
+- **Các bước khởi chạy:**
+  1. Sao chép tệp cấu hình môi trường: `cp .env.example .env`.
+  2. Khởi chạy đồng bộ toàn hệ thống 5 container (`postgres`, `minio`, `orthanc`, `backend`, `frontend`): `docker compose up -d --build`.
+  3. Kiểm tra trạng thái container bằng `docker compose ps`, xác nhận API tại `http://localhost:4000/api/health`, Orthanc PACS tại `http://localhost:8042`, MinIO Console tại `http://localhost:9001` và truy cập ứng dụng tại `http://localhost:5173`.
+
+![Trạng thái 3 container dịch vụ vận hành trên Docker Compose](images/setup/step-docker-ps.png)
+
+![Phản hồi kiểm tra sức khỏe máy chủ API](images/setup/api-health.png)
+
+## 7.2. Hướng dẫn sử dụng theo từng vai trò
+
+| Cổng vai trò | Tài khoản Email | Mật khẩu | Quy trình thao tác tiêu biểu |
+| :--- | :--- | :---: | :--- |
+| **Bệnh nhân** | `minhanh.patient@antam.vn` | `123456` | Khai báo dị ứng/BHYT tại *Hồ sơ sức khỏe* → đặt lịch nhận STT & QR tại *Đặt lịch khám* → xem bệnh án ký số tại *Kết quả khám* → thanh toán VietQR tại *Thanh toán*. |
+| **Điều dưỡng** | `huong.nurse@antam.vn` | `123456` | Check-in/Walk-in & đo Triage tại *Tiếp nhận & Sinh hiệu* → trả kết quả tại *Phòng CLS* → xử trí tại *Y lệnh* → đối soát thu tiền & xuất thuốc tại *Thu ngân* → xếp giường tại *Quản lý Giường bệnh*. |
+| **Bác sĩ** | `long.doctor@antam.vn` | `123456` | Gọi bệnh nhân tại *Hàng đợi khám* → khám ICD-10, chỉ định CLS, kê đơn kiểm tra dị ứng & nhấn *Công bố • Ký số* tại *Khám bệnh & Kê đơn*. |
+| **Giám đốc BV** | `director@antam.vn` | `123456` | Giám sát KPI tại *Tổng quan bệnh viện* → quản trị tại *Khoa & Phòng*, *Bác sĩ & Điều dưỡng*, *Danh mục Thuốc & DV* → xuất CSV tại *Báo cáo & Doanh thu*. |
+
+---
+
+# KẾT LUẬN VÀ HƯỚNG PHÁT TRIỂN
+
+## 1. Kết quả đạt được
+- Xây dựng hoàn chỉnh nền tảng web 4 cổng vai trò khép kín với **25 ca sử dụng** và **26 màn hình chức năng**, đáp ứng xuyên suốt quy trình khám ngoại trú, cận lâm sàng, y lệnh, thu ngân – dược và điều phối giường bệnh nội trú.
+- Bảo đảm an toàn người bệnh và toàn vẹn dữ liệu thông qua bộ lọc cảnh báo – chặn kê đơn thuốc dị ứng, chữ ký số khóa bệnh án điện tử, giao dịch thu ngân nguyên tử và khóa dòng chống trùng STT trên **PostgreSQL 16 + JSONB (20 bảng, 14 cột JSONB)**.
+- Tích hợp hoàn chỉnh cụm **Chẩn đoán hình ảnh Orthanc PACS** và **Kho lưu trữ đối tượng MinIO/S3** xuyên suốt từ hạ tầng Docker Compose (5 container), lược đồ CSDL, tầng API bảo mật AWS SigV4 Presigned URL đến Trình xem phim DICOM đa lát cắt trên giao diện web.
+- Giao diện trực quan, thích ứng tốt trên cả máy tính và điện thoại, đóng gói chuẩn hóa qua Docker Compose.
+
+## 2. Định hướng phát triển mở rộng
+1. **Truyền tải hàng đợi tức thời qua WebSocket** cho màn hình tivi phòng chờ và ứng dụng di động.
+2. **Kết nối phần cứng máy chụp DICOM trực tiếp trên mạng nội bộ bệnh viện** (`C-STORE :4242`) và nâng cấp trình tái tạo đa mặt phẳng 3D (MPR/Volume Rendering) bằng **OHIF / Cornerstone3D**.
+3. **Kết nối tự động cổng thanh toán ngân hàng (Webhook VietQR)** và cổng giám định thông tuyến Bảo hiểm Y tế.
+4. **Tích hợp trợ lý gợi ý lâm sàng thông minh** hỗ trợ tóm tắt bệnh sử dài hạn cho bệnh nhân mạn tính.
+
+---
+
+# TÀI LIỆU THAM KHẢO
+
+1. Ian Sommerville, *Software Engineering* (10th Edition), Pearson Education, 2016.
+2. Object Management Group (OMG), *OMG Unified Modeling Language (OMG UML) Specification, Version 2.5.1*, https://www.omg.org/spec/UML/.
+3. PostgreSQL Global Development Group, *PostgreSQL 16 Documentation — JSON Types (JSONB) and Explicit Locking*, https://www.postgresql.org/docs/16/.
+4. Prisma Data, Inc., *Prisma ORM Documentation — Schema, Migrations and Interactive Transactions*, https://www.prisma.io/docs/.
+5. Orthanc Team, *Orthanc Book — Lightweight, RESTful DICOM Server for Healthcare*, https://orthanc.uclouvain.be/book/.
+6. Meta Open Source, *React 18 and TypeScript Documentation*, https://react.dev/.
+7. Microsoft, *Playwright End-to-End Testing Documentation*, https://playwright.dev/.
+
+---
+
+# PHỤ LỤC
+
+- **Đặc tả giao tiếp API:** `backend/API_CONTRACT.md`
+- **Lược đồ CSDL & Dữ liệu mẫu:** `backend/prisma/schema.prisma`, `backend/prisma/seed.ts`
+- **Cấu hình triển khai:** `docker-compose.yml`, `.env.example`
+- **Bộ kiểm thử tự động:** `backend/tests/` (Vitest + Supertest) và `e2e/tests/` (Playwright)

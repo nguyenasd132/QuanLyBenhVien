@@ -26,6 +26,8 @@ import type {
   EInvoiceDto,
   EmergencyContact,
   Gender,
+  ImagingModality,
+  ImagingStudyDto,
   InvoiceDto,
   InvoiceStatus,
   InvoiceType,
@@ -38,6 +40,7 @@ import type {
   NotificationDto,
   NurseBedsResponseDto,
   NurseDto,
+  PacsClusterStatusDto,
   NursingOrderTicketDto,
   NursingProcedureDto,
   PaginationMeta,
@@ -54,6 +57,8 @@ import type {
   ServiceDto,
   SessionType,
   SpecialtyResultsData,
+  StorageAssetCategory,
+  StorageAssetDto,
   VitalsData,
 } from '@/types';
 
@@ -817,4 +822,45 @@ export const adminApi = {
       from: params?.from,
       to: params?.to,
     }),
+};
+
+export const imagingApi = {
+  getClusterStatus: () => apiClient.get<PacsClusterStatusDto>('/imaging/cluster-status'),
+  listStudies: (params?: {
+    patientId?: string;
+    medicalRecordId?: string;
+    modality?: ImagingModality;
+    search?: string;
+  }) => apiClient.get<ImagingStudyDto[]>('/imaging/studies', params),
+  getStudyViewer: (studyId: string) =>
+    apiClient.get<ImagingStudyDto>(`/imaging/studies/${studyId}`),
+  createStudy: (payload: {
+    patientId: string;
+    medicalRecordId?: string;
+    appointmentId?: string;
+    orderedByDoctorId?: string;
+    modality: ImagingModality;
+    bodyPart: string;
+    title: string;
+    sliceCount?: number;
+    radiologistNote?: string;
+    technicianName?: string;
+    fileName?: string;
+    fileBase64?: string;
+    previewUrl?: string;
+    dicomMetadata?: Record<string, unknown>;
+  }) => apiClient.post<ImagingStudyDto>('/imaging/studies', payload),
+  listAssets: (params?: { category?: StorageAssetCategory; patientId?: string }) =>
+    apiClient.get<StorageAssetDto[]>('/imaging/assets', params),
+  registerAsset: (payload: {
+    originalName: string;
+    mimeType: string;
+    sizeBytes?: number;
+    category: StorageAssetCategory;
+    patientId?: string;
+    imagingStudyId?: string;
+    invoiceId?: string;
+    fileBase64?: string;
+    metadata?: Record<string, unknown>;
+  }) => apiClient.post<StorageAssetDto>('/imaging/assets', payload),
 };

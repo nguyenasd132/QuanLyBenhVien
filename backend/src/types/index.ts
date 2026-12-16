@@ -81,6 +81,45 @@ export interface LabMetricItem {
   flag?: 'NORMAL' | 'HIGH' | 'LOW';
 }
 
+export interface ClinicalReportSectionItem {
+  label: string;
+  value: string;
+  subItems?: { label: string; value: string }[];
+}
+
+export interface ClinicalLabReportRow {
+  group?: string;
+  testName: string;
+  result: string;
+  unit?: string;
+  refRange?: string;
+  procedureCode?: string;
+  flag?: 'NORMAL' | 'HIGH' | 'LOW';
+  indent?: boolean;
+}
+
+export interface ClinicalReportFormData {
+  formType: 'XRAY' | 'CT' | 'MRI' | 'ULTRASOUND' | 'ECG' | 'LAB';
+  formTitle: string;
+  formSubtitle?: string;
+  departmentHeader: string;
+  receiptNumber: string;
+  confirmationCode: string;
+  sampleId?: string;
+  specimen?: string;
+  specimenQuality?: string;
+  machineOrRoom?: string;
+  technique?: string;
+  isoStandard?: string;
+  sections?: ClinicalReportSectionItem[];
+  labRows?: ClinicalLabReportRow[];
+  conclusion: string;
+  signedByDoctor: string;
+  departmentHead?: string;
+  signedAt: string;
+  attachedImages?: { url: string; caption?: string }[];
+}
+
 export interface LabOrderItem {
   id?: string;
   serviceId?: string;
@@ -97,6 +136,7 @@ export interface LabOrderItem {
   imageUrl?: string;
   imageCaption?: string;
   metrics?: LabMetricItem[];
+  reportForm?: ClinicalReportFormData;
 }
 
 export interface NursingOrderItem {

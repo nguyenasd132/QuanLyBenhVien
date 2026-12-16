@@ -1,13 +1,46 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { BedDouble, Building2, DoorOpen, Edit3, Plus, RefreshCw } from 'lucide-react';
-import { adminApi, apiClient } from '@/lib/api';
-import { formatCurrencyVND } from '@/lib/format';
+import {
+  BedDouble,
+  Building2,
+  Database,
+  DoorOpen,
+  Download,
+  Edit3,
+  HardDrive,
+  Layers,
+  Plus,
+  RefreshCw,
+  ScanLine,
+  Server,
+  ShieldCheck,
+} from 'lucide-react';
+import { adminApi, apiClient, imagingApi } from '@/lib/api';
+import { formatCurrencyVND, formatDateTimeVN, formatDateVN } from '@/lib/format';
 import { InpatientWardBoard } from '@/components/beds/InpatientWardBoard';
-import type { BedDto, BedStatus, DepartmentDto, RoomDto, RoomType } from '@/types';
+import {
+  DicomPacsViewerModal,
+  formatBytes,
+  MODALITY_META,
+} from '@/components/imaging/DicomPacsViewerModal';
+import type {
+  BedDto,
+  BedStatus,
+  DepartmentDto,
+  ImagingStudyDto,
+  PacsClusterStatusDto,
+  RoomDto,
+  RoomType,
+  StorageAssetCategory,
+  StorageAssetDto,
+} from '@/types';
 import {
   Badge,
   Button,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
   EmptyState,
   Input,
   Modal,
@@ -18,6 +51,14 @@ import {
   Textarea,
   useToast,
 } from '@/components/ui';
+
+const ASSET_CATEGORY_LABELS: Record<StorageAssetCategory, { label: string; variant: 'violet' | 'blue' | 'emerald' | 'amber' | 'slate' }> = {
+  DICOM_STUDY: { label: 'Phim DICOM PACS', variant: 'violet' },
+  E_INVOICE_PDF: { label: 'Hóa đơn điện tử PDF', variant: 'emerald' },
+  BHYT_CARD_IMAGE: { label: 'Ảnh thẻ BHYT', variant: 'blue' },
+  MEDICAL_REPORT: { label: 'Báo cáo y khoa', variant: 'amber' },
+  BACKUP_ARCHIVE: { label: 'Sao lưu hệ thống', variant: 'slate' },
+};
 
 const ROOM_TYPE_LABELS: Record<RoomType, string> = {
   EXAMINATION: 'Phòng khám',
@@ -33,8 +74,10 @@ export const AdminFacilitiesPage: React.FC = () => {
   const tabParam = searchParams.get('tab');
   const deptQueryParam = searchParams.get('departmentId') || undefined;
 
-  const [tab, setTab] = useState<'DEPARTMENTS' | 'ROOMS' | 'BEDS'>(() =>
-    tabParam === 'ROOMS' || tabParam === 'BEDS' ? tabParam : 'DEPARTMENTS'
+  const [tab, setTab] = useState<'DEPARTMENTS' | 'ROOMS' | 'BEDS' | 'PACS_STORAGE'>(() =>
+    tabParam === 'ROOMS' || tabParam === 'BEDS' || tabParam === 'PACS_STORAGE'
+      ? tabParam
+      : 'DEPARTMENTS'
   );
   const [loading, setLoading] = useState<boolean>(true);
   const [hasLoaded, setHasLoaded] = useState<boolean>(false);
@@ -44,6 +87,12 @@ export const AdminFacilitiesPage: React.FC = () => {
   const [rooms, setRooms] = useState<RoomDto[]>([]);
   const [beds, setBeds] = useState<BedDto[]>([]);
   const [deptFilter, setDeptFilter] = useState<string>('');
+
+  // Orthanc PACS & MinIO/S3 Infrastructure state
+  const [clusterStatus, setClusterStatus] = useState<PacsClusterStatusDto | null>(null);
+  const [pacsStudies, setPacsStudies] = useState<ImagingStudyDto[]>([]);
+  const [storageAssets, setStorageAssets] = useState<StorageAssetDto[]>([]);
+  const [viewerStudy, setViewerStudy] = useState<ImagingStudyDto | null>(null);
 
   // Department Modal
   const [deptModalOpen, setDeptModalOpen] = useState<boolean>(false);
@@ -82,7 +131,12 @@ export const AdminFacilitiesPage: React.FC = () => {
   const [saving, setSaving] = useState<boolean>(false);
 
   useEffect(() => {
-    if (tabParam === 'DEPARTMENTS' || tabParam === 'ROOMS' || tabParam === 'BEDS') {
+    if (
+      tabParam === 'DEPARTMENTS' ||
+      tabParam === 'ROOMS' ||
+      tabParam === 'BEDS' ||
+      tabParam === 'PACS_STORAGE'
+    ) {
       setTab(tabParam);
     }
   }, [tabParam]);
@@ -90,14 +144,20 @@ export const AdminFacilitiesPage: React.FC = () => {
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [deptsRes, roomsRes, bedsRes] = await Promise.all([
+      const [deptsRes, roomsRes, bedsRes, clusterRes, studiesRes, assetsRes] = await Promise.all([
         adminApi.getDepartments(),
         adminApi.getRooms({ departmentId: deptFilter || undefined }),
         adminApi.getBeds({ departmentId: deptFilter || undefined }),
+        imagingApi.getClusterStatus().catch(() => null),
+        imagingApi.listStudies().catch(() => [] as ImagingStudyDto[]),
+        imagingApi.listAssets().catch(() => [] as StorageAssetDto[]),
       ]);
       setDepartments(deptsRes);
       setRooms(roomsRes);
       setBeds(bedsRes);
+      setClusterStatus(clusterRes);
+      setPacsStudies(studiesRes);
+      setStorageAssets(assetsRes);
       setHasLoaded(true);
     } catch (err) {
       toast.error(
@@ -335,7 +395,7 @@ export const AdminFacilitiesPage: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <Tabs
           activeId={tab}
-          onChange={(id) => setTab(id as 'DEPARTMENTS' | 'ROOMS' | 'BEDS')}
+          onChange={(id) => setTab(id as 'DEPARTMENTS' | 'ROOMS' | 'BEDS' | 'PACS_STORAGE')}
           items={[
             {
               id: 'DEPARTMENTS',
@@ -354,6 +414,12 @@ export const AdminFacilitiesPage: React.FC = () => {
               label: 'Giường bệnh',
               count: beds.length,
               icon: <BedDouble className="h-4 w-4" />,
+            },
+            {
+              id: 'PACS_STORAGE',
+              label: 'Hạ tầng PACS & MinIO/S3',
+              count: storageAssets.length,
+              icon: <Server className="h-4 w-4" />,
             },
           ]}
         />
@@ -512,7 +578,7 @@ export const AdminFacilitiesPage: React.FC = () => {
             },
           ]}
         />
-      ) : (
+      ) : tab === 'BEDS' ? (
         <InpatientWardBoard
           portal="ADMIN"
           initialDepartmentId={deptQueryParam}
@@ -554,7 +620,265 @@ export const AdminFacilitiesPage: React.FC = () => {
           }}
           onDeleteBed={(b) => void handleDeleteBed(b)}
         />
+      ) : null}
+
+      {tab === 'PACS_STORAGE' && !loading && (
+        <div className="space-y-6">
+          {/* Orthanc PACS & MinIO/S3 Cluster Overview */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <Card className="border-indigo-200 bg-gradient-to-br from-white to-indigo-50/40">
+              <CardHeader className="py-3 px-4 border-b border-indigo-100">
+                <div className="flex items-center justify-between w-full">
+                  <div className="flex items-center gap-2.5">
+                    <div className="h-9 w-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center">
+                      <Server className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <CardTitle className="text-sm sm:text-base text-slate-900">
+                        Máy chủ Chẩn đoán hình ảnh Orthanc PACS
+                      </CardTitle>
+                      <p className="text-[11px] font-mono text-slate-600">
+                        AET: {clusterStatus?.orthanc.dicomAet || 'ANTAM_PACS'} • C-STORE :4242 • DICOMweb :8042
+                      </p>
+                    </div>
+                  </div>
+                  <Badge variant="emerald" size="sm" dot>
+                    {clusterStatus?.orthanc.status === 'ONLINE' ? 'Trực tuyến' : 'Sẵn sàng (Hybrid)'}
+                  </Badge>
+                </div>
+              </CardHeader>
+              <CardContent className="p-4 grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+                <div className="p-2.5 rounded-xl bg-white border border-indigo-100">
+                  <p className="text-[11px] text-slate-500">Tổng ca chụp</p>
+                  <p className="text-lg font-extrabold text-indigo-700">
+                    {clusterStatus?.orthanc.totalStudies ?? pacsStudies.length}
+                  </p>
+                </div>
+                <div className="p-2.5 rounded-xl bg-white border border-indigo-100">
+                  <p className="text-[11px] text-slate-500">Tổng lát cắt</p>
+                  <p className="text-lg font-extrabold text-slate-900">
+                    {clusterStatus?.orthanc.totalSlices ??
+                      pacsStudies.reduce((s, x) => s + x.sliceCount, 0)}
+                  </p>
+                </div>
+                <div className="p-2.5 rounded-xl bg-white border border-indigo-100">
+                  <p className="text-[11px] text-slate-500">CT / MRI</p>
+                  <p className="text-lg font-extrabold text-violet-700">
+                    {(clusterStatus?.orthanc.byModality.CT ?? 0) +
+                      (clusterStatus?.orthanc.byModality.MRI ?? 0)}
+                  </p>
+                </div>
+                <div className="p-2.5 rounded-xl bg-white border border-indigo-100">
+                  <p className="text-[11px] text-slate-500">X-Quang / SA</p>
+                  <p className="text-lg font-extrabold text-[#1D5BB8]">
+                    {(clusterStatus?.orthanc.byModality.XRAY ?? 0) +
+                      (clusterStatus?.orthanc.byModality.ULTRASOUND ?? 0)}
+                  </p>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card className="border-emerald-200 bg-gradient-to-br from-white to-emerald-50/40">
+              <CardHeader className="py-3 px-4 border-b border-emerald-100">
+                <div className="flex items-center justify-between w-full">
+                  <div className="flex items-center gap-2.5">
+                    <div className="h-9 w-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center">
+                      <HardDrive className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <CardTitle className="text-sm sm:text-base text-slate-900">
+                        Kho lưu trữ đối tượng MinIO / S3
+                      </CardTitle>
+                      <p className="text-[11px] font-mono text-slate-600">
+                        Bucket: {clusterStatus?.minio.bucket || 'antam-medical'} • SigV4 Presigned TTL 900s
+                      </p>
+                    </div>
+                  </div>
+                  <Badge variant="emerald" size="sm" dot>
+                    {clusterStatus?.minio.status === 'ONLINE' ? 'Trực tuyến' : 'Private S3 Ready'}
+                  </Badge>
+                </div>
+              </CardHeader>
+              <CardContent className="p-4 grid grid-cols-2 sm:grid-cols-3 gap-3 text-center">
+                <div className="p-2.5 rounded-xl bg-white border border-emerald-100">
+                  <p className="text-[11px] text-slate-500">Tổng đối tượng</p>
+                  <p className="text-lg font-extrabold text-emerald-700">
+                    {clusterStatus?.minio.totalAssets ?? storageAssets.length}
+                  </p>
+                </div>
+                <div className="p-2.5 rounded-xl bg-white border border-emerald-100">
+                  <p className="text-[11px] text-slate-500">Dung lượng lưu trữ</p>
+                  <p className="text-lg font-extrabold text-slate-900">
+                    {formatBytes(
+                      clusterStatus?.minio.totalSizeBytes ??
+                        storageAssets.reduce((s, a) => s + a.sizeBytes, 0)
+                    )}
+                  </p>
+                </div>
+                <div className="p-2.5 rounded-xl bg-white border border-emerald-100 col-span-2 sm:col-span-1">
+                  <p className="text-[11px] text-slate-500">Chính sách truy cập</p>
+                  <p className="text-xs font-extrabold text-emerald-800 mt-1.5 inline-flex items-center gap-1">
+                    <ShieldCheck className="h-3.5 w-3.5" /> Private + SHA-256
+                  </p>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* PACS Studies Gallery */}
+          <Card>
+            <CardHeader className="py-3 px-4 border-b border-[#C7D6EA]">
+              <div className="flex items-center justify-between w-full">
+                <CardTitle className="text-sm sm:text-base flex items-center gap-2">
+                  <ScanLine className="h-4 w-4 text-[#1D5BB8]" />
+                  Danh mục ca chụp DICOM trên Orthanc PACS ({pacsStudies.length})
+                </CardTitle>
+                <span className="text-xs font-mono text-slate-500">
+                  Endpoint: {clusterStatus?.orthanc.dicomWebEndpoint || 'http://orthanc:8042/dicom-web'}
+                </span>
+              </div>
+            </CardHeader>
+            <CardContent className="p-4">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {pacsStudies.map((study) => {
+                  const mMeta = MODALITY_META[study.modality];
+                  return (
+                    <div
+                      key={study.id}
+                      className="rounded-2xl border border-[#C7D6EA] overflow-hidden bg-white flex flex-col"
+                    >
+                      <div className="relative h-32 bg-[#040812] flex items-center justify-center p-2">
+                        <img
+                          src={study.previewUrl}
+                          alt={study.title}
+                          className="max-h-full w-auto object-contain"
+                        />
+                        <div className="absolute top-2 left-2">
+                          <Badge variant={mMeta.badgeVariant} size="sm">
+                            {mMeta.shortLabel}
+                          </Badge>
+                        </div>
+                        <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded bg-slate-900/85 border border-slate-700 text-[10px] font-mono text-sky-300 inline-flex items-center gap-1">
+                          <Layers className="h-3 w-3" /> {study.sliceCount} lát
+                        </span>
+                      </div>
+                      <div className="p-3 space-y-1.5 flex-1 flex flex-col justify-between">
+                        <div>
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="font-mono font-bold text-[#1D5BB8]">{study.studyCode}</span>
+                            <span className="text-slate-500">{formatDateVN(study.capturedAt)}</span>
+                          </div>
+                          <p className="text-xs font-bold text-slate-900 mt-0.5">{study.title}</p>
+                          <p className="text-[11px] text-slate-600">
+                            BN: <strong>{study.patientName}</strong> ({study.patientCode})
+                          </p>
+                        </div>
+                        <Button
+                          variant="outline"
+                          size="xs"
+                          className="w-full"
+                          leftIcon={<ScanLine className="h-3.5 w-3.5" />}
+                          onClick={() => setViewerStudy(study)}
+                        >
+                          Mở Trình xem DICOM
+                        </Button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* MinIO / S3 Stored Objects Table */}
+          <Card>
+            <CardHeader className="py-3 px-4 border-b border-[#C7D6EA]">
+              <CardTitle className="text-sm sm:text-base flex items-center gap-2">
+                <Database className="h-4 w-4 text-emerald-600" />
+                Danh sách tệp đối tượng trên MinIO / S3 ({storageAssets.length})
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="p-0">
+              <Table
+                data={storageAssets}
+                rowKey={(a) => a.id}
+                emptyState={<EmptyState title="Chưa có tệp nào trong bucket MinIO/S3" />}
+                columns={[
+                  {
+                    key: 'category',
+                    header: 'Phân loại',
+                    render: (a) => {
+                      const info = ASSET_CATEGORY_LABELS[a.category];
+                      return (
+                        <Badge variant={info.variant} size="sm">
+                          {info.label}
+                        </Badge>
+                      );
+                    },
+                  },
+                  {
+                    key: 'objectKey',
+                    header: 'Tên tệp & Object Key (MinIO S3)',
+                    render: (a) => (
+                      <div>
+                        <p className="text-xs font-bold text-slate-900">{a.originalName}</p>
+                        <p className="text-[11px] font-mono text-slate-500">
+                          s3://{a.bucket}/{a.objectKey}
+                        </p>
+                      </div>
+                    ),
+                  },
+                  {
+                    key: 'patient',
+                    header: 'Bệnh nhân',
+                    render: (a) => (
+                      <span className="text-xs text-slate-700">
+                        {a.patientName ? `${a.patientName} (${a.patientCode})` : 'Hệ thống'}
+                      </span>
+                    ),
+                  },
+                  {
+                    key: 'size',
+                    header: 'Dung lượng',
+                    render: (a) => (
+                      <span className="font-mono text-xs font-semibold text-slate-800">
+                        {formatBytes(a.sizeBytes)}
+                      </span>
+                    ),
+                  },
+                  {
+                    key: 'created',
+                    header: 'Thời điểm lưu',
+                    render: (a) => (
+                      <span className="text-xs text-slate-600">{formatDateTimeVN(a.createdAt)}</span>
+                    ),
+                  },
+                  {
+                    key: 'download',
+                    header: 'Presigned URL',
+                    render: (a) => (
+                      <a
+                        href={a.presignedUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 text-xs font-semibold"
+                      >
+                        <Download className="h-3.5 w-3.5" /> Tải (15m)
+                      </a>
+                    ),
+                  },
+                ]}
+              />
+            </CardContent>
+          </Card>
+        </div>
       )}
+
+      <DicomPacsViewerModal
+        open={Boolean(viewerStudy)}
+        study={viewerStudy}
+        onClose={() => setViewerStudy(null)}
+      />
 
       {/* Dept Modal */}
       <Modal

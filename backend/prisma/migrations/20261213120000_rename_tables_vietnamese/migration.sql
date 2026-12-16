@@ -1,0 +1,21 @@
+-- Chuẩn hóa tên 20 bảng vật lý sang tiếng Việt không dấu đồng bộ với mô hình thực thể (<<entity>>)
+ALTER TABLE "users" RENAME TO "tai_khoan";
+ALTER TABLE "departments" RENAME TO "chuyen_khoa";
+ALTER TABLE "rooms" RENAME TO "phong";
+ALTER TABLE "beds" RENAME TO "giuong_benh";
+ALTER TABLE "patients" RENAME TO "benh_nhan";
+ALTER TABLE "doctors" RENAME TO "bac_si";
+ALTER TABLE "nurses" RENAME TO "dieu_duong";
+ALTER TABLE "doctor_schedules" RENAME TO "lich_truc_bac_si";
+ALTER TABLE "appointments" RENAME TO "lich_hen";
+ALTER TABLE "medical_records" RENAME TO "ho_so_benh_an";
+ALTER TABLE "medicines" RENAME TO "thuoc";
+ALTER TABLE "services" RENAME TO "dich_vu";
+ALTER TABLE "prescriptions" RENAME TO "don_thuoc";
+ALTER TABLE "invoices" RENAME TO "hoa_don";
+ALTER TABLE "payments" RENAME TO "thanh_toan";
+ALTER TABLE "notifications" RENAME TO "thong_bao";
+ALTER TABLE "audit_logs" RENAME TO "nhat_ky_he_thong";
+ALTER TABLE "appointment_reviews" RENAME TO "danh_gia_lich_hen";
+ALTER TABLE "imaging_studies" RENAME TO "ca_chup_pacs";
+ALTER TABLE "storage_assets" RENAME TO "tep_luu_tru";

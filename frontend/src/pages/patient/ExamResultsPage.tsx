@@ -12,11 +12,21 @@ import {
   FileSignature,
   FileText,
   FlaskConical,
+  HardDrive,
+  Layers,
   Pill,
   Printer,
+  ScanLine,
+  Server,
   Star,
 } from 'lucide-react';
-import { ApiError, patientApi } from '@/lib/api';
+import { ApiError, imagingApi, patientApi } from '@/lib/api';
+import {
+  DicomPacsViewerModal,
+  formatBytes,
+  MODALITY_META,
+} from '@/components/imaging/DicomPacsViewerModal';
+import { ClinicalReportFormModal } from '@/components/imaging/ClinicalReportFormModal';
 import {
   formatCurrencyVND,
   formatDateTimeVN,
@@ -30,9 +40,12 @@ import {
 } from '@/lib/medicationSchedule';
 import type {
   AppointmentReviewDto,
+  ImagingStudyDto,
+  LabOrderItem,
   MedicalRecordDto,
   MedicationReminderSlot,
   PrescriptionDto,
+  StorageAssetDto,
 } from '@/types';
 import {
   Alert,
@@ -60,8 +73,15 @@ export const ExamResultsPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // X-Ray Viewer Modal
+  // X-Ray Viewer Modal & Orthanc PACS Viewer
   const [xrayModal, setXrayModal] = useState<{ url: string; caption?: string } | null>(null);
+  const [pacsStudies, setPacsStudies] = useState<ImagingStudyDto[]>([]);
+  const [storageAssets, setStorageAssets] = useState<StorageAssetDto[]>([]);
+  const [activePacsStudy, setActivePacsStudy] = useState<ImagingStudyDto | null>(null);
+  const [reportModalTarget, setReportModalTarget] = useState<{
+    order?: LabOrderItem;
+    study?: ImagingStudyDto;
+  } | null>(null);
 
   // Medication Reminder activation
   const [activatedReminders, setActivatedReminders] = useState<
@@ -80,12 +100,16 @@ export const ExamResultsPage: React.FC = () => {
     const load = async () => {
       setLoading(true);
       try {
-        const [recs, rxs] = await Promise.all([
+        const [recs, rxs, studiesRes, assetsRes] = await Promise.all([
           patientApi.getRecords(),
           patientApi.getPrescriptions(),
+          imagingApi.listStudies().catch(() => [] as ImagingStudyDto[]),
+          imagingApi.listAssets().catch(() => [] as StorageAssetDto[]),
         ]);
         setRecords(recs);
         setPrescriptions(rxs);
+        setPacsStudies(studiesRes);
+        setStorageAssets(assetsRes);
         if (recs.length > 0) {
           const matched = targetRecordId ? recs.find((r) => r.id === targetRecordId) : null;
           const picked = matched || recs[0];
@@ -516,21 +540,40 @@ export const ExamResultsPage: React.FC = () => {
                                       ))}
                                     </div>
                                   )}
-                                  {row.imageUrl && (
-                                    <Button
-                                      variant="outline"
-                                      size="xs"
-                                      leftIcon={<FileImage className="h-3.5 w-3.5" />}
-                                      onClick={() =>
-                                        setXrayModal({
-                                          url: row.imageUrl!,
-                                          caption: row.imageCaption || row.testName,
-                                        })
-                                      }
-                                    >
-                                      Xem phim X-quang
-                                    </Button>
-                                  )}
+                                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                                    {row.status === 'COMPLETED' && (
+                                      <Button
+                                        variant="secondary"
+                                        size="xs"
+                                        leftIcon={<FileText className="h-3.5 w-3.5" />}
+                                        onClick={() => setReportModalTarget({ order: row })}
+                                      >
+                                        Xem phiếu kết quả
+                                      </Button>
+                                    )}
+                                    {row.imageUrl && (
+                                      <Button
+                                        variant="outline"
+                                        size="xs"
+                                        leftIcon={<FileImage className="h-3.5 w-3.5" />}
+                                        onClick={() => {
+                                          const matched = pacsStudies.find(
+                                            (s) => s.previewUrl === row.imageUrl
+                                          );
+                                          if (matched) {
+                                            setActivePacsStudy(matched);
+                                          } else {
+                                            setXrayModal({
+                                              url: row.imageUrl!,
+                                              caption: row.imageCaption || row.testName,
+                                            });
+                                          }
+                                        }}
+                                      >
+                                        Xem hình ảnh chụp
+                                      </Button>
+                                    )}
+                                  </div>
                                 </div>
                               ),
                             },
@@ -555,6 +598,109 @@ export const ExamResultsPage: React.FC = () => {
                         />
                       </div>
                     )}
+
+                  {/* PACS DICOM Imaging Studies & MinIO/S3 Documents */}
+                  {pacsStudies.length > 0 && (
+                    <div className="space-y-3 pt-2 border-t border-[#C7D6EA]">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                          <Server className="h-4 w-4 text-indigo-600" />
+                          Phim Chẩn đoán hình ảnh trên Orthanc PACS ({pacsStudies.length})
+                        </h3>
+                        <Badge variant="violet" size="sm">DICOM 3.0 • MinIO S3</Badge>
+                      </div>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        {pacsStudies.map((study) => {
+                          const mMeta = MODALITY_META[study.modality];
+                          return (
+                            <div
+                              key={study.id}
+                              className="p-3 rounded-xl border border-[#C7D6EA] bg-[#F8FBFF] flex items-center gap-3"
+                            >
+                              <div className="h-20 w-24 rounded-lg bg-[#050914] p-1.5 flex items-center justify-center shrink-0 relative">
+                                <img
+                                  src={study.previewUrl}
+                                  alt={study.title}
+                                  className="max-h-full w-auto object-contain"
+                                />
+                                <span className="absolute bottom-1 right-1 px-1 py-0.5 rounded bg-slate-900/85 text-[9px] font-mono text-sky-300 inline-flex items-center gap-0.5">
+                                  <Layers className="h-2.5 w-2.5" /> {study.sliceCount}
+                                </span>
+                              </div>
+                              <div className="min-w-0 flex-1 space-y-1">
+                                <div className="flex items-center gap-1.5">
+                                  <Badge variant={mMeta.badgeVariant} size="sm">
+                                    {mMeta.shortLabel}
+                                  </Badge>
+                                  <span className="text-[11px] font-mono text-slate-500">
+                                    {study.studyCode}
+                                  </span>
+                                </div>
+                                <p className="text-xs font-bold text-slate-900 truncate">
+                                  {study.title}
+                                </p>
+                                {study.radiologistNote && (
+                                  <p className="text-[11px] text-slate-600 line-clamp-1">
+                                    {study.radiologistNote}
+                                  </p>
+                                )}
+                                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                                  <Button
+                                    size="xs"
+                                    variant="secondary"
+                                    leftIcon={<FileText className="h-3 w-3" />}
+                                    onClick={() => setReportModalTarget({ study })}
+                                  >
+                                    Xem phiếu KQ
+                                  </Button>
+                                  <Button
+                                    size="xs"
+                                    variant="primary"
+                                    leftIcon={<ScanLine className="h-3 w-3" />}
+                                    onClick={() => setActivePacsStudy(study)}
+                                  >
+                                    Xem hình ảnh
+                                  </Button>
+                                  <a
+                                    href={study.presignedDownloadUrl}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-800 text-[11px] font-semibold hover:bg-emerald-100"
+                                  >
+                                    <Download className="h-3 w-3" /> Tải S3
+                                  </a>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {storageAssets.filter((a) => a.category !== 'DICOM_STUDY').length > 0 && (
+                        <div className="p-3 rounded-xl bg-emerald-50/50 border border-emerald-200 space-y-1.5">
+                          <p className="text-xs font-bold text-emerald-900 flex items-center gap-1.5">
+                            <HardDrive className="h-3.5 w-3.5" /> Hồ sơ số lưu trữ trên MinIO/S3 (Presigned URL 15 phút)
+                          </p>
+                          <div className="flex flex-wrap gap-2">
+                            {storageAssets
+                              .filter((a) => a.category !== 'DICOM_STUDY')
+                              .map((asset) => (
+                                <a
+                                  key={asset.id}
+                                  href={asset.presignedUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-emerald-300 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+                                >
+                                  <Download className="h-3.5 w-3.5" />
+                                  {asset.originalName} ({formatBytes(asset.sizeBytes)})
+                                </a>
+                              ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   {/* Follow-up date badge */}
                   {selectedRecord.specialtyResults?.followUpDate && (
@@ -926,6 +1072,52 @@ export const ExamResultsPage: React.FC = () => {
           </div>
         )}
       </Modal>
+      {/* Interactive DICOM PACS Viewer */}
+      <DicomPacsViewerModal
+        open={Boolean(activePacsStudy)}
+        study={activePacsStudy}
+        onClose={() => setActivePacsStudy(null)}
+      />
+
+      {/* Official Hospital Clinical Report Form Modal */}
+      {selectedRecord && (
+        <ClinicalReportFormModal
+          open={Boolean(reportModalTarget)}
+          onClose={() => setReportModalTarget(null)}
+          order={reportModalTarget?.order}
+          study={reportModalTarget?.study}
+          patientContext={{
+            fullName: selectedRecord.patientName,
+            patientCode: selectedRecord.patientCode,
+            doctorName: selectedRecord.doctorName,
+            departmentName: selectedRecord.departmentName,
+            diagnosis: selectedRecord.diagnosis,
+            recordCode: selectedRecord.recordCode,
+            appointmentCode: selectedRecord.appointmentCode,
+          }}
+          onOpenDicomViewer={
+            reportModalTarget?.study
+              ? () => setActivePacsStudy(reportModalTarget.study!)
+              : reportModalTarget?.order?.imageUrl
+                ? () => {
+                    const matched = pacsStudies.find(
+                      (s) => s.previewUrl === reportModalTarget.order?.imageUrl
+                    );
+                    if (matched) {
+                      setActivePacsStudy(matched);
+                    } else {
+                      setXrayModal({
+                        url: reportModalTarget.order!.imageUrl!,
+                        caption:
+                          reportModalTarget.order!.imageCaption ||
+                          reportModalTarget.order!.testName,
+                      });
+                    }
+                  }
+                : undefined
+          }
+        />
+      )}
     </div>
   );
 };

@@ -107,6 +107,21 @@ enum NotificationType {
   SYSTEM
 }
 
+enum ImagingModality {
+  XRAY
+  CT
+  MRI
+  ULTRASOUND
+}
+
+enum StorageAssetCategory {
+  DICOM_STUDY
+  E_INVOICE_PDF
+  BHYT_CARD_IMAGE
+  MEDICAL_REPORT
+  BACKUP_ARCHIVE
+}
+
 model User {
   id           String   @id @default(uuid())
   email        String   @unique
@@ -124,9 +139,10 @@ model User {
   nurseProfile   Nurse?
   notifications  Notification[]
   auditLogs      AuditLog[]
+  uploadedAssets StorageAsset[] @relation("UploadedStorageAssets")
 
   @@index([role, isActive])
-  @@map("users")
+  @@map("tai_khoan")
 }
 
 model Department {
@@ -147,7 +163,7 @@ model Department {
   appointments Appointment[]
   services     Service[]
 
-  @@map("departments")
+  @@map("chuyen_khoa")
 }
 
 model Room {
@@ -166,7 +182,7 @@ model Room {
   beds       Bed[]
 
   @@index([departmentId, roomType])
-  @@map("rooms")
+  @@map("phong")
 }
 
 model Bed {
@@ -188,7 +204,7 @@ model Bed {
 
   @@index([departmentId, status])
   @@index([roomId, status])
-  @@map("beds")
+  @@map("giuong_benh")
 }
 
 model Patient {
@@ -214,9 +230,11 @@ model Patient {
   invoices       Invoice[]
   payments       Payment[]
   reviews        AppointmentReview[]
+  imagingStudies ImagingStudy[]
+  storageAssets  StorageAsset[]
   currentBed     Bed?            @relation("CurrentBedOccupant")
 
-  @@map("patients")
+  @@map("benh_nhan")
 }
 
 model Doctor {
@@ -242,9 +260,10 @@ model Doctor {
   medicalRecords MedicalRecord[]
   prescriptions  Prescription[]
   reviews        AppointmentReview[]
+  orderedStudies ImagingStudy[] @relation("OrderedImagingStudies")
 
   @@index([departmentId, isOnDuty])
-  @@map("doctors")
+  @@map("bac_si")
 }
 
 model Nurse {
@@ -262,7 +281,7 @@ model Nurse {
   dispensedPrescriptions Prescription[] @relation("PrescriptionDispensedByNurse")
 
   @@index([departmentId])
-  @@map("nurses")
+  @@map("dieu_duong")
 }
 
 model DoctorSchedule {
@@ -285,7 +304,7 @@ model DoctorSchedule {
 
   @@unique([doctorId, scheduleDate, session])
   @@index([scheduleDate, session, isAvailable])
-  @@map("doctor_schedules")
+  @@map("lich_truc_bac_si")
 }
 
 model Appointment {
@@ -326,11 +345,12 @@ model Appointment {
   medicalRecord MedicalRecord?
   invoices      Invoice[]
   review        AppointmentReview?
+  imagingStudies ImagingStudy[]
 
   @@index([doctorId, appointmentDate, session, queueNumber])
   @@index([patientId, appointmentDate, status])
   @@index([appointmentDate, status])
-  @@map("appointments")
+  @@map("lich_hen")
 }
 
 model MedicalRecord {
@@ -354,10 +374,11 @@ model MedicalRecord {
   patient      Patient       @relation(fields: [patientId], references: [id])
   doctor       Doctor        @relation(fields: [doctorId], references: [id])
   prescription Prescription?
+  imagingStudies ImagingStudy[]
 
   @@index([patientId, createdAt])
   @@index([doctorId, createdAt])
-  @@map("medical_records")
+  @@map("ho_so_benh_an")
 }
 
 model Medicine {
@@ -375,7 +396,7 @@ model Medicine {
   createdAt         DateTime @default(now()) @map("created_at")
   updatedAt         DateTime @updatedAt @map("updated_at")
 
-  @@map("medicines")
+  @@map("thuoc")
 }
 
 model Service {
@@ -393,7 +414,7 @@ model Service {
   department Department? @relation(fields: [departmentId], references: [id])
 
   @@index([category, isActive])
-  @@map("services")
+  @@map("dich_vu")
 }
 
 model Prescription {
@@ -419,7 +440,7 @@ model Prescription {
   invoice          Invoice?
 
   @@index([patientId, status])
-  @@map("prescriptions")
+  @@map("don_thuoc")
 }
 
 model Invoice {
@@ -442,10 +463,11 @@ model Invoice {
   appointment  Appointment?  @relation(fields: [appointmentId], references: [id])
   prescription Prescription? @relation(fields: [prescriptionId], references: [id])
   payments     Payment[]
+  storageAssets StorageAsset[]
 
   @@index([patientId, status])
   @@index([status, invoiceType])
-  @@map("invoices")
+  @@map("hoa_don")
 }
 
 model Payment {
@@ -469,7 +491,7 @@ model Payment {
 
   @@index([invoiceId, status])
   @@index([status, createdAt])
-  @@map("payments")
+  @@map("thanh_toan")
 }
 
 model Notification {
@@ -486,7 +508,7 @@ model Notification {
   user User @relation(fields: [userId], references: [id])
 
   @@index([userId, isRead, createdAt])
-  @@map("notifications")
+  @@map("thong_bao")
 }
 
 model AuditLog {
@@ -502,7 +524,7 @@ model AuditLog {
 
   @@index([entityType, entityId])
   @@index([createdAt])
-  @@map("audit_logs")
+  @@map("nhat_ky_he_thong")
 }
 
 model AppointmentReview {
@@ -523,5 +545,66 @@ model AppointmentReview {
 
   @@index([doctorId, createdAt])
   @@index([patientId, createdAt])
-  @@map("appointment_reviews")
+  @@map("danh_gia_lich_hen")
+}
+
+model ImagingStudy {
+  id                String          @id @default(uuid())
+  studyCode         String          @unique @map("study_code")
+  studyInstanceUid  String          @unique @map("study_instance_uid")
+  orthancStudyId    String?         @map("orthanc_study_id")
+  medicalRecordId   String?         @map("medical_record_id")
+  appointmentId     String?         @map("appointment_id")
+  patientId         String          @map("patient_id")
+  orderedByDoctorId String?         @map("ordered_by_doctor_id")
+  modality          ImagingModality
+  bodyPart          String          @map("body_part")
+  title             String
+  sliceCount        Int             @default(1) @map("slice_count")
+  radiologistNote   String?         @map("radiologist_note")
+  technicianName    String?         @map("technician_name")
+  storageBucket     String          @default("antam-medical") @map("storage_bucket")
+  dicomObjectKey    String          @map("dicom_object_key")
+  previewUrl        String          @map("preview_url")
+  dicomMetadata     Json            @default("{}") @map("dicom_metadata") @db.JsonB
+  capturedAt        DateTime        @default(now()) @map("captured_at")
+  createdAt         DateTime        @default(now()) @map("created_at")
+  updatedAt         DateTime        @updatedAt @map("updated_at")
+
+  medicalRecord   MedicalRecord? @relation(fields: [medicalRecordId], references: [id], onDelete: SetNull)
+  appointment     Appointment?   @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  patient         Patient        @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  orderedByDoctor Doctor?        @relation("OrderedImagingStudies", fields: [orderedByDoctorId], references: [id], onDelete: SetNull)
+  storageAssets   StorageAsset[]
+
+  @@index([patientId, capturedAt])
+  @@index([medicalRecordId])
+  @@index([modality, capturedAt])
+  @@map("ca_chup_pacs")
+}
+
+model StorageAsset {
+  id               String               @id @default(uuid())
+  bucket           String               @default("antam-medical")
+  objectKey        String               @unique @map("object_key")
+  originalName     String               @map("original_name")
+  mimeType         String               @map("mime_type")
+  sizeBytes        Int                  @map("size_bytes")
+  category         StorageAssetCategory
+  checksumSha256   String?              @map("checksum_sha256")
+  patientId        String?              @map("patient_id")
+  imagingStudyId   String?              @map("imaging_study_id")
+  invoiceId        String?              @map("invoice_id")
+  uploadedByUserId String?              @map("uploaded_by_user_id")
+  metadata         Json                 @default("{}") @db.JsonB
+  createdAt        DateTime             @default(now()) @map("created_at")
+
+  patient        Patient?      @relation(fields: [patientId], references: [id], onDelete: SetNull)
+  imagingStudy   ImagingStudy? @relation(fields: [imagingStudyId], references: [id], onDelete: SetNull)
+  invoice        Invoice?      @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  uploadedByUser User?         @relation("UploadedStorageAssets", fields: [uploadedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([category, createdAt])
+  @@index([patientId, createdAt])
+  @@map("tep_luu_tru")
 }

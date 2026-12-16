@@ -448,7 +448,7 @@ async function lockDoctorScheduleForUpdate(
       avg_minutes_per_patient,
       last_queue_number,
       is_available
-    FROM "doctor_schedules"
+    FROM "lich_truc_bac_si"
     WHERE "doctor_id" = ${doctorId}
       AND "schedule_date" = ${dateStr}::date
       AND "session" = ${session}::"SessionType"

@@ -102,6 +102,45 @@ export interface LabMetricItem {
   flag?: 'NORMAL' | 'HIGH' | 'LOW';
 }
 
+export interface ClinicalReportSectionItem {
+  label: string;
+  value: string;
+  subItems?: { label: string; value: string }[];
+}
+
+export interface ClinicalLabReportRow {
+  group?: string;
+  testName: string;
+  result: string;
+  unit?: string;
+  refRange?: string;
+  procedureCode?: string;
+  flag?: 'NORMAL' | 'HIGH' | 'LOW';
+  indent?: boolean;
+}
+
+export interface ClinicalReportFormData {
+  formType: 'XRAY' | 'CT' | 'MRI' | 'ULTRASOUND' | 'ECG' | 'LAB';
+  formTitle: string;
+  formSubtitle?: string;
+  departmentHeader: string;
+  receiptNumber: string;
+  confirmationCode: string;
+  sampleId?: string;
+  specimen?: string;
+  specimenQuality?: string;
+  machineOrRoom?: string;
+  technique?: string;
+  isoStandard?: string;
+  sections?: ClinicalReportSectionItem[];
+  labRows?: ClinicalLabReportRow[];
+  conclusion: string;
+  signedByDoctor: string;
+  departmentHead?: string;
+  signedAt: string;
+  attachedImages?: { url: string; caption?: string }[];
+}
+
 export interface LabOrderItem {
   id?: string;
   serviceId?: string;
@@ -118,6 +157,7 @@ export interface LabOrderItem {
   imageUrl?: string;
   imageCaption?: string;
   metrics?: LabMetricItem[];
+  reportForm?: ClinicalReportFormData;
 }
 
 export interface NursingOrderItem {
@@ -869,5 +909,79 @@ export interface AdminDashboardDto {
     prescriptionsPaid: number;
     todayRevenue: number;
     monthRevenue: number;
+  };
+}
+
+export type ImagingModality = 'XRAY' | 'CT' | 'MRI' | 'ULTRASOUND';
+export type StorageAssetCategory =
+  | 'DICOM_STUDY'
+  | 'E_INVOICE_PDF'
+  | 'BHYT_CARD_IMAGE'
+  | 'MEDICAL_REPORT'
+  | 'BACKUP_ARCHIVE';
+
+export interface StorageAssetDto {
+  id: string;
+  bucket: string;
+  objectKey: string;
+  originalName: string;
+  mimeType: string;
+  sizeBytes: number;
+  category: StorageAssetCategory;
+  checksumSha256?: string | null;
+  patientCode?: string | null;
+  patientName?: string | null;
+  presignedUrl: string;
+  metadata?: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface ImagingStudyDto {
+  id: string;
+  studyCode: string;
+  studyInstanceUid: string;
+  orthancStudyId: string | null;
+  dicomWebUrl: string;
+  medicalRecordId: string | null;
+  appointmentId: string | null;
+  patientId: string;
+  patientCode: string;
+  patientName: string;
+  doctorName: string | null;
+  modality: ImagingModality;
+  bodyPart: string;
+  title: string;
+  sliceCount: number;
+  radiologistNote: string | null;
+  technicianName: string | null;
+  storageBucket: string;
+  dicomObjectKey: string;
+  presignedDownloadUrl: string;
+  previewUrl: string;
+  dicomMetadata: Record<string, unknown>;
+  capturedAt: string;
+  storageAssets?: StorageAssetDto[];
+}
+
+export interface PacsClusterStatusDto {
+  orthanc: {
+    status: 'ONLINE' | 'STANDBY_HYBRID';
+    name: string;
+    version: string;
+    dicomAet: string;
+    dicomPort: number;
+    dicomWebEndpoint: string;
+    totalStudies: number;
+    totalSlices: number;
+    byModality: Record<ImagingModality, number>;
+  };
+  minio: {
+    status: 'ONLINE' | 'STANDBY_HYBRID';
+    endpoint: string;
+    bucket: string;
+    presignedTtlSeconds: number;
+    totalAssets: number;
+    totalSizeBytes: number;
+    byCategory: Record<string, { count: number; sizeBytes: number }>;
   };
 }

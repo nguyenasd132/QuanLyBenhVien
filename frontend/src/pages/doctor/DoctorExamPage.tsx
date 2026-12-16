@@ -14,21 +14,30 @@ import {
   FileSignature,
   FlaskConical,
   HeartPulse,
+  HardDrive,
   History,
+  Layers,
   Lock,
   Pill,
   Plus,
   RefreshCw,
   Save,
+  ScanLine,
   Search,
   Send,
+  Server,
   ShieldAlert,
   Stethoscope,
   Trash2,
   User,
   X,
 } from 'lucide-react';
-import { ApiError, doctorApi, publicApi } from '@/lib/api';
+import { ApiError, doctorApi, imagingApi, publicApi } from '@/lib/api';
+import {
+  DicomPacsViewerModal,
+  MODALITY_META,
+} from '@/components/imaging/DicomPacsViewerModal';
+import { ClinicalReportFormModal } from '@/components/imaging/ClinicalReportFormModal';
 import { searchIcd10Catalog } from '@/lib/icd10';
 import {
   formatCurrencyVND,
@@ -46,6 +55,7 @@ import type {
   DepartmentBedStatsDto,
   DigitalSignatureDto,
   DoctorDto,
+  ImagingStudyDto,
   InvoiceDto,
   LabOrderItem,
   MedicalRecordDto,
@@ -141,11 +151,18 @@ export const DoctorExamPage: React.FC = () => {
   const [existingAdmission, setExistingAdmission] = useState<AdmissionOrderDto | null>(null);
   const [updatingAdmission, setUpdatingAdmission] = useState<boolean>(false);
 
-  // Lab orders & X-Ray viewer
+  // Lab orders & X-Ray / Orthanc PACS viewer + 5s auto-simulation countdown
   const [labOrders, setLabOrders] = useState<LabOrderItem[]>([]);
   const [selectedServiceToAdd, setSelectedServiceToAdd] = useState<string>('');
   const [dispatchingCls, setDispatchingCls] = useState<boolean>(false);
+  const [simulatingClsSeconds, setSimulatingClsSeconds] = useState<number | null>(null);
   const [xrayPreview, setXrayPreview] = useState<{ url: string; caption?: string } | null>(null);
+  const [pacsStudies, setPacsStudies] = useState<ImagingStudyDto[]>([]);
+  const [activePacsStudy, setActivePacsStudy] = useState<ImagingStudyDto | null>(null);
+  const [reportModalTarget, setReportModalTarget] = useState<{
+    order?: LabOrderItem;
+    study?: ImagingStudyDto;
+  } | null>(null);
 
   // Nursing orders, follow-up date & digital signature
   const [nursingOrders, setNursingOrders] = useState<NursingOrderItem[]>([]);
@@ -307,7 +324,11 @@ export const DoctorExamPage: React.FC = () => {
 
       if (targetApt) {
         setSelectedAppointment(targetApt);
-        const history = await doctorApi.getPatientHistory(targetApt.patientId);
+        const [history, studiesRes] = await Promise.all([
+          doctorApi.getPatientHistory(targetApt.patientId),
+          imagingApi.listStudies({ patientId: targetApt.patientId }).catch(() => [] as ImagingStudyDto[]),
+        ]);
+        setPacsStudies(studiesRes);
         const historyRecords =
           (history as { records?: MedicalRecordDto[]; medicalRecords?: MedicalRecordDto[] })
             .medicalRecords ??
@@ -506,6 +527,26 @@ export const DoctorExamPage: React.FC = () => {
 
   const icdMatches = useMemo(() => searchIcd10Catalog(icdQuery).slice(0, 8), [icdQuery]);
 
+  // Live 5-second countdown while virtual Radiology/Lab Technician executes CLS & PACS orders
+  useEffect(() => {
+    if (simulatingClsSeconds === null) return;
+    if (simulatingClsSeconds <= 0) {
+      const timer = setTimeout(async () => {
+        setSimulatingClsSeconds(null);
+        await loadWorkspace();
+        toast.success(
+          'KTV Hình ảnh y học & Xét nghiệm đã trả kết quả!',
+          'Phim DICOM trên Orthanc PACS và các chỉ số CLS đã được cập nhật vào hồ sơ khám.'
+        );
+      }, 350);
+      return () => clearTimeout(timer);
+    }
+    const tick = setTimeout(() => {
+      setSimulatingClsSeconds((prev) => (prev !== null ? prev - 1 : null));
+    }, 1000);
+    return () => clearTimeout(tick);
+  }, [simulatingClsSeconds, loadWorkspace, toast]);
+
   const handleDispatchCls = async () => {
     if (!selectedAppointment) return;
     if (labOrders.length === 0) {
@@ -528,11 +569,22 @@ export const DoctorExamPage: React.FC = () => {
       if (rec.specialtyResults?.labOrders) {
         setLabOrders(rec.specialtyResults.labOrders);
       }
-      toast.success(
-        'Đã gửi phiếu chỉ định CLS sang Phòng Xét nghiệm & CĐHA',
-        'Trạng thái hồ sơ tạm chuyển sang Chờ kết quả CLS.'
+      const hasPending = (rec.specialtyResults?.labOrders || labOrders).some(
+        (o) => o.status !== 'COMPLETED'
       );
-      await loadWorkspace();
+      if (hasPending) {
+        setSimulatingClsSeconds(5);
+        toast.info(
+          'Đang mô phỏng KTV Hình ảnh y học & Xét nghiệm thực hiện...',
+          'Hệ thống sẽ tự động chụp/phân tích, đồng bộ Orthanc PACS và trả kết quả sau 5 giây.'
+        );
+      } else {
+        toast.success(
+          'Đã cập nhật phiếu chỉ định CLS',
+          'Toàn bộ chỉ định cận lâm sàng đã có kết quả.'
+        );
+        await loadWorkspace();
+      }
     } catch (err) {
       toast.error(
         'Gửi phiếu chỉ định CLS thất bại',
@@ -1385,6 +1437,127 @@ export const DoctorExamPage: React.FC = () => {
             </CardContent>
           </Card>
 
+          {/* Live 5-second Simulated Radiology & Lab Technician Banner */}
+          {simulatingClsSeconds !== null && (
+            <div className="rounded-2xl border border-indigo-300 bg-gradient-to-r from-indigo-50 via-sky-50 to-indigo-50 p-4 shadow-sm space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <div className="h-9 w-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center animate-pulse shrink-0">
+                    <ScanLine className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-extrabold text-indigo-950">
+                      Kỹ thuật viên Hình ảnh y học & Xét nghiệm đang thực hiện chỉ định...
+                    </p>
+                    <p className="text-xs text-indigo-800">
+                      Hệ thống đang mô phỏng quy trình chụp X-Quang/CT/MRI, đẩy DICOM lên Orthanc PACS & MinIO/S3 và tự trả kết quả sau{' '}
+                      <strong>{Math.max(0, simulatingClsSeconds)} giây</strong>.
+                    </p>
+                  </div>
+                </div>
+                <Badge variant="violet" size="sm" dot pulse>
+                  Tự trả kết quả: {Math.max(0, simulatingClsSeconds)}s
+                </Badge>
+              </div>
+              <div className="w-full h-2 rounded-full bg-indigo-200/80 overflow-hidden">
+                <div
+                  className="h-full bg-indigo-600 transition-all duration-1000 ease-linear"
+                  style={{ width: `${Math.min(100, ((5 - simulatingClsSeconds) / 5) * 100)}%` }}
+                />
+              </div>
+            </div>
+          )}
+
+          {/* Orthanc PACS & MinIO/S3 Imaging Studies for Active Patient */}
+          {pacsStudies.length > 0 && (
+            <Card className="border-indigo-200 bg-gradient-to-br from-white to-indigo-50/35">
+              <CardHeader className="py-3 px-4 border-b border-indigo-100">
+                <div className="flex flex-wrap items-center justify-between gap-2 w-full">
+                  <div className="flex items-center gap-2">
+                    <Server className="h-4 w-4 text-indigo-600" />
+                    <CardTitle className="text-sm sm:text-base">
+                      Phim Chẩn đoán hình ảnh Orthanc PACS ({pacsStudies.length})
+                    </CardTitle>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Badge variant="violet" size="sm">DICOMweb WADO-RS</Badge>
+                    <Badge variant="emerald" size="sm">MinIO/S3 Presigned</Badge>
+                  </div>
+                </div>
+              </CardHeader>
+              <CardContent className="p-4">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  {pacsStudies.map((study) => {
+                    const mMeta = MODALITY_META[study.modality];
+                    return (
+                      <div
+                        key={study.id}
+                        className="rounded-xl border border-[#C7D6EA] bg-white overflow-hidden flex flex-col"
+                      >
+                        <div className="relative h-28 bg-[#050914] flex items-center justify-center p-2">
+                          <img
+                            src={study.previewUrl}
+                            alt={study.title}
+                            className="max-h-full w-auto object-contain"
+                          />
+                          <div className="absolute top-1.5 left-1.5">
+                            <Badge variant={mMeta.badgeVariant} size="sm">
+                              {mMeta.shortLabel}
+                            </Badge>
+                          </div>
+                          <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-slate-950/85 text-[10px] font-mono text-sky-300 inline-flex items-center gap-1">
+                            <Layers className="h-3 w-3" /> {study.sliceCount} lát
+                          </span>
+                        </div>
+                        <div className="p-2.5 space-y-1.5 flex-1 flex flex-col justify-between">
+                          <div>
+                            <p className="text-[11px] font-mono font-bold text-[#1D5BB8]">
+                              {study.studyCode} • {formatDateVN(study.capturedAt)}
+                            </p>
+                            <p className="text-xs font-bold text-slate-900 line-clamp-1">
+                              {study.title}
+                            </p>
+                            {study.radiologistNote && (
+                              <p className="text-[11px] text-slate-600 line-clamp-2 mt-0.5">
+                                {study.radiologistNote}
+                              </p>
+                            )}
+                            <p className="text-[10px] font-mono text-slate-500 truncate mt-1 inline-flex items-center gap-1">
+                              <HardDrive className="h-3 w-3 text-emerald-600 shrink-0" />
+                              {study.storageBucket}/{study.dicomObjectKey}
+                            </p>
+                          </div>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <Button
+                              type="button"
+                              size="xs"
+                              variant="outline"
+                              className="w-full"
+                              leftIcon={<FileCheck2 className="h-3.5 w-3.5" />}
+                              onClick={() => setReportModalTarget({ study })}
+                            >
+                              Phiếu KQ
+                            </Button>
+                            <Button
+                              type="button"
+                              size="xs"
+                              variant="primary"
+                              className="w-full"
+                              leftIcon={<ScanLine className="h-3.5 w-3.5" />}
+                              onClick={() => setActivePacsStudy(study)}
+                            >
+                              Xem DICOM
+                            </Button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
           {/* Lab Tests & Services */}
           <Card>
             <CardHeader className="py-3.5">
@@ -1485,6 +1658,17 @@ export const DoctorExamPage: React.FC = () => {
                           </Badge>
                         </div>
                         <div className="flex items-center gap-2">
+                          {order.status === 'COMPLETED' && (
+                            <Button
+                              type="button"
+                              size="xs"
+                              variant="secondary"
+                              leftIcon={<FileCheck2 className="h-3.5 w-3.5" />}
+                              onClick={() => setReportModalTarget({ order })}
+                            >
+                              Xem phiếu kết quả
+                            </Button>
+                          )}
                           <select
                             value={order.status}
                             onChange={(e) =>
@@ -2200,6 +2384,55 @@ export const DoctorExamPage: React.FC = () => {
           </div>
         )}
       </Modal>
+      {/* Interactive DICOM PACS Viewer */}
+      <DicomPacsViewerModal
+        open={Boolean(activePacsStudy)}
+        study={activePacsStudy}
+        onClose={() => setActivePacsStudy(null)}
+      />
+
+      {/* Official Hospital Clinical Report Form Modal */}
+      {patient && selectedAppointment && (
+        <ClinicalReportFormModal
+          open={Boolean(reportModalTarget)}
+          onClose={() => setReportModalTarget(null)}
+          order={reportModalTarget?.order}
+          study={reportModalTarget?.study}
+          patientContext={{
+            fullName: patient.fullName,
+            patientCode: patient.patientCode,
+            gender: patient.gender,
+            dateOfBirth: patient.dateOfBirth,
+            address: patient.address,
+            phone: patient.phone,
+            doctorName: selectedAppointment.doctorName,
+            departmentName: selectedAppointment.departmentName,
+            diagnosis: diagnosis || selectedAppointment.chiefComplaint,
+            appointmentCode: selectedAppointment.appointmentCode,
+          }}
+          onOpenDicomViewer={
+            reportModalTarget?.study
+              ? () => setActivePacsStudy(reportModalTarget.study!)
+              : reportModalTarget?.order?.imageUrl
+                ? () => {
+                    const matched = pacsStudies.find(
+                      (s) => s.previewUrl === reportModalTarget.order?.imageUrl
+                    );
+                    if (matched) {
+                      setActivePacsStudy(matched);
+                    } else {
+                      setXrayPreview({
+                        url: reportModalTarget.order!.imageUrl!,
+                        caption:
+                          reportModalTarget.order!.imageCaption ||
+                          reportModalTarget.order!.testName,
+                      });
+                    }
+                  }
+                : undefined
+          }
+        />
+      )}
     </div>
   );
 };

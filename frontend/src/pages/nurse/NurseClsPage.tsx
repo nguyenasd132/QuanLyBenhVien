@@ -1,20 +1,38 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
+  Database,
   FileImage,
+  FileText,
   FlaskConical,
-  ImagePlus,
+  HardDrive,
+  Layers,
   Microscope,
   Plus,
   RefreshCw,
   ScanLine,
   Search,
+  Server,
   Sparkles,
   Trash2,
 } from 'lucide-react';
-import { nurseApi } from '@/lib/api';
+import { imagingApi, nurseApi } from '@/lib/api';
 import { formatDateTimeVN, formatDateVN } from '@/lib/format';
-import type { ClsOrderTicketDto, LabMetricItem } from '@/types';
+import {
+  DicomPacsViewerModal,
+  MODALITY_META,
+} from '@/components/imaging/DicomPacsViewerModal';
+import {
+  ClinicalReportFormModal,
+  type ClinicalReportPatientContext,
+} from '@/components/imaging/ClinicalReportFormModal';
+import type {
+  ClsOrderTicketDto,
+  ImagingStudyDto,
+  LabMetricItem,
+  LabOrderItem,
+  PacsClusterStatusDto,
+} from '@/types';
 import {
   Alert,
   Badge,
@@ -59,15 +77,31 @@ export const NurseClsPage: React.FC = () => {
   // Lightbox preview for X-ray/imaging
   const [previewImage, setPreviewImage] = useState<{ url: string; caption?: string } | null>(null);
 
+  // Orthanc PACS + MinIO/S3 read-only gallery (auto-populated by 5s simulated radiology technician)
+  const [pacsStudies, setPacsStudies] = useState<ImagingStudyDto[]>([]);
+  const [clusterStatus, setClusterStatus] = useState<PacsClusterStatusDto | null>(null);
+  const [activeViewerStudy, setActiveViewerStudy] = useState<ImagingStudyDto | null>(null);
+  const [reportModalTarget, setReportModalTarget] = useState<{
+    order?: LabOrderItem;
+    study?: ImagingStudyDto;
+    patientContext: ClinicalReportPatientContext;
+  } | null>(null);
+
   const loadOrders = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await nurseApi.getClsOrders({
-        status: statusFilter === 'ALL' ? undefined : statusFilter,
-        category: categoryFilter === 'ALL' ? undefined : categoryFilter,
-        search: searchQuery.trim() || undefined,
-      });
+      const [data, studiesRes, clusterRes] = await Promise.all([
+        nurseApi.getClsOrders({
+          status: statusFilter === 'ALL' ? undefined : statusFilter,
+          category: categoryFilter === 'ALL' ? undefined : categoryFilter,
+          search: searchQuery.trim() || undefined,
+        }),
+        imagingApi.listStudies().catch(() => [] as ImagingStudyDto[]),
+        imagingApi.getClusterStatus().catch(() => null),
+      ]);
       setTickets(data);
+      setPacsStudies(studiesRes);
+      setClusterStatus(clusterRes);
     } catch (err) {
       toast.error(
         'Không thể tải danh sách chỉ định CLS',
@@ -101,21 +135,6 @@ export const NurseClsPage: React.FC = () => {
     ]);
   };
 
-  const applyChestXrayPreset = () => {
-    setResultText(
-      'Dày thành phế quản hai bên, tăng đậm nhánh phế huyết quản vùng rốn phổi. Chưa thấy tổn thương đông đặc nhu mô hay tràn dịch màng phổi.'
-    );
-    setNormalRange('Nhu mô phổi sáng đều');
-    setUnit('');
-    setNotes('Phim chụp X-quang ngực thẳng đạt chuẩn kỹ thuật, phù hợp hình ảnh viêm phế quản cấp.');
-    setImageUrl('/xray-chest-sample.svg');
-    setImageCaption('X-quang ngực thẳng (PA) — Dày thành phế quản hai bên');
-    setMetrics([
-      { name: 'Nhu mô phổi & Phế quản', value: 'Dày thành phế quản 2 bên', flag: 'HIGH' },
-      { name: 'Màng phổi & Bóng tim', value: 'Bình thường, không tràn dịch', flag: 'NORMAL' },
-    ]);
-  };
-
   const openResultModal = (ticket: ClsOrderTicketDto) => {
     setActiveTicket(ticket);
     setResultText(ticket.result || '');
@@ -125,23 +144,6 @@ export const NurseClsPage: React.FC = () => {
     setImageUrl(ticket.imageUrl || '');
     setImageCaption(ticket.imageCaption || '');
     setMetrics(Array.isArray(ticket.metrics) ? ticket.metrics : []);
-  };
-
-  const handleImageFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (file.size > 2 * 1024 * 1024) {
-      toast.error('Ảnh quá lớn', 'Vui lòng chọn ảnh có dung lượng nhỏ hơn 2MB.');
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setImageUrl(reader.result);
-        if (!imageCaption) setImageCaption(file.name);
-      }
-    };
-    reader.readAsDataURL(file);
   };
 
   const handleAddMetric = () => {
@@ -197,10 +199,11 @@ export const NurseClsPage: React.FC = () => {
             <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">
               Phòng Xét nghiệm & Chẩn đoán hình ảnh (CLS)
             </h2>
-            <Badge variant="blue">Kỹ thuật viên CLS</Badge>
+            <Badge variant="blue">Theo dõi CLS</Badge>
+            <Badge variant="emerald">Tự động trả phim PACS sau 5s</Badge>
           </div>
           <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Tiếp nhận phiếu chỉ định CLS từ bác sĩ, nhập chỉ số xét nghiệm, tải phim X-quang và thông báo bác sĩ ngay lập tức.
+            Theo dõi kết quả xét nghiệm và kho phim DICOM (X-Quang, CT 64 lát, MRI 1.5T, Siêu âm) được hệ thống tự động mô phỏng Kỹ thuật viên Hình ảnh y học thực hiện qua Orthanc PACS & MinIO/S3.
           </p>
         </div>
 
@@ -213,6 +216,126 @@ export const NurseClsPage: React.FC = () => {
           Làm mới
         </Button>
       </div>
+
+      <Alert variant="info">
+        <strong>Chế độ tự động CĐHA (Orthanc PACS + MinIO/S3):</strong> Điều dưỡng không cần thao tác chụp hay tải phim X-Quang/CT/MRI thủ công. Ngay khi Bác sĩ gửi phiếu chỉ định CLS, hệ thống tự động mô phỏng Kỹ thuật viên Hình ảnh y học thực hiện và trả kết quả kèm ảnh chụp thực tế về cho Bác sĩ sau <strong>5 giây</strong>.
+      </Alert>
+
+      {/* Orthanc PACS + MinIO/S3 Integrated Imaging Cluster Card */}
+      <Card className="border-[#9EC0EC] bg-gradient-to-br from-[#F8FBFF] to-[#EDF3FB]/70">
+        <CardHeader className="py-3 px-4 border-b border-[#C7D6EA]">
+          <div className="flex flex-wrap items-center justify-between gap-2 w-full">
+            <div className="flex items-center gap-2">
+              <div className="h-8 w-8 rounded-xl bg-[#1D5BB8] text-white flex items-center justify-center">
+                <Server className="h-4 w-4" />
+              </div>
+              <div>
+                <CardTitle className="text-sm sm:text-base text-slate-900">
+                  Kho phim Chẩn đoán hình ảnh Orthanc PACS & MinIO/S3
+                </CardTitle>
+                <p className="text-[11px] text-slate-600">
+                  AET: <strong className="font-mono text-[#15458E]">{clusterStatus?.orthanc.dicomAet || 'ANTAM_PACS'}</strong> (DICOM :4242 / DICOMweb :8042) • Bucket S3:{' '}
+                  <strong className="font-mono text-emerald-700">{clusterStatus?.minio.bucket || 'antam-medical'}</strong>
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <Badge variant="emerald" size="sm" dot>
+                {clusterStatus?.orthanc.status === 'ONLINE' ? 'Orthanc Online' : 'PACS Hybrid Ready'}
+              </Badge>
+              <span className="px-2.5 py-1 rounded-lg bg-white border border-[#C7D6EA] font-semibold text-slate-700 inline-flex items-center gap-1">
+                <Database className="h-3.5 w-3.5 text-[#1D5BB8]" />
+                {pacsStudies.length} ca chụp •{' '}
+                {pacsStudies.reduce((acc, s) => acc + (s.sliceCount || 1), 0)} lát cắt
+              </span>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="p-4">
+          {pacsStudies.length === 0 ? (
+            <p className="text-xs text-slate-600 text-center py-4">
+              Chưa có ca chụp DICOM nào trên máy chủ Orthanc PACS. Bấm <strong>Tải phim DICOM lên PACS</strong> để đồng bộ phim mới.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+              {pacsStudies.slice(0, 6).map((study) => {
+                const mMeta = MODALITY_META[study.modality];
+                return (
+                  <div
+                    key={study.id}
+                    className="rounded-2xl border border-[#C7D6EA] bg-white overflow-hidden shadow-xs hover:shadow-md transition-shadow flex flex-col"
+                  >
+                    <div className="relative h-36 bg-[#050914] flex items-center justify-center overflow-hidden p-2">
+                      <img
+                        src={study.previewUrl}
+                        alt={study.title}
+                        className="max-h-full w-auto object-contain"
+                      />
+                      <div className="absolute top-2 left-2 flex items-center gap-1">
+                        <Badge variant={mMeta.badgeVariant} size="sm">
+                          {mMeta.shortLabel}
+                        </Badge>
+                      </div>
+                      <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded bg-slate-950/80 border border-slate-700 text-[10px] font-mono text-sky-300 inline-flex items-center gap-1">
+                        <Layers className="h-3 w-3" /> {study.sliceCount} lát cắt
+                      </span>
+                    </div>
+                    <div className="p-3 space-y-2 flex-1 flex flex-col justify-between">
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between gap-2 text-[11px]">
+                          <span className="font-mono font-bold text-[#1D5BB8]">{study.studyCode}</span>
+                          <span className="text-slate-500">{formatDateVN(study.capturedAt)}</span>
+                        </div>
+                        <p className="text-xs font-extrabold text-slate-900 line-clamp-1">
+                          {study.title}
+                        </p>
+                        <p className="text-[11px] text-slate-600">
+                          BN: <strong className="text-slate-800">{study.patientName}</strong> ({study.patientCode})
+                        </p>
+                        <p className="text-[10px] font-mono text-slate-500 truncate flex items-center gap-1">
+                          <HardDrive className="h-3 w-3 text-emerald-600 shrink-0" />
+                          s3://{study.storageBucket}/{study.dicomObjectKey}
+                        </p>
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="xs"
+                          className="w-full"
+                          leftIcon={<FileText className="h-3.5 w-3.5" />}
+                          onClick={() =>
+                            setReportModalTarget({
+                              study,
+                              patientContext: {
+                                fullName: study.patientName,
+                                patientCode: study.patientCode,
+                                doctorName: study.doctorName,
+                              },
+                            })
+                          }
+                        >
+                          Xem phiếu KQ
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="xs"
+                          className="w-full"
+                          leftIcon={<ScanLine className="h-3.5 w-3.5" />}
+                          onClick={() => setActiveViewerStudy(study)}
+                        >
+                          Xem DICOM
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       {/* Filters */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -353,6 +476,41 @@ export const NurseClsPage: React.FC = () => {
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
+                    {isCompleted && (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        leftIcon={<FileText className="h-4 w-4" />}
+                        onClick={() =>
+                          setReportModalTarget({
+                            order: {
+                              id: ticket.orderKey,
+                              testName: ticket.testName,
+                              category: ticket.category,
+                              status: ticket.status,
+                              result: ticket.result,
+                              normalRange: ticket.normalRange,
+                              unit: ticket.unit,
+                              notes: ticket.notes,
+                              completedAt: ticket.completedAt || undefined,
+                              imageUrl: ticket.imageUrl || undefined,
+                              imageCaption: ticket.imageCaption || undefined,
+                              metrics: ticket.metrics,
+                            },
+                            patientContext: {
+                              fullName: ticket.patientName,
+                              patientCode: ticket.patientCode,
+                              doctorName: ticket.doctorName,
+                              departmentName: ticket.departmentName,
+                              recordCode: ticket.recordCode,
+                              appointmentCode: ticket.appointmentCode,
+                            },
+                          })
+                        }
+                      >
+                        Xem phiếu kết quả
+                      </Button>
+                    )}
                     <Button
                       variant={isCompleted ? 'outline' : 'primary'}
                       size="sm"
@@ -402,14 +560,6 @@ export const NurseClsPage: React.FC = () => {
                   onClick={applyBloodCountPreset}
                 >
                   Mẫu Công thức máu (Bạch cầu 12.8 G/L)
-                </Button>
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="secondary"
-                  onClick={applyChestXrayPreset}
-                >
-                  Mẫu X-Quang ngực thẳng (+ Phim PA)
                 </Button>
               </div>
             </div>
@@ -532,49 +682,8 @@ export const NurseClsPage: React.FC = () => {
               </CardContent>
             </Card>
 
-            {/* Imaging / X-Ray Attachment */}
-            <div className="p-3.5 rounded-xl border border-[#C7D6EA] bg-white space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                  <ImagePlus className="h-4 w-4 text-[#1D5BB8]" /> Đính kèm phim chụp X-quang / Siêu âm
-                </span>
-                <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#9EC0EC] bg-[#EDF3FB] text-xs font-semibold text-[#15458E] hover:bg-[#DCEAFB]">
-                  Tải ảnh từ máy
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={handleImageFileUpload}
-                    className="hidden"
-                  />
-                </label>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <Input
-                  label="Đường dẫn phim / ảnh (hoặc chọn mẫu X-Quang)"
-                  placeholder="/xray-chest-sample.svg"
-                  value={imageUrl}
-                  onChange={(e) => setImageUrl(e.target.value)}
-                />
-                <Input
-                  label="Chú thích hình ảnh"
-                  placeholder="VD: X-quang ngực thẳng PA"
-                  value={imageCaption}
-                  onChange={(e) => setImageCaption(e.target.value)}
-                />
-              </div>
-              {imageUrl && (
-                <div className="rounded-xl overflow-hidden border border-slate-300 bg-slate-900 p-2 flex flex-col items-center">
-                  <img
-                    src={imageUrl}
-                    alt={imageCaption || 'Phim CLS'}
-                    className="max-h-48 object-contain rounded"
-                  />
-                </div>
-              )}
-            </div>
-
             <Textarea
-              label="Nhận xét kỹ thuật viên CLS"
+              label="Nhận xét xét nghiệm"
               placeholder="Ghi chú thêm gửi bác sĩ điều trị..."
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
@@ -614,6 +723,29 @@ export const NurseClsPage: React.FC = () => {
           </div>
         )}
       </Modal>
+
+      {/* Interactive DICOM PACS Viewer */}
+      <DicomPacsViewerModal
+        open={Boolean(activeViewerStudy)}
+        study={activeViewerStudy}
+        onClose={() => setActiveViewerStudy(null)}
+      />
+
+      {/* Official Hospital Clinical Report Form Modal */}
+      {reportModalTarget && (
+        <ClinicalReportFormModal
+          open={Boolean(reportModalTarget)}
+          onClose={() => setReportModalTarget(null)}
+          order={reportModalTarget.order}
+          study={reportModalTarget.study}
+          patientContext={reportModalTarget.patientContext}
+          onOpenDicomViewer={
+            reportModalTarget.study
+              ? () => setActiveViewerStudy(reportModalTarget.study!)
+              : undefined
+          }
+        />
+      )}
     </div>
   );
 };

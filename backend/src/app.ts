@@ -7,6 +7,7 @@ import adminRoutes from './routes/admin.routes';
 import authRoutes from './routes/auth.routes';
 import doctorRoutes from './routes/doctor.routes';
 import healthRoutes from './routes/health.routes';
+import imagingRoutes from './routes/imaging.routes';
 import notificationRoutes from './routes/notification.routes';
 import nurseRoutes from './routes/nurse.routes';
 import patientRoutes from './routes/patient.routes';
@@ -40,12 +41,13 @@ export function createApp() {
       credentials: true
     })
   );
-  app.use(express.json({ limit: '2mb' }));
+  app.use(express.json({ limit: '15mb' }));
 
   app.use('/api/health', healthRoutes);
   app.use('/api/auth', authRoutes);
   app.use('/api', publicRoutes);
   app.use('/api/notifications', notificationRoutes);
+  app.use('/api/imaging', imagingRoutes);
   app.use('/api/patient', patientRoutes);
   app.use('/api/doctor', doctorRoutes);
   app.use('/api/nurse', nurseRoutes);

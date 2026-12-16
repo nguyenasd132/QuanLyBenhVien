@@ -269,7 +269,7 @@ export async function routeAppointmentInTx(
       }>
     >`
       SELECT id, avg_minutes_per_patient, last_queue_number, is_available
-      FROM doctor_schedules
+      FROM lich_truc_bac_si
       WHERE id = ${ensuredSchedule.id}
       FOR UPDATE
     `;
@@ -505,7 +505,7 @@ export async function submitClsResult(
   const technicianName = nurseUser?.fullName || 'Kỹ thuật viên CLS';
 
   return prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM medical_records WHERE id = ${recordId} FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM ho_so_benh_an WHERE id = ${recordId} FOR UPDATE`;
     const record = await tx.medicalRecord.findUnique({
       where: { id: recordId },
       include: {
@@ -747,7 +747,7 @@ export async function executeNursingOrder(
   const nurseName = nurse?.user.fullName || 'Điều dưỡng';
 
   await prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM medical_records WHERE id = ${recordId} FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM ho_so_benh_an WHERE id = ${recordId} FOR UPDATE`;
 
     const record = await tx.medicalRecord.findUnique({
       where: { id: recordId },

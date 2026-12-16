@@ -585,7 +585,7 @@ export async function confirmPatientVietQrInstant(
   const patient = await getPatientByUserId(patientUserId);
 
   return prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM invoices WHERE id = ${invoiceId} FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM hoa_don WHERE id = ${invoiceId} FOR UPDATE`;
 
     const invoice = await tx.invoice.findFirst({
       where: {
@@ -822,7 +822,7 @@ export async function confirmNursePayment(
 
     // Khóa dòng hóa đơn tránh 2 điều dưỡng bấm xác nhận cùng lúc
     await tx.$queryRaw`
-      SELECT id FROM invoices WHERE id = ${targetInvoiceId} FOR UPDATE
+      SELECT id FROM hoa_don WHERE id = ${targetInvoiceId} FOR UPDATE
     `;
 
     const invoice = await tx.invoice.findUnique({
@@ -1106,7 +1106,7 @@ export async function dispenseNursePrescription(
 
   return prisma.$transaction(async (tx) => {
     await tx.$queryRaw`
-      SELECT id FROM prescriptions WHERE id = ${prescriptionId} FOR UPDATE
+      SELECT id FROM don_thuoc WHERE id = ${prescriptionId} FOR UPDATE
     `;
 
     const prescription = await tx.prescription.findUnique({
@@ -1143,7 +1143,7 @@ export async function dispenseNursePrescription(
         Array<{ id: string; name: string; stock_quantity: number }>
       >`
         SELECT id, name, stock_quantity
-        FROM medicines
+        FROM thuoc
         WHERE id = ${item.medicineId}
         FOR UPDATE
       `;

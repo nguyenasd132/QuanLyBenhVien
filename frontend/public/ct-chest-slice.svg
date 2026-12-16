@@ -1,0 +1,125 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 640" width="800" height="640">
+  <defs>
+    <radialGradient id="ctBg" cx="50%" cy="50%" r="55%">
+      <stop offset="0%" stop-color="#111827"/>
+      <stop offset="65%" stop-color="#070B12"/>
+      <stop offset="100%" stop-color="#020408"/>
+    </radialGradient>
+    <radialGradient id="bodyWall" cx="50%" cy="50%" r="52%">
+      <stop offset="0%" stop-color="#4B5563" stop-opacity="0.85"/>
+      <stop offset="78%" stop-color="#6B7280" stop-opacity="0.92"/>
+      <stop offset="92%" stop-color="#374151" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#111827" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="lungDark" cx="50%" cy="48%" r="55%">
+      <stop offset="0%" stop-color="#0C1118"/>
+      <stop offset="75%" stop-color="#131B26"/>
+      <stop offset="100%" stop-color="#1F2937"/>
+    </radialGradient>
+    <radialGradient id="heartSoft" cx="46%" cy="44%" r="55%">
+      <stop offset="0%" stop-color="#D1D5DB"/>
+      <stop offset="60%" stop-color="#9CA3AF"/>
+      <stop offset="100%" stop-color="#6B7280"/>
+    </radialGradient>
+    <radialGradient id="boneBright" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#F9FAFB"/>
+      <stop offset="70%" stop-color="#E5E7EB"/>
+      <stop offset="100%" stop-color="#9CA3AF"/>
+    </radialGradient>
+    <filter id="ctBlur">
+      <feGaussianBlur stdDeviation="2.2"/>
+    </filter>
+    <filter id="softGlow">
+      <feGaussianBlur stdDeviation="4"/>
+    </filter>
+  </defs>
+
+  <rect width="800" height="640" fill="url(#ctBg)"/>
+
+  <!-- FOV Circle -->
+  <circle cx="400" cy="320" r="278" fill="#060A10" stroke="#1E293B" stroke-width="1.5" stroke-dasharray="6 4"/>
+
+  <!-- CT Scanner Table -->
+  <path d="M 190 540 Q 400 568 610 540 L 622 558 Q 400 588 178 558 Z" fill="#1E293B" stroke="#334155" stroke-width="1.2"/>
+
+  <!-- Outer Thoracic Soft Tissue Contour -->
+  <ellipse cx="400" cy="322" rx="228" ry="178" fill="url(#bodyWall)" filter="url(#ctBlur)"/>
+  <ellipse cx="400" cy="322" rx="206" ry="156" fill="#27313F"/>
+
+  <!-- Ribs (bilateral bright cortical arcs) -->
+  <g stroke="#E5E7EB" stroke-width="7" stroke-linecap="round" fill="none" opacity="0.9">
+    <path d="M 220 265 Q 196 320 218 378"/>
+    <path d="M 580 265 Q 604 320 582 378"/>
+    <path d="M 252 212 Q 214 242 206 286"/>
+    <path d="M 548 212 Q 586 242 594 286"/>
+    <path d="M 248 418 Q 285 456 336 468"/>
+    <path d="M 552 418 Q 515 456 464 468"/>
+  </g>
+  <!-- Sternum (anterior) -->
+  <rect x="372" y="160" width="56" height="16" rx="7" fill="url(#boneBright)"/>
+
+  <!-- Right Lung Field (left side of CT image) -->
+  <path d="M 382 200 C 310 185 224 235 222 325 C 220 408 278 462 355 446 C 378 441 384 415 376 382 C 365 342 355 300 375 256 C 384 236 390 214 382 200 Z"
+        fill="url(#lungDark)" stroke="#475569" stroke-width="2"/>
+
+  <!-- Left Lung Field (right side of CT image) -->
+  <path d="M 418 200 C 492 186 578 236 578 326 C 578 408 524 462 446 446 C 425 440 422 416 440 390 C 464 358 474 308 446 254 C 435 234 412 215 418 200 Z"
+        fill="url(#lungDark)" stroke="#475569" stroke-width="2"/>
+
+  <!-- Pulmonary Bronchovascular Tree Markings -->
+  <g stroke="#94A3B8" stroke-linecap="round" fill="none" opacity="0.58">
+    <!-- Right lung vessels -->
+    <path d="M 358 308 Q 315 292 275 266" stroke-width="3.2"/>
+    <path d="M 315 292 Q 285 314 252 332" stroke-width="2.1"/>
+    <path d="M 356 322 Q 312 346 268 386" stroke-width="2.8"/>
+    <path d="M 304 356 Q 286 388 278 416" stroke-width="1.8"/>
+    <path d="M 332 288 Q 310 250 294 224" stroke-width="2.0"/>
+    <!-- Left lung vessels -->
+    <path d="M 444 308 Q 486 290 526 264" stroke-width="3.2"/>
+    <path d="M 488 292 Q 520 315 548 334" stroke-width="2.1"/>
+    <path d="M 446 324 Q 492 348 532 388" stroke-width="2.8"/>
+    <path d="M 498 358 Q 514 390 522 416" stroke-width="1.8"/>
+    <path d="M 470 288 Q 490 248 506 226" stroke-width="2.0"/>
+  </g>
+
+  <!-- Subtle Ground-Glass / Bronchial Thickening Highlight (Right Lower Lobe) -->
+  <ellipse cx="305" cy="366" rx="34" ry="22" fill="#CBD5E1" opacity="0.16" filter="url(#softGlow)"/>
+  <circle cx="305" cy="366" r="28" fill="none" stroke="#38BDF8" stroke-width="1.2" stroke-dasharray="4 3" opacity="0.7"/>
+
+  <!-- Mediastinum & Cardiac Silhouette -->
+  <path d="M 374 220 C 358 265 362 334 388 366 C 414 396 462 384 468 340 C 474 294 452 246 426 220 Z"
+        fill="url(#heartSoft)" filter="url(#ctBlur)"/>
+
+  <!-- Descending Thoracic Aorta -->
+  <circle cx="424" cy="390" r="19" fill="#E5E7EB" stroke="#9CA3AF" stroke-width="2"/>
+  <circle cx="424" cy="390" r="13" fill="#CBD5E1"/>
+
+  <!-- Trachea / Main Carina Airway (dark air lumen) -->
+  <ellipse cx="400" cy="274" rx="13" ry="11" fill="#05080F" stroke="#94A3B8" stroke-width="2"/>
+
+  <!-- Thoracic Vertebral Body + Spinous Process -->
+  <g>
+    <ellipse cx="400" cy="436" rx="28" ry="22" fill="url(#boneBright)"/>
+    <circle cx="400" cy="462" r="10" fill="#111827" stroke="#E5E7EB" stroke-width="5"/>
+    <path d="M 372 448 L 352 462 M 428 448 L 448 462 M 400 472 L 400 494" stroke="#E5E7EB" stroke-width="7" stroke-linecap="round"/>
+  </g>
+
+  <!-- Anatomical Orientation Markers -->
+  <g fill="#38BDF8" font-family="monospace" font-size="14" font-weight="700" opacity="0.85">
+    <text x="394" y="42">A</text>
+    <text x="394" y="616">P</text>
+    <text x="28" y="325">R</text>
+    <text x="760" y="325">L</text>
+  </g>
+
+  <!-- Right-side Scale Bar (10 cm) -->
+  <g stroke="#64748B" stroke-width="1.4" opacity="0.8">
+    <line x1="735" y1="220" x2="735" y2="420"/>
+    <line x1="728" y1="220" x2="742" y2="220"/>
+    <line x1="730" y1="270" x2="740" y2="270"/>
+    <line x1="728" y1="320" x2="742" y2="320"/>
+    <line x1="730" y1="370" x2="740" y2="370"/>
+    <line x1="728" y1="420" x2="742" y2="420"/>
+  </g>
+  <text x="712" y="440" fill="#94A3B8" font-family="monospace" font-size="11">100 mm</text>
+</svg>

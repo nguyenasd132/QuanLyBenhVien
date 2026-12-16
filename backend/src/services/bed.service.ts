@@ -503,12 +503,12 @@ export async function admitPatientToBed(
 
     if (input.admissionRecordId) {
       await tx.$queryRaw`
-        SELECT id FROM medical_records WHERE id = ${input.admissionRecordId} FOR UPDATE
+        SELECT id FROM ho_so_benh_an WHERE id = ${input.admissionRecordId} FOR UPDATE
       `;
     }
 
     await tx.$queryRaw`
-      SELECT id FROM beds WHERE id = ${bedId} FOR UPDATE
+      SELECT id FROM giuong_benh WHERE id = ${bedId} FOR UPDATE
     `;
 
     const bed = await tx.bed.findUnique({
@@ -617,7 +617,7 @@ export async function autoAdmitPatient(
 
     if (input.admissionRecordId) {
       await tx.$queryRaw`
-        SELECT id FROM medical_records WHERE id = ${input.admissionRecordId} FOR UPDATE
+        SELECT id FROM ho_so_benh_an WHERE id = ${input.admissionRecordId} FOR UPDATE
       `;
     }
 
@@ -652,14 +652,14 @@ export async function autoAdmitPatient(
 
     const candidates = await tx.$queryRaw<Array<{ id: string }>>`
       SELECT b.id
-      FROM beds b
-      JOIN rooms r ON r.id = b.room_id
+      FROM giuong_benh b
+      JOIN phong r ON r.id = b.room_id
       WHERE b.department_id = ${input.departmentId}
         AND b.status = 'AVAILABLE'
         AND b.current_patient_id IS NULL
         AND r.is_active = true
       ORDER BY
-        (SELECT COUNT(*) FROM beds b2 WHERE b2.room_id = b.room_id AND b2.status = 'OCCUPIED') ASC,
+        (SELECT COUNT(*) FROM giuong_benh b2 WHERE b2.room_id = b.room_id AND b2.status = 'OCCUPIED') ASC,
         r.code ASC,
         b.bed_number ASC
       LIMIT 1
@@ -1165,7 +1165,7 @@ export async function cancelAdmissionRequest(
     const actor = await resolveActor(tx, actorUserId);
 
     await tx.$queryRaw`
-      SELECT id FROM medical_records WHERE id = ${recordId} FOR UPDATE
+      SELECT id FROM ho_so_benh_an WHERE id = ${recordId} FOR UPDATE
     `;
 
     const rec = await tx.medicalRecord.findUnique({

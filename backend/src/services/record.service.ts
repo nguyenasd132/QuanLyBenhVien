@@ -10,6 +10,7 @@
 import crypto from 'crypto';
 import { AppointmentStatus, Prisma } from '@prisma/client';
 import { prisma } from '../config/prisma';
+import { scheduleSimulatedClsCompletion } from './pacs-storage.service';
 import {
   AdmissionOrderInput,
   AppointmentStatusInput,
@@ -102,7 +103,7 @@ export async function getDoctorByUserId(userId: string) {
 
 /** Khóa dòng bác sĩ để các thao tác gọi số/đổi trạng thái không chạy chồng nhau. */
 async function lockDoctorQueue(tx: Tx, doctorId: string) {
-  await tx.$queryRaw`SELECT id FROM doctors WHERE id = ${doctorId} FOR UPDATE`;
+  await tx.$queryRaw`SELECT id FROM bac_si WHERE id = ${doctorId} FOR UPDATE`;
 }
 
 /**
@@ -983,7 +984,16 @@ export async function dispatchClsOrders(
       where: { id: recordId },
       include: RECORD_INCLUDE
     });
-    return formatMedicalRecord(refreshed);
+    return {
+      formatted: formatMedicalRecord(refreshed),
+      hasPendingCls: !allClsCompleted
+    };
+  }).then(({ formatted, hasPendingCls }) => {
+    // Mô phỏng Kỹ thuật viên Hình ảnh y học & Xét nghiệm thực hiện và tự động trả kết quả sau 5 giây
+    if (hasPendingCls && process.env.NODE_ENV !== 'test') {
+      scheduleSimulatedClsCompletion(formatted.id, 5000);
+    }
+    return formatted;
   });
 }
 
@@ -1260,7 +1270,7 @@ export async function updateRecordAdmission(
 ) {
   const doctor = await getDoctorByUserId(doctorUserId);
   return prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM medical_records WHERE id = ${recordId} FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM ho_so_benh_an WHERE id = ${recordId} FOR UPDATE`;
     const record = await tx.medicalRecord.findUnique({
       where: { id: recordId },
       include: {

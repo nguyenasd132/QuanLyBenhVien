@@ -1048,6 +1048,26 @@ async function main() {
       description: 'Đánh giá phổi và lồng ngực'
     }
   });
+  await prisma.service.create({
+    data: {
+      code: 'DV-CD-04',
+      name: 'Chụp CT Lồng ngực 64 lát cắt độ phân giải cao (HRCT)',
+      category: 'IMAGING',
+      departmentId: deptNoi.id,
+      unitPrice: 1450000,
+      description: 'Chụp cắt lớp vi tính lồng ngực đa lát cắt chuẩn DICOM Orthanc PACS'
+    }
+  });
+  await prisma.service.create({
+    data: {
+      code: 'DV-CD-05',
+      name: 'Chụp Cộng hưởng từ (MRI 1.5T) Sọ não',
+      category: 'IMAGING',
+      departmentId: deptNoi.id,
+      unitPrice: 2200000,
+      description: 'Cộng hưởng từ sọ não chuỗi xung T2/FLAIR chuẩn DICOM Orthanc PACS'
+    }
+  });
   const svcUrine = await prisma.service.create({
     data: {
       code: 'DV-XN-03',
@@ -3300,11 +3320,169 @@ async function main() {
     ]
   });
 
+  // Seed Orthanc PACS Imaging Studies & MinIO/S3 Storage Assets
+  const studyXray = await prisma.imagingStudy.create({
+    data: {
+      studyCode: 'PACS-20261204-001',
+      studyInstanceUid: '1.2.840.113619.2.55.3.20261204.1001',
+      orthancStudyId: 'orthanc-dx-chest-8f42a1c9',
+      medicalRecordId: recLanToday.id,
+      patientId: pMinhAnh.id,
+      orderedByDoctorId: docLong.id,
+      modality: 'XRAY',
+      bodyPart: 'Lồng ngực (Chest PA)',
+      title: 'Chụp X-Quang ngực thẳng kỹ thuật số (PA)',
+      sliceCount: 1,
+      radiologistNote: 'Dày nhẹ thành phế quản cạnh rốn phổi hai bên, nhu mô phổi sáng, bóng tim trong giới hạn bình thường.',
+      technicianName: 'BS.CKI Lê Hải Đăng',
+      storageBucket: 'antam-medical',
+      dicomObjectKey: 'dicom/2026/12/PACS-20261204-001-chest-pa.dcm',
+      previewUrl: '/imaging/real-chest-xray.jpg',
+      dicomMetadata: {
+        aet: 'ANTAM_PACS',
+        manufacturer: 'Siemens Healthineers Ysio Max',
+        kvp: 118,
+        mas: 2.4,
+        windowCenter: 2048,
+        windowWidth: 4096,
+        pixelSpacing: '0.143\\0.143'
+      }
+    }
+  });
+
+  const studyCt = await prisma.imagingStudy.create({
+    data: {
+      studyCode: 'PACS-20261204-002',
+      studyInstanceUid: '1.2.840.113619.2.55.3.20261204.1002',
+      orthancStudyId: 'orthanc-ct-thorax-64slice-3b71e0d4',
+      medicalRecordId: recLanToday.id,
+      patientId: pLan.id,
+      orderedByDoctorId: docLong.id,
+      modality: 'CT',
+      bodyPart: 'Lồng ngực (Thorax HRCT 64 dãy)',
+      title: 'Chụp Cắt lớp vi tính (CT) lồng ngực độ phân giải cao 64 lát cắt',
+      sliceCount: 64,
+      radiologistNote: 'Không thấy đám mờ kính hay nốt đặc bất thường nhu mô phổi hai bên; trung thất không có hạch lớn.',
+      technicianName: 'BS.CKI Lê Hải Đăng',
+      storageBucket: 'antam-medical',
+      dicomObjectKey: 'dicom/2026/12/PACS-20261204-002-ct-thorax-64s.dcm',
+      previewUrl: '/imaging/real-chest-ct.jpg',
+      dicomMetadata: {
+        aet: 'ANTAM_PACS',
+        manufacturer: 'GE Revolution EVO 64-Slice',
+        kvp: 120,
+        mas: 145,
+        sliceThicknessMm: 1.25,
+        windowCenter: -600,
+        windowWidth: 1500
+      }
+    }
+  });
+
+  const studyMri = await prisma.imagingStudy.create({
+    data: {
+      studyCode: 'PACS-20261204-003',
+      studyInstanceUid: '1.2.840.113619.2.55.3.20261204.1003',
+      orthancStudyId: 'orthanc-mr-brain-t2flair-9c14d7a2',
+      patientId: pHung.id,
+      orderedByDoctorId: docLong.id,
+      modality: 'MRI',
+      bodyPart: 'Sọ não (Brain Axial T2-FLAIR)',
+      title: 'Chụp Cộng hưởng từ (MRI 1.5T) sọ não chuỗi xung T1/T2/FLAIR',
+      sliceCount: 32,
+      radiologistNote: 'Nhu mô đại não và tiểu não tín hiệu đều, hệ thống não thất cân đối, không thấy ổ nhồi máu hay xuất huyết cấp.',
+      technicianName: 'ThS.KTV Vũ Minh Đức',
+      storageBucket: 'antam-medical',
+      dicomObjectKey: 'dicom/2026/12/PACS-20261204-003-mri-brain-flair.dcm',
+      previewUrl: '/imaging/real-brain-mri.jpg',
+      dicomMetadata: {
+        aet: 'ANTAM_PACS',
+        manufacturer: 'Philips Ingenia 1.5T',
+        fieldStrengthTesla: 1.5,
+        sequence: 'T2W_FLAIR_AXIAL',
+        trMs: 9000,
+        teMs: 110,
+        sliceThicknessMm: 4.0,
+        windowCenter: 450,
+        windowWidth: 900
+      }
+    }
+  });
+
+  await prisma.storageAsset.createMany({
+    data: [
+      {
+        bucket: 'antam-medical',
+        objectKey: studyXray.dicomObjectKey,
+        originalName: 'PACS-20261204-001-chest-pa.dcm',
+        mimeType: 'application/dicom',
+        sizeBytes: 14820480,
+        category: 'DICOM_STUDY',
+        checksumSha256: '4a9f0c82b17d3e6f91c05b28a74e19d3c6b82f01d4a79e52b1c83f60a9d4e21b',
+        patientId: pMinhAnh.id,
+        imagingStudyId: studyXray.id,
+        uploadedByUserId: nurseMai.userId,
+        metadata: { orthancStudyId: studyXray.orthancStudyId, modality: 'DX' }
+      },
+      {
+        bucket: 'antam-medical',
+        objectKey: studyCt.dicomObjectKey,
+        originalName: 'PACS-20261204-002-ct-thorax-64s.dcm',
+        mimeType: 'application/dicom',
+        sizeBytes: 186432000,
+        category: 'DICOM_STUDY',
+        checksumSha256: '7c2e91a5d83b40f16e72a9c4b05d81e3f92a64c7d10b85e4a3f71c92d60e48a3',
+        patientId: pLan.id,
+        imagingStudyId: studyCt.id,
+        uploadedByUserId: nurseMai.userId,
+        metadata: { orthancStudyId: studyCt.orthancStudyId, modality: 'CT', slices: 64 }
+      },
+      {
+        bucket: 'antam-medical',
+        objectKey: studyMri.dicomObjectKey,
+        originalName: 'PACS-20261204-003-mri-brain-flair.dcm',
+        mimeType: 'application/dicom',
+        sizeBytes: 94371840,
+        category: 'DICOM_STUDY',
+        checksumSha256: '9b1d4e73c60a82f51d39e84b7a02c5f18e63d94a2b70c15f8d4e92a3b61c07f5',
+        patientId: pHung.id,
+        imagingStudyId: studyMri.id,
+        uploadedByUserId: nurseMai.userId,
+        metadata: { orthancStudyId: studyMri.orthancStudyId, modality: 'MR', slices: 32 }
+      },
+      {
+        bucket: 'antam-medical',
+        objectKey: `einvoices/2026/12/${invPastHosp.invoiceCode}.pdf`,
+        originalName: `${invPastHosp.invoiceCode}-einvoice.pdf`,
+        mimeType: 'application/pdf',
+        sizeBytes: 248960,
+        category: 'E_INVOICE_PDF',
+        checksumSha256: '2e8b5c19a74f30d68c12e9b4a75d03f8c91e62a4b80d37f5e1c94a26b70d83c1',
+        patientId: pMinhAnh.id,
+        invoiceId: invPastHosp.id,
+        uploadedByUserId: nurseMai.userId,
+        metadata: { invoiceCode: invPastHosp.invoiceCode, signedByHospitalCA: true }
+      },
+      {
+        bucket: 'antam-medical',
+        objectKey: `bhyt/2026/${pMinhAnh.patientCode}-bhyt-card.png`,
+        originalName: 'the-bhyt-le-minh-anh.png',
+        mimeType: 'image/png',
+        sizeBytes: 612480,
+        category: 'BHYT_CARD_IMAGE',
+        checksumSha256: '5f3a8d21c90e47b62a18d93c4e70b5f19c82d64a3e10b75f9d2c84a1b63e09d4',
+        patientId: pMinhAnh.id,
+        uploadedByUserId: patientMinhAnhUser.id,
+        metadata: { insuranceNumber: pMinhAnh.insuranceNumber, verifiedCoverage: 80 }
+      }
+    ]
+  });
+
   // Note: Unused variables check
   void svcBlood;
 
   console.log(
-    'Seed completed successfully! (200 beds, 7 doctors, 2 nurses, 15 medicines, 10 services, rich test appointments/records/invoices ready)'
+    'Seed completed successfully! (20 tables: 200 beds, 7 doctors, 2 nurses, PACS X-ray/CT/MRI studies & MinIO/S3 assets ready)'
   );
 }
 
