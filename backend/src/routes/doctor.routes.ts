@@ -77,6 +77,14 @@ router.post(
 );
 
 router.get(
+  '/my-patients',
+  asyncHandler(async (req: Request, res: Response) => {
+    const data = await recordService.listMyPatients(userId(req));
+    return sendSuccess(res, data);
+  })
+);
+
+router.get(
   '/patients/:id',
   asyncHandler(async (req: Request, res: Response) => {
     const data = await recordService.getPatientHistory(userId(req), paramId(req));

@@ -7,6 +7,8 @@ import {
   HeartPulse,
   LogOut,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   Search,
   User as UserIcon,
   X,
@@ -72,7 +74,26 @@ export const AppShell: React.FC<AppShellProps> = ({
   const location = useLocation();
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('antam_sidebar_collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [notifOpen, setNotifOpen] = useState(false);
+
+  const toggleSidebarCollapsed = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('antam_sidebar_collapsed', next ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [notifications, setNotifications] = useState<NotificationDto[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -125,6 +146,88 @@ export const AppShell: React.FC<AppShellProps> = ({
     return () => document.removeEventListener('mousedown', handleOutsideClick);
   }, []);
 
+  const resolveNotificationTarget = (n: NotificationDto): string => {
+    const payload = (n.payload && typeof n.payload === 'object' ? n.payload : {}) as Record<
+      string,
+      unknown
+    >;
+    const directUrl =
+      typeof payload.url === 'string'
+        ? payload.url
+        : typeof payload.path === 'string'
+          ? payload.path
+          : null;
+    if (directUrl && directUrl.startsWith('/')) {
+      return directUrl;
+    }
+
+    const appointmentId =
+      typeof payload.appointmentId === 'string' && payload.appointmentId
+        ? payload.appointmentId
+        : null;
+    const text = `${n.title || ''} ${n.message || ''} ${n.type || ''}`.toLowerCase();
+
+    if (user?.role === 'DOCTOR') {
+      if (appointmentId) return `/doctor/exam/${appointmentId}`;
+      if (text.includes('pacs') || text.includes('dicom')) return '/doctor/pacs';
+      if (text.includes('hàng đợi') || text.includes('tiếp nhận') || text.includes('check-in')) {
+        return '/doctor';
+      }
+      return '/doctor/exam';
+    }
+
+    if (user?.role === 'NURSE') {
+      if (text.includes('y lệnh') || text.includes('theo dõi') || text.includes('hạ sốt')) {
+        return '/nurse/orders';
+      }
+      if (
+        text.includes('hóa đơn') ||
+        text.includes('thanh toán') ||
+        text.includes('vietqr') ||
+        text.includes('thuốc')
+      ) {
+        return '/nurse/cashier';
+      }
+      if (text.includes('giường') || text.includes('nhập viện')) return '/nurse/beds';
+      return '/nurse';
+    }
+
+    if (user?.role === 'PATIENT') {
+      if (text.includes('hóa đơn') || text.includes('thanh toán') || text.includes('vietqr')) {
+        return '/patient/billing';
+      }
+      if (
+        text.includes('kết quả') ||
+        text.includes('bệnh án') ||
+        text.includes('đơn thuốc') ||
+        text.includes('cđha') ||
+        text.includes('cls')
+      ) {
+        return '/patient/records';
+      }
+      if (text.includes('lịch hẹn') || text.includes('stt') || text.includes('tái khám')) {
+        return '/patient/appointments';
+      }
+      return '/patient';
+    }
+
+    if (user?.role === 'ADMIN') {
+      if (text.includes('pacs') || text.includes('dicom')) return '/admin/pacs';
+      if (text.includes('bệnh án')) return '/admin/records';
+      if (text.includes('lịch hẹn')) return '/admin/appointments';
+      return '/admin';
+    }
+
+    return '/';
+  };
+
+  const handleNotificationClick = (n: NotificationDto) => {
+    if (!n.isRead) void handleMarkRead(n.id);
+    setNotifOpen(false);
+    const target = resolveNotificationTarget(n);
+    navigate(target);
+  };
+
   const handleMarkRead = async (id: string) => {
     try {
       await notificationsApi.markRead(id);
@@ -161,28 +264,30 @@ export const AppShell: React.FC<AppShellProps> = ({
 
   const bottomTabs = (mobileNavItems || navItems).slice(0, 5);
 
-  const renderNavLinks = (isMobile = false) => (
-    <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto scrollbar-thin">
+  const renderNavLinks = (isMobile = false, collapsed = false) => (
+    <nav className={cn('flex-1 py-4 space-y-1 overflow-y-auto scrollbar-thin', collapsed ? 'px-2' : 'px-3')}>
       {navItems.map((item) => (
         <NavLink
           key={item.to}
           to={item.to}
           end={item.end}
+          title={collapsed ? item.label : undefined}
           onClick={() => isMobile && setMobileMenuOpen(false)}
           className={({ isActive }) =>
             cn(
-              'flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-all border',
+              'flex items-center rounded-xl text-sm font-semibold transition-all border',
+              collapsed ? 'justify-center px-2 py-2.5' : 'justify-between gap-3 px-3.5 py-2.5',
               isActive
                 ? 'bg-[#DCEAFB] text-[#15458E] border-[#9EC0EC] shadow-soft'
                 : 'border-transparent text-slate-700 hover:bg-[#EDF3FB] hover:text-slate-900'
             )
           }
         >
-          <span className="flex items-center gap-3 min-w-0">
+          <span className={cn('flex items-center min-w-0', !collapsed && 'gap-3')}>
             <span className="shrink-0">{item.icon}</span>
-            <span className="truncate">{item.label}</span>
+            {!collapsed && <span className="truncate">{item.label}</span>}
           </span>
-          {item.badge !== undefined && item.badge !== null && (
+          {!collapsed && item.badge !== undefined && item.badge !== null && (
             <span className="px-2 py-0.5 text-[11px] font-bold rounded-full bg-[#1D5BB8] text-white shrink-0">
               {item.badge}
             </span>
@@ -195,57 +300,110 @@ export const AppShell: React.FC<AppShellProps> = ({
   return (
     <div className="min-h-screen bg-[#EEF4FB] text-slate-900 flex">
       {/* Desktop Left Sidebar */}
-      <aside className="no-print hidden lg:flex lg:flex-col lg:w-64 xl:w-72 lg:fixed lg:inset-y-0 lg:left-0 bg-white border-r border-[#C7D6EA] z-30">
-        <div className="h-16 px-5 border-b border-[#C7D6EA] flex items-center gap-3 shrink-0">
-          <Link to="/" className="flex items-center gap-3 min-w-0">
+      <aside
+        className={cn(
+          'no-print hidden lg:flex lg:flex-col lg:fixed lg:inset-y-0 lg:left-0 bg-white border-r border-[#C7D6EA] z-30 transition-all duration-200',
+          sidebarCollapsed ? 'lg:w-[76px]' : 'lg:w-64 xl:w-72'
+        )}
+      >
+        <div
+          className={cn(
+            'h-16 border-b border-[#C7D6EA] flex items-center shrink-0',
+            sidebarCollapsed ? 'justify-center px-2' : 'px-5 gap-3'
+          )}
+        >
+          <Link to="/" className="flex items-center gap-3 min-w-0" title="An Tâm">
             <div className="h-10 w-10 rounded-xl bg-[#1D5BB8] text-white flex items-center justify-center shadow-sm shrink-0">
               <HeartPulse className="h-5 w-5" />
             </div>
-            <div className="min-w-0">
-              <p className="text-base font-extrabold text-slate-900 leading-tight truncate">
-                An Tâm
-              </p>
-              <p className="text-[11px] font-medium text-slate-600 truncate">{portalSubtitle}</p>
-            </div>
+            {!sidebarCollapsed && (
+              <div className="min-w-0">
+                <p className="text-base font-extrabold text-slate-900 leading-tight truncate">
+                  An Tâm
+                </p>
+                <p className="text-[11px] font-medium text-slate-600 truncate">{portalSubtitle}</p>
+              </div>
+            )}
           </Link>
         </div>
 
-        <div className="px-4 pt-4 pb-1">
-          <div className="px-3 py-2 rounded-xl bg-[#EDF3FB] border border-[#C7D6EA] flex items-center justify-between gap-2">
-            <span className="text-xs font-bold text-[#15458E] truncate">{portalTitle}</span>
-            {user && (
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white text-slate-700 border border-[#C7D6EA]">
-                {roleBadgeLabels[user.role]}
-              </span>
-            )}
-          </div>
-        </div>
-
-        {renderNavLinks(false)}
-
-        <div className="p-3 border-t border-[#C7D6EA] space-y-2 shrink-0">
-          {sidebarFooter}
-          {user && (
-            <div className="flex items-center justify-between gap-2.5 p-2.5 rounded-xl bg-[#EDF3FB] border border-[#C7D6EA]">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="h-9 w-9 rounded-full bg-[#DCEAFB] text-[#15458E] border border-[#9EC0EC] font-bold text-xs flex items-center justify-center shrink-0">
-                  {initials}
-                </div>
-                <div className="min-w-0">
-                  <p className="text-xs font-bold text-slate-900 truncate">{user.fullName}</p>
-                  <p className="text-[11px] text-slate-600 truncate">{user.email}</p>
-                </div>
+        <div className={cn('pt-4 pb-1', sidebarCollapsed ? 'px-2 flex justify-center' : 'px-4')}>
+          {sidebarCollapsed ? (
+            <button
+              type="button"
+              onClick={toggleSidebarCollapsed}
+              title="Mở rộng thanh điều hướng"
+              aria-label="Mở rộng thanh điều hướng"
+              className="h-9 w-9 rounded-xl bg-[#EDF3FB] border border-[#C7D6EA] text-[#15458E] hover:bg-[#DCEAFB] flex items-center justify-center transition-colors"
+            >
+              <PanelLeftOpen className="h-4 w-4" />
+            </button>
+          ) : (
+            <div className="px-3 py-2 rounded-xl bg-[#EDF3FB] border border-[#C7D6EA] flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-[#15458E] truncate">{portalTitle}</span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {user && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white text-slate-700 border border-[#C7D6EA]">
+                    {roleBadgeLabels[user.role]}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={toggleSidebarCollapsed}
+                  title="Thu gọn thanh điều hướng"
+                  aria-label="Thu gọn thanh điều hướng"
+                  className="p-1 rounded-lg text-slate-600 hover:text-[#15458E] hover:bg-white transition-colors"
+                >
+                  <PanelLeftClose className="h-4 w-4" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={handleLogout}
-                title="Đăng xuất"
-                className="p-1.5 rounded-lg text-slate-600 hover:text-rose-700 hover:bg-rose-100 transition-colors shrink-0"
-              >
-                <LogOut className="h-4 w-4" />
-              </button>
             </div>
           )}
+        </div>
+
+        {renderNavLinks(false, sidebarCollapsed)}
+
+        <div className={cn('border-t border-[#C7D6EA] space-y-2 shrink-0', sidebarCollapsed ? 'p-2' : 'p-3')}>
+          {!sidebarCollapsed && sidebarFooter}
+          {user &&
+            (sidebarCollapsed ? (
+              <div className="flex flex-col items-center gap-2 py-1">
+                <div
+                  title={`${user.fullName} (${user.email})`}
+                  className="h-9 w-9 rounded-full bg-[#DCEAFB] text-[#15458E] border border-[#9EC0EC] font-bold text-xs flex items-center justify-center"
+                >
+                  {initials}
+                </div>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  title="Đăng xuất"
+                  className="p-1.5 rounded-lg text-slate-600 hover:text-rose-700 hover:bg-rose-100 transition-colors"
+                >
+                  <LogOut className="h-4 w-4" />
+                </button>
+              </div>
+            ) : (
+              <div className="flex items-center justify-between gap-2.5 p-2.5 rounded-xl bg-[#EDF3FB] border border-[#C7D6EA]">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="h-9 w-9 rounded-full bg-[#DCEAFB] text-[#15458E] border border-[#9EC0EC] font-bold text-xs flex items-center justify-center shrink-0">
+                    {initials}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-slate-900 truncate">{user.fullName}</p>
+                    <p className="text-[11px] text-slate-600 truncate">{user.email}</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  title="Đăng xuất"
+                  className="p-1.5 rounded-lg text-slate-600 hover:text-rose-700 hover:bg-rose-100 transition-colors shrink-0"
+                >
+                  <LogOut className="h-4 w-4" />
+                </button>
+              </div>
+            ))}
         </div>
       </aside>
 
@@ -294,7 +452,12 @@ export const AppShell: React.FC<AppShellProps> = ({
       )}
 
       {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0 lg:pl-64 xl:pl-72">
+      <div
+        className={cn(
+          'flex-1 flex flex-col min-w-0 transition-all duration-200',
+          sidebarCollapsed ? 'lg:pl-[76px]' : 'lg:pl-64 xl:pl-72'
+        )}
+      >
         {/* Top Header */}
         <header className="no-print sticky top-0 z-30 h-16 bg-white/95 backdrop-blur border-b border-[#C7D6EA] px-4 sm:px-6 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
@@ -414,11 +577,9 @@ export const AppShell: React.FC<AppShellProps> = ({
                           <button
                             key={n.id}
                             type="button"
-                            onClick={() => {
-                              if (!n.isRead) void handleMarkRead(n.id);
-                            }}
+                            onClick={() => handleNotificationClick(n)}
                             className={cn(
-                              'w-full text-left px-4 py-3 hover:bg-[#EDF3FB] transition-colors flex items-start gap-2.5',
+                              'w-full text-left px-4 py-3 hover:bg-[#EDF3FB] transition-colors flex items-start gap-2.5 group',
                               !n.isRead && 'bg-[#DCEAFB]/55'
                             )}
                           >
@@ -429,10 +590,15 @@ export const AppShell: React.FC<AppShellProps> = ({
                               )}
                             />
                             <div className="min-w-0 flex-1">
-                              <p className="text-xs font-bold text-slate-900">{n.title}</p>
+                              <p className="text-xs font-bold text-slate-900 group-hover:text-[#1D5BB8] transition-colors">
+                                {n.title}
+                              </p>
                               <p className="text-xs text-slate-700 mt-0.5 line-clamp-2">{n.message}</p>
-                              <p className="text-[11px] text-slate-600 mt-1">
-                                {formatDateTimeVN(n.createdAt)}
+                              <p className="text-[11px] text-slate-600 mt-1 flex items-center justify-between">
+                                <span>{formatDateTimeVN(n.createdAt)}</span>
+                                <span className="text-[#1D5BB8] font-semibold opacity-0 group-hover:opacity-100 transition-opacity inline-flex items-center gap-0.5">
+                                  Xem ngay <ChevronRight className="h-3 w-3" />
+                                </span>
                               </p>
                             </div>
                           </button>

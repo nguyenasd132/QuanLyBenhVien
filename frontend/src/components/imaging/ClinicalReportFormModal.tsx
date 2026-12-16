@@ -57,6 +57,20 @@ function formatSignTimeVN(iso?: string): string {
   return `${hh}:${mm}, ${dd}/${mo}/${yyyy}`;
 }
 
+function stripHtmlToPlainText(html: string): string {
+  return html
+    .replace(/<\/(p|li|div|h[1-6])>/gi, '\n')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<li[^>]*>/gi, '• ')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 /**
  * Fallback builder: ensures ANY completed LabOrderItem or ImagingStudyDto renders
  * as a complete, official hospital report form even when loaded from older records.
@@ -65,6 +79,66 @@ function resolveReportForm(
   order?: LabOrderItem | null,
   study?: ImagingStudyDto | null
 ): ClinicalReportFormData {
+  // Prefer finalized PACS report entered by BS CLS / BS Chuyên khoa from DICOM workstation
+  const rawMeta = study?.dicomMetadata as Record<string, unknown> | undefined;
+  const pacsReport =
+    rawMeta && typeof rawMeta === 'object' && rawMeta.pacsReport && typeof rawMeta.pacsReport === 'object'
+      ? (rawMeta.pacsReport as {
+          descriptionHtml?: string;
+          conclusion?: string;
+          recommendation?: string;
+          selectedImages?: { url: string; caption?: string }[];
+          digitalSignedBy?: string;
+          digitalSignedAt?: string;
+          updatedBy?: string;
+          updatedAt?: string;
+        })
+      : null;
+
+  if (study && pacsReport && (pacsReport.descriptionHtml || pacsReport.conclusion)) {
+    const plainDesc = pacsReport.descriptionHtml
+      ? stripHtmlToPlainText(pacsReport.descriptionHtml)
+      : '';
+    const sections: ClinicalReportSectionItem[] = [];
+    if (plainDesc) {
+      sections.push({ label: 'Mô tả hình ảnh (PACS / DICOM)', value: plainDesc });
+    }
+    if (pacsReport.recommendation) {
+      sections.push({
+        label: 'Khuyến nghị',
+        value: stripHtmlToPlainText(pacsReport.recommendation),
+      });
+    }
+    const formType =
+      study.modality === 'CT'
+        ? 'CT'
+        : study.modality === 'MRI'
+          ? 'MRI'
+          : study.modality === 'ULTRASOUND'
+            ? 'ULTRASOUND'
+            : 'XRAY';
+
+    return {
+      formType,
+      formTitle: `KẾT QUẢ ${study.title.toUpperCase()}`,
+      departmentHeader: 'KHOA CHẨN ĐOÁN HÌNH ẢNH — HỆ THỐNG PACS',
+      receiptNumber: study.studyCode,
+      confirmationCode: study.studyCode,
+      machineOrRoom: `Orthanc PACS • ${study.bodyPart}`,
+      sections,
+      conclusion: pacsReport.conclusion
+        ? stripHtmlToPlainText(pacsReport.conclusion)
+        : study.radiologistNote || '',
+      signedByDoctor:
+        pacsReport.digitalSignedBy || pacsReport.updatedBy || study.doctorName || 'Bác sĩ CĐHA',
+      signedAt: pacsReport.digitalSignedAt || pacsReport.updatedAt || study.capturedAt,
+      attachedImages:
+        pacsReport.selectedImages && pacsReport.selectedImages.length > 0
+          ? pacsReport.selectedImages.map((img) => ({ url: img.url, caption: img.caption }))
+          : [{ url: study.previewUrl, caption: study.title }],
+    };
+  }
+
   if (order?.reportForm) {
     return order.reportForm;
   }

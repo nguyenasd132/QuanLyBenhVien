@@ -29,6 +29,31 @@ export interface CreateImagingStudyInput {
   dicomMetadata?: Record<string, unknown>;
 }
 
+export interface UpdateImagingStudyReportInput {
+  status: 'DRAFT' | 'READ_DONE' | 'APPROVED';
+  templateScope?: 'TEMPLATE' | 'ORDER' | 'PERSONAL';
+  templateCode?: string;
+  descriptionHtml: string;
+  conclusion: string;
+  recommendation?: string;
+  price?: number;
+  selectedImages?: {
+    id: string;
+    url: string;
+    sliceIndex: number;
+    caption: string;
+    capturedAt: string;
+  }[];
+  digitalSigned?: boolean;
+  digitalSignedAt?: string;
+  digitalSignedBy?: string;
+  sentToHis?: boolean;
+  sentToHisAt?: string;
+  actionLabel?: string;
+  setAsPrimary?: boolean;
+  primaryDoctorUserId?: string;
+}
+
 export interface RegisterStorageAssetInput {
   originalName: string;
   mimeType: string;
@@ -392,6 +417,213 @@ export async function getImagingStudyViewer(user: JwtPayload, studyId: string) {
   return {
     ...formatStudyDto(study),
     storageAssets: study.storageAssets.map((a) => ({
+      id: a.id,
+      bucket: a.bucket,
+      objectKey: a.objectKey,
+      originalName: a.originalName,
+      mimeType: a.mimeType,
+      sizeBytes: a.sizeBytes,
+      category: a.category,
+      checksumSha256: a.checksumSha256,
+      presignedUrl: generateMinioPresignedUrl(a.bucket, a.objectKey, 900),
+      createdAt: a.createdAt.toISOString()
+    }))
+  };
+}
+
+export async function updateImagingStudyReport(
+  user: JwtPayload,
+  studyId: string,
+  input: UpdateImagingStudyReportInput
+) {
+  if (!['NURSE', 'DOCTOR', 'ADMIN'].includes(user.role)) {
+    throw forbidden('Chỉ nhân viên y tế mới được cập nhật kết quả đọc phim PACS');
+  }
+
+  const existing = await prisma.imagingStudy.findUnique({
+    where: { id: studyId },
+    include: {
+      patient: { select: { userId: true, patientCode: true, user: { select: { fullName: true } } } },
+      orderedByDoctor: { select: { doctorCode: true, title: true, user: { select: { fullName: true } } } },
+      storageAssets: true
+    }
+  });
+  if (!existing) {
+    throw notFound('Không tìm thấy ca chụp chẩn đoán hình ảnh trên hệ thống PACS');
+  }
+
+  const actorUser = await prisma.user.findUnique({
+    where: { id: user.userId },
+    select: {
+      fullName: true,
+      role: true,
+      doctorProfile: {
+        select: {
+          title: true,
+          specialty: true,
+          department: { select: { name: true } }
+        }
+      }
+    }
+  });
+  const actorTitle = actorUser?.doctorProfile?.title?.trim();
+  const rawName = actorUser?.fullName || user.email || user.role;
+  const actorName = actorTitle && !rawName.startsWith(actorTitle) ? `${actorTitle} ${rawName}` : rawName;
+  const actorSpecialty =
+    actorUser?.doctorProfile?.specialty ||
+    actorUser?.doctorProfile?.department?.name ||
+    (user.role === 'ADMIN' ? 'Ban Giám đốc' : 'Chẩn đoán hình ảnh');
+
+  const currentMeta =
+    existing.dicomMetadata && typeof existing.dicomMetadata === 'object' && !Array.isArray(existing.dicomMetadata)
+      ? ({ ...(existing.dicomMetadata as Record<string, unknown>) } as Record<string, unknown>)
+      : {};
+
+  const prevReport =
+    currentMeta.pacsReport && typeof currentMeta.pacsReport === 'object'
+      ? (currentMeta.pacsReport as Record<string, unknown>)
+      : {};
+  const prevHistory = Array.isArray(prevReport.history)
+    ? (prevReport.history as Record<string, unknown>[])
+    : [];
+  const prevDoctorReadings = Array.isArray(prevReport.doctorReadings)
+    ? (prevReport.doctorReadings as Record<string, unknown>[])
+    : [];
+  const prevPrimaryId =
+    typeof prevReport.primaryDoctorUserId === 'string' && prevReport.primaryDoctorUserId
+      ? prevReport.primaryDoctorUserId
+      : undefined;
+
+  const nowIso = new Date().toISOString();
+
+  // Trường hợp chỉ chọn bản đọc của một bác sĩ khác làm "Bản chính" (không ghi đè bản đọc của mình)
+  const isSelectingOtherPrimary =
+    Boolean(input.setAsPrimary) &&
+    Boolean(input.primaryDoctorUserId) &&
+    input.primaryDoctorUserId !== user.userId;
+
+  let nextDoctorReadings: Record<string, unknown>[];
+  if (isSelectingOtherPrimary) {
+    nextDoctorReadings = prevDoctorReadings;
+  } else {
+    const currentDoctorReading = {
+      doctorUserId: user.userId,
+      doctorName: actorName,
+      specialty: actorSpecialty,
+      status: input.status,
+      descriptionHtml: input.descriptionHtml,
+      conclusion: input.conclusion,
+      recommendation: input.recommendation ?? '',
+      updatedAt: nowIso
+    };
+    nextDoctorReadings = [
+      currentDoctorReading,
+      ...prevDoctorReadings.filter(
+        (item) => String(item.doctorUserId || '') !== user.userId
+      )
+    ].slice(0, 20);
+  }
+
+  // Xác định bản chính (bản đưa cho bệnh nhân xem)
+  let nextPrimaryId: string;
+  if (input.setAsPrimary) {
+    nextPrimaryId = input.primaryDoctorUserId || user.userId;
+  } else if (prevPrimaryId && nextDoctorReadings.some((r) => String(r.doctorUserId) === prevPrimaryId)) {
+    nextPrimaryId = prevPrimaryId;
+  } else {
+    nextPrimaryId = user.userId;
+  }
+
+  const primaryReading =
+    nextDoctorReadings.find((r) => String(r.doctorUserId) === nextPrimaryId) ||
+    nextDoctorReadings[0];
+
+  const primaryDescHtml =
+    typeof primaryReading?.descriptionHtml === 'string'
+      ? primaryReading.descriptionHtml
+      : input.descriptionHtml;
+  const primaryConclusion =
+    typeof primaryReading?.conclusion === 'string'
+      ? primaryReading.conclusion
+      : input.conclusion;
+  const primaryRecommendation =
+    typeof primaryReading?.recommendation === 'string'
+      ? primaryReading.recommendation
+      : (input.recommendation ?? '');
+  const primaryDoctorName =
+    typeof primaryReading?.doctorName === 'string' ? primaryReading.doctorName : actorName;
+
+  const nextHistory = [
+    {
+      action:
+        input.actionLabel ||
+        (input.setAsPrimary
+          ? `Chọn bản của ${primaryDoctorName} làm bản chính`
+          : input.status === 'APPROVED'
+            ? 'Duyệt kết quả'
+            : input.status === 'READ_DONE'
+              ? 'Đọc xong'
+              : 'Lưu nháp (đọc)'),
+      actor: actorName,
+      timestamp: nowIso,
+      conclusion: primaryConclusion
+    },
+    ...prevHistory
+  ].slice(0, 30);
+
+  const nextPacsReport = {
+    status: isSelectingOtherPrimary
+      ? ((primaryReading?.status as string) || (prevReport.status as string) || 'DRAFT')
+      : input.status,
+    templateScope: input.templateScope || (prevReport.templateScope as string) || 'TEMPLATE',
+    templateCode: input.templateCode ?? (prevReport.templateCode as string) ?? '',
+    descriptionHtml: primaryDescHtml,
+    conclusion: primaryConclusion,
+    recommendation: primaryRecommendation,
+    price: typeof input.price === 'number' && Number.isFinite(input.price) ? input.price : 0,
+    selectedImages: Array.isArray(input.selectedImages)
+      ? input.selectedImages
+      : Array.isArray(prevReport.selectedImages)
+        ? prevReport.selectedImages
+        : [],
+    digitalSigned:
+      input.digitalSigned !== undefined ? input.digitalSigned : Boolean(prevReport.digitalSigned),
+    digitalSignedAt:
+      input.digitalSignedAt ?? (prevReport.digitalSignedAt as string | undefined) ?? undefined,
+    digitalSignedBy:
+      input.digitalSignedBy ??
+      (input.digitalSigned ? actorName : (prevReport.digitalSignedBy as string | undefined)),
+    sentToHis: input.sentToHis !== undefined ? input.sentToHis : Boolean(prevReport.sentToHis),
+    sentToHisAt:
+      input.sentToHisAt ?? (input.sentToHis ? nowIso : (prevReport.sentToHisAt as string | undefined)),
+    updatedAt: nowIso,
+    updatedBy: primaryDoctorName,
+    primaryDoctorUserId: nextPrimaryId,
+    history: nextHistory,
+    doctorReadings: nextDoctorReadings
+  };
+
+  const nextMeta = {
+    ...currentMeta,
+    pacsReport: nextPacsReport
+  };
+
+  const updated = await prisma.imagingStudy.update({
+    where: { id: studyId },
+    data: {
+      radiologistNote: primaryConclusion?.trim() || existing.radiologistNote,
+      dicomMetadata: nextMeta as unknown as Prisma.InputJsonValue
+    },
+    include: {
+      patient: { select: { userId: true, patientCode: true, user: { select: { fullName: true } } } },
+      orderedByDoctor: { select: { doctorCode: true, title: true, user: { select: { fullName: true } } } },
+      storageAssets: true
+    }
+  });
+
+  return {
+    ...formatStudyDto(updated),
+    storageAssets: updated.storageAssets.map((a) => ({
       id: a.id,
       bucket: a.bucket,
       objectKey: a.objectKey,

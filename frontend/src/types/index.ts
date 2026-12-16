@@ -936,6 +936,56 @@ export interface StorageAssetDto {
   createdAt: string;
 }
 
+export type PacsReportStatus = 'DRAFT' | 'READ_DONE' | 'APPROVED';
+export type PacsTemplateScope = 'TEMPLATE' | 'ORDER' | 'PERSONAL';
+
+export interface PacsReportKeyImage {
+  id: string;
+  url: string;
+  sliceIndex: number;
+  caption: string;
+  capturedAt: string;
+}
+
+export interface PacsReportHistoryEntry {
+  action: string;
+  actor: string;
+  timestamp: string;
+  conclusion?: string;
+}
+
+export interface PacsDoctorReading {
+  doctorUserId: string;
+  doctorName: string;
+  specialty: string;
+  status: PacsReportStatus;
+  descriptionHtml: string;
+  conclusion: string;
+  recommendation?: string;
+  updatedAt: string;
+}
+
+export interface PacsRadiologyReport {
+  status: PacsReportStatus;
+  templateScope?: PacsTemplateScope;
+  templateCode?: string;
+  descriptionHtml: string;
+  conclusion: string;
+  recommendation?: string;
+  price?: number;
+  selectedImages?: PacsReportKeyImage[];
+  digitalSigned?: boolean;
+  digitalSignedAt?: string;
+  digitalSignedBy?: string;
+  sentToHis?: boolean;
+  sentToHisAt?: string;
+  updatedAt?: string;
+  updatedBy?: string;
+  primaryDoctorUserId?: string;
+  history?: PacsReportHistoryEntry[];
+  doctorReadings?: PacsDoctorReading[];
+}
+
 export interface ImagingStudyDto {
   id: string;
   studyCode: string;

@@ -1,62 +1,136 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
-import { Banknote, BedDouble, ClipboardCheck, ClipboardList, FlaskConical } from 'lucide-react';
+import { Banknote, BedDouble, ClipboardCheck, ClipboardList, Lock } from 'lucide-react';
 import { AppShell, type NavItem } from '@/components/layout';
+import { useAuth } from '@/contexts/AuthContext';
+import { getRoleGroupMeta, useRbac } from '@/lib/rbac';
+import { Card, CardContent } from '@/components/ui';
 import { NurseReceptionPage } from './NurseReceptionPage';
 import { NurseCashierPage } from './NurseCashierPage';
 import { NurseBedsPage } from './NurseBedsPage';
-import { NurseClsPage } from './NurseClsPage';
 import { NurseOrdersPage } from './NurseOrdersPage';
 
-const nurseNavItems: NavItem[] = [
-  {
-    to: '/nurse',
-    label: 'Tiếp nhận & Sinh hiệu',
-    shortLabel: 'Tiếp nhận',
-    icon: <ClipboardCheck className="h-5 w-5" />,
-    end: true,
-  },
-  {
-    to: '/nurse/cls',
-    label: 'Phòng CLS & Xét nghiệm',
-    shortLabel: 'Phòng CLS',
-    icon: <FlaskConical className="h-5 w-5" />,
-  },
-  {
-    to: '/nurse/orders',
-    label: 'Y lệnh cần thực hiện',
-    shortLabel: 'Y lệnh',
-    icon: <ClipboardList className="h-5 w-5" />,
-  },
-  {
-    to: '/nurse/cashier',
-    label: 'Thu ngân & Phát thuốc',
-    shortLabel: 'Thu ngân',
-    icon: <Banknote className="h-5 w-5" />,
-  },
-  {
-    to: '/nurse/beds',
-    label: 'Quản lý Giường bệnh',
-    shortLabel: 'Giường bệnh',
-    icon: <BedDouble className="h-5 w-5" />,
-  },
-];
+const NoNurseModulesView: React.FC<{ roleLabel: string }> = ({ roleLabel }) => (
+  <div className="max-w-lg mx-auto py-12">
+    <Card className="border-slate-200">
+      <CardContent className="p-8 text-center space-y-3">
+        <div className="h-12 w-12 rounded-2xl bg-slate-100 text-slate-500 flex items-center justify-center mx-auto">
+          <Lock className="h-6 w-6" />
+        </div>
+        <h2 className="text-lg font-extrabold text-slate-900">
+          Chưa có phân hệ nào được cấp quyền
+        </h2>
+        <p className="text-sm text-slate-500">
+          Nhóm vai trò <strong>{roleLabel}</strong> hiện chưa được bật quyền hiển thị mục nào. Vui lòng liên hệ Giám đốc Bệnh viện để cấu hình tại mục <strong>Phân quyền &amp; Vai trò</strong>.
+        </p>
+      </CardContent>
+    </Card>
+  </div>
+);
 
 export const NurseRoutes: React.FC = () => {
+  const { user } = useAuth();
+  const { hasPermission, getUserRoleGroup } = useRbac();
+
+  const roleGroup = getUserRoleGroup(user);
+  const roleMeta = getRoleGroupMeta(roleGroup);
+  const canReception = hasPermission(user, 'RECEPTION_TRIAGE');
+  const canOrders = hasPermission(user, 'NURSING_ORDERS');
+  const canCashier = hasPermission(user, 'CASHIER_PHARMACY');
+  const canBeds = hasPermission(user, 'BED_MANAGEMENT');
+
+  // Quyền bị khóa sẽ ẩn hoàn toàn khỏi sidebar
+  const nurseNavItems = useMemo<NavItem[]>(() => {
+    const items: NavItem[] = [];
+    if (canReception) {
+      items.push({
+        to: '/nurse',
+        label: 'Tiếp nhận & Sinh hiệu',
+        shortLabel: 'Tiếp nhận',
+        icon: <ClipboardCheck className="h-5 w-5" />,
+        end: true,
+      });
+    }
+    if (canOrders) {
+      items.push({
+        to: '/nurse/orders',
+        label: 'Y lệnh cần thực hiện',
+        shortLabel: 'Y lệnh',
+        icon: <ClipboardList className="h-5 w-5" />,
+      });
+    }
+    if (canCashier) {
+      items.push({
+        to: '/nurse/cashier',
+        label: 'Thu ngân & Phát thuốc',
+        shortLabel: 'Thu ngân',
+        icon: <Banknote className="h-5 w-5" />,
+      });
+    }
+    if (canBeds) {
+      items.push({
+        to: '/nurse/beds',
+        label: 'Quản lý Giường bệnh',
+        shortLabel: 'Giường bệnh',
+        icon: <BedDouble className="h-5 w-5" />,
+      });
+    }
+    return items;
+  }, [canReception, canOrders, canCashier, canBeds]);
+
+  const fallbackPath = nurseNavItems[0]?.to || null;
+
+  const sidebarFooter = (
+    <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs space-y-1">
+      <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+        Phân quyền bởi Giám đốc BV
+      </div>
+      <span
+        className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold border ${roleMeta.badgeClass}`}
+      >
+        {roleMeta.shortLabel}
+      </span>
+    </div>
+  );
+
   return (
     <AppShell
       portalTitle="Cổng Điều dưỡng"
       portalSubtitle="Bệnh viện Đa khoa An Tâm"
       navItems={nurseNavItems}
+      sidebarFooter={sidebarFooter}
     >
-      <Routes>
-        <Route index element={<NurseReceptionPage />} />
-        <Route path="cls" element={<NurseClsPage />} />
-        <Route path="orders" element={<NurseOrdersPage />} />
-        <Route path="cashier" element={<NurseCashierPage />} />
-        <Route path="beds" element={<NurseBedsPage />} />
-        <Route path="*" element={<Navigate to="/nurse" replace />} />
-      </Routes>
+      {nurseNavItems.length === 0 ? (
+        <NoNurseModulesView roleLabel={roleMeta.label} />
+      ) : (
+        <Routes>
+          <Route
+            index
+            element={
+              canReception ? (
+                <NurseReceptionPage />
+              ) : fallbackPath ? (
+                <Navigate to={fallbackPath} replace />
+              ) : (
+                <NoNurseModulesView roleLabel={roleMeta.label} />
+              )
+            }
+          />
+          {canOrders && <Route path="orders" element={<NurseOrdersPage />} />}
+          {canCashier && <Route path="cashier" element={<NurseCashierPage />} />}
+          {canBeds && <Route path="beds" element={<NurseBedsPage />} />}
+          <Route
+            path="*"
+            element={
+              fallbackPath ? (
+                <Navigate to={fallbackPath} replace />
+              ) : (
+                <NoNurseModulesView roleLabel={roleMeta.label} />
+              )
+            }
+          />
+        </Routes>
+      )}
     </AppShell>
   );
 };

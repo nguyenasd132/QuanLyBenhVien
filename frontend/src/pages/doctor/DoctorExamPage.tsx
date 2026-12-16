@@ -14,9 +14,7 @@ import {
   FileSignature,
   FlaskConical,
   HeartPulse,
-  HardDrive,
   History,
-  Layers,
   Lock,
   Pill,
   Plus,
@@ -25,7 +23,6 @@ import {
   ScanLine,
   Search,
   Send,
-  Server,
   ShieldAlert,
   Stethoscope,
   Trash2,
@@ -33,12 +30,8 @@ import {
   X,
 } from 'lucide-react';
 import { ApiError, doctorApi, imagingApi, publicApi } from '@/lib/api';
-import {
-  DicomPacsViewerModal,
-  MODALITY_META,
-} from '@/components/imaging/DicomPacsViewerModal';
+import { DicomPacsViewerModal } from '@/components/imaging/DicomPacsViewerModal';
 import { ClinicalReportFormModal } from '@/components/imaging/ClinicalReportFormModal';
-import { searchIcd10Catalog } from '@/lib/icd10';
 import {
   formatCurrencyVND,
   formatDateTimeVN,
@@ -81,6 +74,7 @@ import {
   Select,
   Spinner,
   Textarea,
+  TiptapEditor,
   useToast,
 } from '@/components/ui';
 import { useAuth } from '@/contexts/AuthContext';
@@ -98,17 +92,6 @@ interface RxDraftItem {
   durationDays: number;
   instructions: string;
 }
-
-const QUICK_ICD10 = [
-  { code: 'J20.9', label: 'Viêm phế quản cấp, không đặc hiệu' },
-  { code: 'J02.9', label: 'Viêm họng cấp' },
-  { code: 'J06.9', label: 'Nhiễm khuẩn hô hấp trên' },
-  { code: 'I10', label: 'Tăng huyết áp vô căn' },
-  { code: 'E11.9', label: 'Đái tháo đường type 2' },
-  { code: 'K29.7', label: 'Viêm dạ dày' },
-  { code: 'R51', label: 'Đau đầu' },
-  { code: 'L20.9', label: 'Viêm da cơ địa' },
-];
 
 export const DoctorExamPage: React.FC = () => {
   const { appointmentId } = useParams<{ appointmentId?: string }>();
@@ -137,7 +120,6 @@ export const DoctorExamPage: React.FC = () => {
   const [symptoms, setSymptoms] = useState<string>('');
   const [diagnosis, setDiagnosis] = useState<string>('');
   const [icdCode, setIcdCode] = useState<string>('');
-  const [icdQuery, setIcdQuery] = useState<string>('');
   const [clinicalNotes, setClinicalNotes] = useState<string>('');
   const [treatmentPlan, setTreatmentPlan] = useState<string>('');
   const [examFindings, setExamFindings] = useState<string>('');
@@ -201,12 +183,15 @@ export const DoctorExamPage: React.FC = () => {
   const populateFromRecord = useCallback((rec: MedicalRecordDto) => {
     setExistingRecordId(rec.id);
     setRecordStatus(rec.status);
-    setSymptoms(rec.symptoms || '');
+    const combinedSymptoms = [rec.symptoms, rec.specialtyResults?.examFindings]
+      .filter((s) => Boolean(s && s.trim()))
+      .join('\n');
+    setSymptoms(combinedSymptoms);
     setDiagnosis(rec.diagnosis || '');
     setIcdCode(rec.icdCode || '');
     setClinicalNotes(rec.clinicalNotes || '');
     setTreatmentPlan(rec.treatmentPlan || '');
-    setExamFindings(rec.specialtyResults?.examFindings || '');
+    setExamFindings('');
     setImagingNotes(rec.specialtyResults?.imagingNotes || '');
     setLabOrders(rec.specialtyResults?.labOrders || []);
     setNursingOrders(rec.specialtyResults?.nursingOrders || []);
@@ -249,7 +234,6 @@ export const DoctorExamPage: React.FC = () => {
       setSymptoms(apt.chiefComplaint || '');
       setDiagnosis('');
       setIcdCode('');
-      setIcdQuery('');
       setClinicalNotes('');
       setTreatmentPlan('');
       setExamFindings('');
@@ -524,8 +508,6 @@ export const DoctorExamPage: React.FC = () => {
         .join(','),
     [highAllergyWarnings]
   );
-
-  const icdMatches = useMemo(() => searchIcd10Catalog(icdQuery).slice(0, 8), [icdQuery]);
 
   // Live 5-second countdown while virtual Radiology/Lab Technician executes CLS & PACS orders
   useEffect(() => {
@@ -1197,20 +1179,14 @@ export const DoctorExamPage: React.FC = () => {
               </div>
             </CardHeader>
             <CardContent className="p-5 space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <Textarea
-                  label="Triệu chứng cơ năng"
-                  placeholder="Mô tả triệu chứng bệnh nhân khai báo..."
-                  value={symptoms}
-                  onChange={(e) => setSymptoms(e.target.value)}
-                />
-                <Textarea
-                  label="Kết quả khám thực thể (Specialty Exam Findings)"
-                  placeholder="Tim đều, phổi trong, họng đỏ..."
-                  value={examFindings}
-                  onChange={(e) => setExamFindings(e.target.value)}
-                />
-              </div>
+              <TiptapEditor
+                label="Triệu chứng cơ năng & Kết quả khám thực thể"
+                placeholder="Mô tả triệu chứng bệnh nhân khai báo, tim đều, phổi trong, họng đỏ..."
+                value={symptoms}
+                onChange={setSymptoms}
+                disabled={recordStatus === 'PUBLISHED'}
+                minHeightClass="min-h-[120px]"
+              />
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div className="md:col-span-2">
@@ -1230,73 +1206,14 @@ export const DoctorExamPage: React.FC = () => {
                 />
               </div>
 
-              <div className="p-3 rounded-xl bg-[#F8FBFF] border border-[#C7D6EA] space-y-2">
-                <Input
-                  label="Tra cứu nhanh danh mục ICD-10 chuẩn (Tiếng Việt)"
-                  placeholder="Tra cứu danh mục ICD-10 (VD: J20.9, Viêm phế quản)..."
-                  value={icdQuery}
-                  onChange={(e) => setIcdQuery(e.target.value)}
-                  leftIcon={<Search className="h-4 w-4" />}
-                />
-                {icdQuery.trim() && (
-                  <div className="flex flex-wrap gap-1.5 pt-1">
-                    {icdMatches.length === 0 ? (
-                      <span className="text-xs text-slate-500">
-                        Không tìm thấy mã ICD-10 khớp "{icdQuery}"
-                      </span>
-                    ) : (
-                      icdMatches.map((item) => (
-                        <button
-                          key={item.code}
-                          type="button"
-                          onClick={() => {
-                            setIcdCode(item.code);
-                            setDiagnosis(item.label);
-                            setIcdQuery('');
-                          }}
-                          className="px-2.5 py-1 rounded-lg bg-white hover:bg-[#DCEAFB] border border-[#9EC0EC] text-xs font-semibold text-[#15458E] transition-colors text-left"
-                        >
-                          <strong>{item.code}</strong> – {item.label}{' '}
-                          <span className="text-[10px] text-slate-500">({item.group})</span>
-                        </button>
-                      ))
-                    )}
-                  </div>
-                )}
-                <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                  <span className="text-[11px] font-semibold text-slate-600 mr-1">
-                    Gợi ý nhanh ICD-10:
-                  </span>
-                  {QUICK_ICD10.map((item) => (
-                    <button
-                      key={item.code}
-                      type="button"
-                      onClick={() => {
-                        setIcdCode(item.code);
-                        if (!diagnosis.trim()) setDiagnosis(item.label);
-                      }}
-                      className="px-2 py-1 rounded-lg bg-[#EDF3FB] hover:bg-[#DCEAFB] border border-[#C7D6EA] text-[11px] font-semibold text-slate-700 hover:text-[#1D5BB8] transition-colors"
-                    >
-                      {item.code} • {item.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <Textarea
-                  label="Ghi chú lâm sàng & Chẩn đoán hình ảnh"
-                  placeholder="Ghi nhận thêm về siêu âm, X-quang hoặc theo dõi..."
-                  value={clinicalNotes}
-                  onChange={(e) => setClinicalNotes(e.target.value)}
-                />
-                <Textarea
-                  label="Hướng điều trị & Lời dặn"
-                  placeholder="Uống thuốc đủ liều, tái khám sau 5 ngày hoặc khi sốt cao..."
-                  value={treatmentPlan}
-                  onChange={(e) => setTreatmentPlan(e.target.value)}
-                />
-              </div>
+              <TiptapEditor
+                label="Hướng điều trị & Lời dặn"
+                placeholder="Uống thuốc đủ liều, tái khám sau 5 ngày hoặc khi sốt cao..."
+                value={treatmentPlan}
+                onChange={setTreatmentPlan}
+                disabled={recordStatus === 'PUBLISHED'}
+                minHeightClass="min-h-[100px]"
+              />
             </CardContent>
           </Card>
 
@@ -1463,96 +1380,6 @@ export const DoctorExamPage: React.FC = () => {
                 />
               </div>
             </div>
-          )}
-
-          {/* Orthanc PACS & MinIO/S3 Imaging Studies for Active Patient */}
-          {pacsStudies.length > 0 && (
-            <Card className="border-indigo-200 bg-gradient-to-br from-white to-indigo-50/35">
-              <CardHeader className="py-3 px-4 border-b border-indigo-100">
-                <div className="flex flex-wrap items-center justify-between gap-2 w-full">
-                  <div className="flex items-center gap-2">
-                    <Server className="h-4 w-4 text-indigo-600" />
-                    <CardTitle className="text-sm sm:text-base">
-                      Phim Chẩn đoán hình ảnh Orthanc PACS ({pacsStudies.length})
-                    </CardTitle>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <Badge variant="violet" size="sm">DICOMweb WADO-RS</Badge>
-                    <Badge variant="emerald" size="sm">MinIO/S3 Presigned</Badge>
-                  </div>
-                </div>
-              </CardHeader>
-              <CardContent className="p-4">
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                  {pacsStudies.map((study) => {
-                    const mMeta = MODALITY_META[study.modality];
-                    return (
-                      <div
-                        key={study.id}
-                        className="rounded-xl border border-[#C7D6EA] bg-white overflow-hidden flex flex-col"
-                      >
-                        <div className="relative h-28 bg-[#050914] flex items-center justify-center p-2">
-                          <img
-                            src={study.previewUrl}
-                            alt={study.title}
-                            className="max-h-full w-auto object-contain"
-                          />
-                          <div className="absolute top-1.5 left-1.5">
-                            <Badge variant={mMeta.badgeVariant} size="sm">
-                              {mMeta.shortLabel}
-                            </Badge>
-                          </div>
-                          <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-slate-950/85 text-[10px] font-mono text-sky-300 inline-flex items-center gap-1">
-                            <Layers className="h-3 w-3" /> {study.sliceCount} lát
-                          </span>
-                        </div>
-                        <div className="p-2.5 space-y-1.5 flex-1 flex flex-col justify-between">
-                          <div>
-                            <p className="text-[11px] font-mono font-bold text-[#1D5BB8]">
-                              {study.studyCode} • {formatDateVN(study.capturedAt)}
-                            </p>
-                            <p className="text-xs font-bold text-slate-900 line-clamp-1">
-                              {study.title}
-                            </p>
-                            {study.radiologistNote && (
-                              <p className="text-[11px] text-slate-600 line-clamp-2 mt-0.5">
-                                {study.radiologistNote}
-                              </p>
-                            )}
-                            <p className="text-[10px] font-mono text-slate-500 truncate mt-1 inline-flex items-center gap-1">
-                              <HardDrive className="h-3 w-3 text-emerald-600 shrink-0" />
-                              {study.storageBucket}/{study.dicomObjectKey}
-                            </p>
-                          </div>
-                          <div className="grid grid-cols-2 gap-1.5">
-                            <Button
-                              type="button"
-                              size="xs"
-                              variant="outline"
-                              className="w-full"
-                              leftIcon={<FileCheck2 className="h-3.5 w-3.5" />}
-                              onClick={() => setReportModalTarget({ study })}
-                            >
-                              Phiếu KQ
-                            </Button>
-                            <Button
-                              type="button"
-                              size="xs"
-                              variant="primary"
-                              className="w-full"
-                              leftIcon={<ScanLine className="h-3.5 w-3.5" />}
-                              onClick={() => setActivePacsStudy(study)}
-                            >
-                              Xem DICOM
-                            </Button>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </CardContent>
-            </Card>
           )}
 
           {/* Lab Tests & Services */}
@@ -2129,11 +1956,13 @@ export const DoctorExamPage: React.FC = () => {
                 </div>
               )}
 
-              <Textarea
+              <TiptapEditor
                 label="Lời dặn đơn thuốc"
                 placeholder="Ghi chú thêm cho bệnh nhân khi dùng thuốc..."
                 value={rxNotes}
-                onChange={(e) => setRxNotes(e.target.value)}
+                onChange={setRxNotes}
+                disabled={recordStatus === 'PUBLISHED'}
+                minHeightClass="min-h-[90px]"
               />
 
               {/* Footer Save / Publish */}
@@ -2381,14 +2210,23 @@ export const DoctorExamPage: React.FC = () => {
           </div>
         )}
       </Modal>
-      {/* Interactive DICOM PACS Viewer */}
+      {/* Interactive DICOM PACS Viewer (Cho phép BS Lâm sàng viết bản đọc riêng mà không ghi đè BS khác) */}
       <DicomPacsViewerModal
         open={Boolean(activePacsStudy)}
         study={activePacsStudy}
+        canEditReport={recordStatus !== 'PUBLISHED'}
+        defaultShowReportPanel
+        historyStudies={pacsStudies}
+        onStudyUpdated={(updated) => {
+          setActivePacsStudy(updated);
+          setPacsStudies((prev) =>
+            prev.map((item) => (item.id === updated.id ? updated : item))
+          );
+        }}
         onClose={() => setActivePacsStudy(null)}
       />
 
-      {/* Official Hospital Clinical Report Form Modal */}
+      {/* Official Hospital Clinical Report Form Modal (Chỉ đọc — kết quả từ DICOM/PACS hoặc BS CLS/CK gửi về) */}
       {patient && selectedAppointment && (
         <ClinicalReportFormModal
           open={Boolean(reportModalTarget)}
@@ -2407,54 +2245,7 @@ export const DoctorExamPage: React.FC = () => {
             diagnosis: diagnosis || selectedAppointment.chiefComplaint,
             appointmentCode: selectedAppointment.appointmentCode,
           }}
-          editable={recordStatus !== 'PUBLISHED'}
-          onSaveReport={(updatedForm) => {
-            const targetOrder = reportModalTarget?.order;
-            const targetStudy = reportModalTarget?.study;
-            if (targetOrder) {
-              setLabOrders((prev) =>
-                prev.map((item) =>
-                  (targetOrder.id && item.id === targetOrder.id) ||
-                  item.testName === targetOrder.testName
-                    ? {
-                        ...item,
-                        reportForm: updatedForm,
-                        result: updatedForm.conclusion || item.result,
-                      }
-                    : item
-                )
-              );
-              setReportModalTarget((prev) =>
-                prev && prev.order
-                  ? {
-                      ...prev,
-                      order: {
-                        ...prev.order,
-                        reportForm: updatedForm,
-                        result: updatedForm.conclusion || prev.order.result,
-                      },
-                    }
-                  : prev
-              );
-            } else if (targetStudy) {
-              setPacsStudies((prev) =>
-                prev.map((s) =>
-                  s.id === targetStudy.id
-                    ? { ...s, radiologistNote: updatedForm.conclusion }
-                    : s
-                )
-              );
-            }
-            if (updatedForm.conclusion) {
-              setImagingNotes((prev) =>
-                prev.trim() ? prev : `${targetOrder?.testName || targetStudy?.title || 'CĐHA'}: ${updatedForm.conclusion}`
-              );
-            }
-            toast.success(
-              'Đã lưu mô tả & kết luận phiếu CĐHA',
-              'Bấm Lưu nháp hoặc Hoàn tất & Công bố hồ sơ để ghi xuống cơ sở dữ liệu.'
-            );
-          }}
+          editable={false}
           onOpenDicomViewer={
             reportModalTarget?.study
               ? () => setActivePacsStudy(reportModalTarget.study!)
