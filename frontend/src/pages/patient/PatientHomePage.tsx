@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { notificationsApi, patientApi } from '@/lib/api';
+import { HOSPITAL_HERO_IMAGE, SPECIALTY_VISUALS } from '@/lib/medicalImages';
 import {
   formatCurrencyVND,
   formatDateTimeVN,
@@ -178,6 +179,11 @@ export const PatientHomePage: React.FC = () => {
       {/* Hero CTA + Upcoming Appointment */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         <div className="lg:col-span-7 rounded-2xl bg-gradient-to-br from-[#1D5BB8] via-[#164996] to-[#0F3570] text-white p-6 shadow-card relative overflow-hidden flex flex-col justify-between">
+          <img
+            src={HOSPITAL_HERO_IMAGE}
+            alt="Bệnh viện An Tâm"
+            className="absolute inset-0 w-full h-full object-cover opacity-20 mix-blend-luminosity pointer-events-none"
+          />
           <div className="absolute -right-10 -top-10 h-40 w-40 rounded-full bg-white/10" />
           <div className="absolute -bottom-12 right-16 h-28 w-28 rounded-full bg-white/10" />
 
@@ -423,6 +429,45 @@ export const PatientHomePage: React.FC = () => {
             </div>
           )}
         </Card>
+      </div>
+
+      {/* Featured Specialties Visual Strip */}
+      <div className="space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-bold text-slate-900">Chuyên khoa & Cận lâm sàng nổi bật</h2>
+            <p className="text-xs text-slate-600">Chọn nhanh chuyên khoa để đặt lịch khám phù hợp</p>
+          </div>
+          <Link to="/patient/book?flow=BY_DEPARTMENT" className="text-xs font-semibold text-[#1D5BB8] hover:underline">
+            Xem tất cả →
+          </Link>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
+          {SPECIALTY_VISUALS.map((spec) => (
+            <Link
+              key={spec.key}
+              to="/patient/book?flow=BY_DEPARTMENT"
+              className="group rounded-2xl border border-[#C7D6EA] bg-white overflow-hidden shadow-sm hover:shadow-md hover:border-[#1D5BB8] transition-all flex flex-col"
+            >
+              <div className="h-24 w-full overflow-hidden bg-slate-100">
+                <img
+                  src={spec.imageUrl}
+                  alt={spec.label}
+                  loading="lazy"
+                  className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-300"
+                />
+              </div>
+              <div className="p-2.5 flex-1 flex flex-col justify-between">
+                <p className="text-xs font-bold text-slate-900 group-hover:text-[#1D5BB8] line-clamp-1">
+                  {spec.label}
+                </p>
+                <p className="text-[11px] text-slate-500 mt-0.5 line-clamp-2 leading-snug">
+                  {spec.subtitle}
+                </p>
+              </div>
+            </Link>
+          ))}
+        </div>
       </div>
 
       {/* Support Box */}

@@ -19,6 +19,7 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
+  DatePickerCalendar,
   EmptyState,
   Input,
   Modal,
@@ -363,11 +364,11 @@ export const DoctorSchedulePage: React.FC = () => {
         <form onSubmit={handleSaveModal} className="space-y-4">
           {!editingSchedule && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <Input
+              <DatePickerCalendar
                 label="Ngày khám"
-                type="date"
                 value={formDate}
-                onChange={(e) => setFormDate(e.target.value)}
+                minDate={getTodayISODate()}
+                onChange={(iso) => setFormDate(iso)}
                 required
               />
               <Select

@@ -79,7 +79,7 @@ function resolveReportForm(
   order?: LabOrderItem | null,
   study?: ImagingStudyDto | null
 ): ClinicalReportFormData {
-  // Prefer finalized PACS report entered by BS CLS / BS Chuyên khoa from DICOM workstation
+  // Prefer finalized PACS report entered by BS CLS / BS Chuyên khoa / BS Lâm sàng from DICOM workstation
   const rawMeta = study?.dicomMetadata as Record<string, unknown> | undefined;
   const pacsReport =
     rawMeta && typeof rawMeta === 'object' && rawMeta.pacsReport && typeof rawMeta.pacsReport === 'object'
@@ -92,21 +92,52 @@ function resolveReportForm(
           digitalSignedAt?: string;
           updatedBy?: string;
           updatedAt?: string;
+          primaryDoctorUserId?: string;
+          doctorReadings?: Array<{
+            doctorUserId: string;
+            doctorName: string;
+            descriptionHtml?: string;
+            conclusion?: string;
+            recommendation?: string;
+            updatedAt?: string;
+          }>;
         })
       : null;
 
-  if (study && pacsReport && (pacsReport.descriptionHtml || pacsReport.conclusion)) {
-    const plainDesc = pacsReport.descriptionHtml
-      ? stripHtmlToPlainText(pacsReport.descriptionHtml)
-      : '';
+  const primaryReading =
+    pacsReport?.primaryDoctorUserId && Array.isArray(pacsReport.doctorReadings)
+      ? pacsReport.doctorReadings.find((r) => r.doctorUserId === pacsReport.primaryDoctorUserId)
+      : Array.isArray(pacsReport?.doctorReadings) && pacsReport.doctorReadings.length > 0
+        ? pacsReport.doctorReadings[0]
+        : null;
+
+  const effectiveDescHtml = primaryReading?.descriptionHtml || pacsReport?.descriptionHtml || '';
+  const effectiveConclusion = primaryReading?.conclusion || pacsReport?.conclusion || '';
+  const effectiveRecommendation =
+    primaryReading?.recommendation || pacsReport?.recommendation || '';
+  const effectiveSigner =
+    pacsReport?.digitalSignedBy ||
+    primaryReading?.doctorName ||
+    pacsReport?.updatedBy ||
+    study?.doctorName ||
+    'Bác sĩ CĐHA';
+  const effectiveSignedAt =
+    pacsReport?.digitalSignedAt ||
+    primaryReading?.updatedAt ||
+    pacsReport?.updatedAt ||
+    study?.capturedAt ||
+    new Date().toISOString();
+
+  if (study && pacsReport && (effectiveDescHtml || effectiveConclusion)) {
+    const plainDesc = effectiveDescHtml ? stripHtmlToPlainText(effectiveDescHtml) : '';
     const sections: ClinicalReportSectionItem[] = [];
     if (plainDesc) {
       sections.push({ label: 'Mô tả hình ảnh (PACS / DICOM)', value: plainDesc });
     }
-    if (pacsReport.recommendation) {
+    if (effectiveRecommendation && stripHtmlToPlainText(effectiveRecommendation)) {
       sections.push({
         label: 'Khuyến nghị',
-        value: stripHtmlToPlainText(pacsReport.recommendation),
+        value: stripHtmlToPlainText(effectiveRecommendation),
       });
     }
     const formType =
@@ -126,12 +157,11 @@ function resolveReportForm(
       confirmationCode: study.studyCode,
       machineOrRoom: `Orthanc PACS • ${study.bodyPart}`,
       sections,
-      conclusion: pacsReport.conclusion
-        ? stripHtmlToPlainText(pacsReport.conclusion)
+      conclusion: effectiveConclusion
+        ? stripHtmlToPlainText(effectiveConclusion)
         : study.radiologistNote || '',
-      signedByDoctor:
-        pacsReport.digitalSignedBy || pacsReport.updatedBy || study.doctorName || 'Bác sĩ CĐHA',
-      signedAt: pacsReport.digitalSignedAt || pacsReport.updatedAt || study.capturedAt,
+      signedByDoctor: effectiveSigner,
+      signedAt: effectiveSignedAt,
       attachedImages:
         pacsReport.selectedImages && pacsReport.selectedImages.length > 0
           ? pacsReport.selectedImages.map((img) => ({ url: img.url, caption: img.caption }))

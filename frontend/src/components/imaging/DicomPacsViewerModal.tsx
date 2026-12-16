@@ -200,22 +200,24 @@ export const DicomPacsViewerModal: React.FC<DicomPacsViewerModalProps> = ({
     if (!activeStudy) return [];
     const baseUrl = activeStudy.previewUrl;
     const count = Math.max(1, activeStudy.sliceCount || 1);
+    const bodyLower = `${activeStudy.bodyPart || ''} ${activeStudy.title || ''}`.toLowerCase();
     if (activeStudy.modality === 'CT') {
+      const isBrainCt = bodyLower.includes('não') || bodyLower.includes('sọ');
       return [
         {
           id: 's-1',
-          label: 'Cửa sổ Phổi (Lung)',
+          label: isBrainCt ? 'CT Sọ não (Nhu mô)' : 'Cửa sổ Phổi (Lung)',
           sublabel: `${count} lát`,
-          url: baseUrl,
+          url: isBrainCt ? '/imaging/ct-brain.png' : baseUrl,
           sliceCount: count,
           defaultBrightness: 100,
           defaultContrast: 115,
         },
         {
           id: 's-2',
-          label: 'Cửa sổ Trung thất',
+          label: isBrainCt ? 'CT Sọ não (Xương)' : 'Cửa sổ Trung thất',
           sublabel: `${count} lát`,
-          url: baseUrl,
+          url: isBrainCt ? '/imaging/ct-brain.png' : baseUrl,
           sliceCount: count,
           defaultBrightness: 90,
           defaultContrast: 145,
@@ -223,6 +225,29 @@ export const DicomPacsViewerModal: React.FC<DicomPacsViewerModalProps> = ({
       ];
     }
     if (activeStudy.modality === 'MRI') {
+      const isKneeMri = bodyLower.includes('gối') || bodyLower.includes('khớp');
+      if (isKneeMri) {
+        return [
+          {
+            id: 's-1',
+            label: 'Sagittal PDW FS',
+            sublabel: `${count} lát`,
+            url: '/imaging/mri-knee.jpg',
+            sliceCount: count,
+            defaultBrightness: 100,
+            defaultContrast: 112,
+          },
+          {
+            id: 's-2',
+            label: 'T2W Tương phản cao',
+            sublabel: `${count} lát`,
+            url: '/imaging/mri-knee.jpg',
+            sliceCount: count,
+            defaultBrightness: 106,
+            defaultContrast: 135,
+          },
+        ];
+      }
       return [
         {
           id: 's-1',
@@ -235,55 +260,77 @@ export const DicomPacsViewerModal: React.FC<DicomPacsViewerModalProps> = ({
         },
         {
           id: 's-2',
-          label: 'T2-FLAIR / DWI',
+          label: 'T2-FLAIR Axial',
           sublabel: `${count} lát`,
-          url: baseUrl,
+          url: '/imaging/mri-brain-flair.jpg',
           sliceCount: count,
-          defaultBrightness: 108,
-          defaultContrast: 132,
+          defaultBrightness: 104,
+          defaultContrast: 118,
+        },
+        {
+          id: 's-3',
+          label: 'T1W Axial',
+          sublabel: `${count} lát`,
+          url: '/imaging/mri-brain-t1.jpg',
+          sliceCount: count,
+          defaultBrightness: 102,
+          defaultContrast: 115,
         },
       ];
     }
     if (activeStudy.modality === 'ULTRASOUND') {
+      const isHeartUs = bodyLower.includes('tim');
       return [
         {
           id: 's-1',
-          label: '2D B-Mode',
+          label: isHeartUs ? 'Doppler Tim 4 buồng' : '2D B-Mode Ổ bụng',
           sublabel: `${count} ảnh`,
-          url: baseUrl,
+          url: isHeartUs ? '/imaging/ultrasound-heart.jpg' : baseUrl,
           sliceCount: count,
           defaultBrightness: 100,
           defaultContrast: 110,
         },
         {
           id: 's-2',
-          label: 'Zoom / Đo đạc',
+          label: isHeartUs ? 'Zoom / Đo van tim' : 'Đường mật & Túi mật',
           sublabel: `${count} ảnh`,
-          url: baseUrl,
+          url: isHeartUs ? '/imaging/ultrasound-heart.jpg' : '/imaging/ultrasound-gallbladder.png',
           sliceCount: count,
           defaultBrightness: 105,
-          defaultContrast: 125,
+          defaultContrast: 120,
         },
       ];
     }
+    const isKneeXray = bodyLower.includes('gối') || bodyLower.includes('khớp');
+    const isSpineXray = bodyLower.includes('cột sống') || bodyLower.includes('thắt lưng');
+    const primaryXrayUrl = isKneeXray
+      ? '/imaging/xray-knee.jpg'
+      : isSpineXray
+        ? '/imaging/xray-spine.jpg'
+        : baseUrl;
+    const secondaryXrayUrl = isKneeXray
+      ? '/imaging/xray-knee.jpg'
+      : isSpineXray
+        ? '/imaging/xray-spine.jpg'
+        : '/imaging/xray-pneumonia.jpg';
     return [
       {
         id: 's-1',
         label: 'Tư thế Thẳng (AP/PA)',
         sublabel: `${count} ảnh`,
-        url: baseUrl,
+        url: primaryXrayUrl,
         sliceCount: count,
         defaultBrightness: 100,
         defaultContrast: 110,
       },
       {
         id: 's-2',
-        label: 'Tư thế Nghiêng / Tương phản cao',
+        label: isKneeXray || isSpineXray ? 'Tư thế Nghiêng / Tương phản cao' : 'Đối chiếu bệnh lý phổi',
         sublabel: `${count} ảnh`,
-        url: baseUrl,
+        url: secondaryXrayUrl,
         sliceCount: count,
-        defaultBrightness: 96,
-        defaultContrast: 135,
+        defaultBrightness: 98,
+        defaultContrast: 125,
       },
     ];
   }, [activeStudy]);

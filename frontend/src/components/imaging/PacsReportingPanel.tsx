@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { EditorContent, useEditor, type Editor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Placeholder from '@tiptap/extension-placeholder';
@@ -6,7 +6,6 @@ import {
   Bold,
   Check,
   CheckCircle2,
-  ChevronDown,
   Clock,
   FileCheck2,
   FileSignature,
@@ -21,11 +20,11 @@ import {
   Redo2,
   Save,
   Send,
-  Sparkles,
   Star,
   Trash2,
   Underline,
   Undo2,
+  Upload,
   X,
 } from 'lucide-react';
 import { imagingApi } from '@/lib/api';
@@ -40,7 +39,6 @@ import type {
   PacsTemplateScope,
 } from '@/types';
 import {
-  buildAiSuggestionForStudy,
   getDefaultTemplateForStudy,
   PACS_REPORT_TEMPLATES,
   type PacsReportTemplate,
@@ -275,10 +273,10 @@ export const PacsReportingPanel: React.FC<PacsReportingPanelProps> = ({
     text: string;
   } | null>(null);
   const [showHistoryPopover, setShowHistoryPopover] = useState(false);
-  const [showAiMenu, setShowAiMenu] = useState(false);
   const [selectedReaderId, setSelectedReaderId] = useState<string>('ME');
   const [activeField, setActiveField] = useState<ActiveFieldKey>('description');
   const [, setToolbarTick] = useState(0);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const isViewingOtherDoctor = selectedReaderId !== 'ME';
   const isLocked = !canEdit || status === 'APPROVED' || isViewingOtherDoctor;
@@ -291,7 +289,7 @@ export const PacsReportingPanel: React.FC<PacsReportingPanelProps> = ({
         link: { openOnClick: false },
       }),
       Placeholder.configure({
-        placeholder: 'Nhập mô tả hình ảnh hoặc chọn mẫu kết quả / AI ở trên...',
+        placeholder: 'Nhập mô tả hình ảnh hoặc chọn mẫu kết quả ở trên...',
       }),
     ],
     content: descriptionHtml,
@@ -489,28 +487,6 @@ export const PacsReportingPanel: React.FC<PacsReportingPanelProps> = ({
     showToastBanner('info', `Đã chép nội dung đọc của ${peer.doctorName} sang bản của Tôi`);
   };
 
-  const handleAiFill = (mode: 'full' | 'conclusion') => {
-    setShowAiMenu(false);
-    if (isLocked) return;
-    const suggestion = buildAiSuggestionForStudy(study.modality, study.title, study.bodyPart);
-    if (mode === 'full') {
-      setAllEditorsContent(
-        suggestion.descriptionHtml,
-        suggestion.conclusion,
-        suggestion.recommendation
-      );
-      showToastBanner('success', 'AI PACS đã gợi ý mô tả hình ảnh, kết luận & khuyến nghị');
-    } else {
-      const cHtml = toHtmlContent(suggestion.conclusion);
-      const rHtml = toHtmlContent(suggestion.recommendation);
-      setConclusionHtml(cHtml);
-      setRecommendationHtml(rHtml);
-      conclusionEditor?.commands.setContent(cHtml, { emitUpdate: false });
-      recommendationEditor?.commands.setContent(rHtml, { emitUpdate: false });
-      showToastBanner('success', 'AI PACS đã tổng hợp phần Kết luận & Khuyến nghị');
-    }
-  };
-
   const handleSaveAsPersonalTemplate = () => {
     const curDesc = descEditor?.getHTML() ?? descriptionHtml;
     const curConc = conclusionEditor?.getHTML() ?? conclusionHtml;
@@ -629,12 +605,59 @@ export const PacsReportingPanel: React.FC<PacsReportingPanelProps> = ({
     if (isLocked) return;
     const captured = onCaptureKeyImage();
     setSelectedImages((prev) => {
-      if (prev.some((i) => i.sliceIndex === captured.sliceIndex && i.url === captured.url)) {
-        return prev;
-      }
-      return [...prev, captured];
+      const nextIndex = prev.length + 1;
+      return [
+        ...prev,
+        {
+          ...captured,
+          id: `keyimg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          caption: `Ảnh #${nextIndex} • Lát #${captured.sliceIndex}`,
+        },
+      ];
     });
-    showToastBanner('info', `Đã chọn ảnh lát cắt #${currentSliceIndex} đính kèm phiếu kết quả`);
+    showToastBanner(
+      'info',
+      `Đã thêm ảnh lát cắt #${currentSliceIndex} vào phiếu kết quả (hỗ trợ đính kèm nhiều ảnh)`
+    );
+  };
+
+  const handleUploadMultipleImages = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (isLocked) return;
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+
+    Promise.all(
+      files.map(
+        (file, idx) =>
+          new Promise<PacsReportKeyImage | null>((resolve) => {
+            const reader = new FileReader();
+            reader.onload = () => {
+              if (typeof reader.result !== 'string') {
+                resolve(null);
+                return;
+              }
+              resolve({
+                id: `upload-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+                url: reader.result,
+                caption: file.name.replace(/\.[^/.]+$/, '').slice(0, 32) || `Ảnh tải lên #${idx + 1}`,
+                sliceIndex: currentSliceIndex,
+                capturedAt: new Date().toISOString(),
+              });
+            };
+            reader.onerror = () => resolve(null);
+            reader.readAsDataURL(file);
+          })
+      )
+    ).then((loaded) => {
+      const valid = loaded.filter((x): x is PacsReportKeyImage => Boolean(x));
+      if (valid.length > 0) {
+        setSelectedImages((prev) => [...prev, ...valid]);
+        showToastBanner('success', `Đã đính kèm thêm ${valid.length} ảnh vào phiếu kết quả`);
+      }
+    });
+
+    // Reset input so user can re-select files
+    e.target.value = '';
   };
 
   const handlePrint = (mode: 'full' | 'compact') => {
@@ -829,40 +852,6 @@ export const PacsReportingPanel: React.FC<PacsReportingPanelProps> = ({
             isLocked ? 'opacity-50 pointer-events-none' : ''
           }`}
         >
-          {/* AI Assist Dropdown */}
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => setShowAiMenu((v) => !v)}
-              className="inline-flex items-center gap-0.5 px-1.5 py-1 rounded text-xs font-bold text-indigo-700 hover:bg-indigo-50"
-              title="AI gợi ý mô tả hình ảnh, kết luận & khuyến nghị"
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              <span>AI</span>
-              <ChevronDown className="h-3 w-3" />
-            </button>
-            {showAiMenu && (
-              <div className="absolute left-0 top-full mt-1 w-60 bg-white border border-slate-200 rounded-lg shadow-lg z-30 py-1 text-xs">
-                <button
-                  type="button"
-                  onClick={() => handleAiFill('full')}
-                  className="w-full text-left px-3 py-1.5 hover:bg-indigo-50 text-slate-700"
-                >
-                  ✨ Điền mô tả, kết luận &amp; khuyến nghị chuẩn
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleAiFill('conclusion')}
-                  className="w-full text-left px-3 py-1.5 hover:bg-indigo-50 text-slate-700"
-                >
-                  ⚡ Chỉ gợi ý Kết luận &amp; Khuyến nghị
-                </button>
-              </div>
-            )}
-          </div>
-
-          <span className="h-4 w-px bg-slate-300 mx-0.5" />
-
           <button
             type="button"
             onMouseDown={(e) => e.preventDefault()}
@@ -1147,16 +1136,44 @@ export const PacsReportingPanel: React.FC<PacsReportingPanelProps> = ({
           </div>
         </div>
 
-        {/* Selected Key Images Preview */}
-        {selectedImages.length > 0 && (
-          <div>
-            <div className="flex items-center justify-between mb-1">
-              <span className="text-xs font-bold text-slate-800">
-                Ảnh đính kèm phiếu in ({selectedImages.length})
-              </span>
-            </div>
+        {/* Selected Key Images Preview (Hỗ trợ đính kèm nhiều ảnh từ PACS & từ máy) */}
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/*"
+          multiple
+          onChange={handleUploadMultipleImages}
+          className="hidden"
+        />
+        <div>
+          <div className="flex items-center justify-between gap-2 mb-1.5">
+            <span className="text-xs font-bold text-slate-800">
+              Ảnh đính kèm phiếu in ({selectedImages.length})
+            </span>
+            {!isLocked && (
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={handleCaptureImage}
+                  className="px-2 py-0.5 rounded border border-sky-300 bg-sky-50 hover:bg-sky-100 text-[10px] font-semibold text-sky-700 inline-flex items-center gap-1"
+                  title="Chụp thêm ảnh lát cắt đang xem trên PACS"
+                >
+                  <ImageIcon className="h-3 w-3" /> + Chụp PACS
+                </button>
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="px-2 py-0.5 rounded border border-slate-300 bg-white hover:bg-slate-100 text-[10px] font-semibold text-slate-700 inline-flex items-center gap-1"
+                  title="Chọn nhiều ảnh từ máy tính để đính kèm phiếu kết quả"
+                >
+                  <Upload className="h-3 w-3" /> Tải nhiều ảnh
+                </button>
+              </div>
+            )}
+          </div>
+          {selectedImages.length > 0 ? (
             <div className="grid grid-cols-3 gap-1.5">
-              {selectedImages.map((img) => (
+              {selectedImages.map((img, idx) => (
                 <div
                   key={img.id}
                   className="relative group rounded border border-slate-200 bg-slate-950 overflow-hidden"
@@ -1166,8 +1183,11 @@ export const PacsReportingPanel: React.FC<PacsReportingPanelProps> = ({
                     alt={img.caption}
                     className="h-16 w-full object-contain"
                   />
-                  <div className="px-1 py-0.5 text-[10px] text-slate-200 truncate bg-slate-900/90">
-                    Lát #{img.sliceIndex}
+                  <div
+                    className="px-1 py-0.5 text-[10px] text-slate-200 truncate bg-slate-900/90"
+                    title={img.caption}
+                  >
+                    {img.caption || `Ảnh #${idx + 1} • Lát #${img.sliceIndex}`}
                   </div>
                   {!isLocked && (
                     <button
@@ -1184,8 +1204,13 @@ export const PacsReportingPanel: React.FC<PacsReportingPanelProps> = ({
                 </div>
               ))}
             </div>
-          </div>
-        )}
+          ) : (
+            <p className="text-[11px] text-slate-400 italic">
+              Chưa chọn ảnh đính kèm. Bấm &quot;Chọn ảnh&quot; hoặc &quot;Tải nhiều ảnh&quot; để đính
+              kèm nhiều hình ảnh vào phiếu kết quả.
+            </p>
+          )}
+        </div>
 
         {/* Digital Signature & HIS Sync Status Strip */}
         {(digitalSigned || sentToHis) && (
