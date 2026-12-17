@@ -8,6 +8,7 @@ import {
   RefreshCw,
   Search,
   Thermometer,
+  X,
 } from 'lucide-react';
 import { nurseApi } from '@/lib/api';
 import { formatDateTimeVN, formatDateVN } from '@/lib/format';
@@ -198,6 +199,18 @@ export const NurseOrdersPage: React.FC = () => {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               leftIcon={<Search className="h-4 w-4" />}
+              rightElement={
+                searchQuery ? (
+                  <button
+                    type="button"
+                    aria-label="Xóa tìm kiếm y lệnh"
+                    onClick={() => setSearchQuery('')}
+                    className="text-slate-400 hover:text-slate-600 transition-colors"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                ) : undefined
+              }
             />
           </div>
         </div>
