@@ -10,6 +10,7 @@ import {
   QrCode,
   RefreshCw,
   Search,
+  X,
   XCircle,
 } from 'lucide-react';
 import { nurseApi } from '@/lib/api';
@@ -234,6 +235,18 @@ export const NurseCashierPage: React.FC = () => {
                 value={paymentSearch}
                 onChange={(e) => setPaymentSearch(e.target.value)}
                 leftIcon={<Search className="h-4 w-4" />}
+                rightElement={
+                  paymentSearch ? (
+                    <button
+                      type="button"
+                      aria-label="Xóa tìm kiếm hóa đơn"
+                      onClick={() => setPaymentSearch('')}
+                      className="text-slate-400 hover:text-slate-600 transition-colors"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  ) : undefined
+                }
               />
             </div>
           </div>
@@ -400,6 +413,18 @@ export const NurseCashierPage: React.FC = () => {
                 value={rxSearch}
                 onChange={(e) => setRxSearch(e.target.value)}
                 leftIcon={<Search className="h-4 w-4" />}
+                rightElement={
+                  rxSearch ? (
+                    <button
+                      type="button"
+                      aria-label="Xóa tìm kiếm đơn thuốc"
+                      onClick={() => setRxSearch('')}
+                      className="text-slate-400 hover:text-slate-600 transition-colors"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  ) : undefined
+                }
               />
             </div>
           </div>
