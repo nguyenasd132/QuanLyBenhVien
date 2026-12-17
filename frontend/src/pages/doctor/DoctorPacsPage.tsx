@@ -34,7 +34,9 @@ import {
   CardContent,
   EmptyState,
   Input,
+  Select,
   Spinner,
+  Tabs,
   useToast,
 } from '@/components/ui';
 
@@ -248,57 +250,42 @@ export const DoctorPacsPage: React.FC = () => {
       </div>
 
       {/* Filter Bar */}
-      <Card className="p-3.5 border-slate-200">
+      <Card padding="sm" className="border-slate-200">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="relative flex-1 min-w-[220px] max-w-md">
-            <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <div className="flex flex-wrap items-center gap-3">
+            <Tabs
+              activeId={statusFilter}
+              onChange={(id) => setStatusFilter(id as ReportStatusFilter)}
+              items={[
+                { id: 'ALL', label: 'Mọi trạng thái', count: counts.total },
+                { id: 'PENDING', label: 'Đang đọc', count: counts.pending },
+                { id: 'READ_DONE', label: 'Đọc xong', count: counts.readDone },
+                { id: 'APPROVED', label: 'Đã duyệt', count: counts.approved },
+              ]}
+            />
+            <div className="w-44">
+              <Select
+                aria-label="Lọc theo kỹ thuật chụp"
+                value={modalityFilter}
+                onChange={(e) => setModalityFilter(e.target.value as 'ALL' | ImagingModality)}
+                options={[
+                  { value: 'ALL', label: 'Tất cả kỹ thuật' },
+                  { value: 'XRAY', label: MODALITY_META.XRAY.shortLabel },
+                  { value: 'CT', label: MODALITY_META.CT.shortLabel },
+                  { value: 'MRI', label: MODALITY_META.MRI.shortLabel },
+                  { value: 'ULTRASOUND', label: MODALITY_META.ULTRASOUND.shortLabel },
+                ]}
+              />
+            </div>
+          </div>
+
+          <div className="w-full sm:w-72 lg:w-80">
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Tìm bệnh nhân, mã BN, mã ca chụp, bộ phận..."
-              className="pl-9"
+              leftIcon={<Search className="h-4 w-4" />}
             />
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(['ALL', 'XRAY', 'CT', 'MRI', 'ULTRASOUND'] as const).map((mod) => (
-              <button
-                key={mod}
-                type="button"
-                onClick={() => setModalityFilter(mod)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
-                  modalityFilter === mod
-                    ? 'bg-slate-900 text-white border-slate-900'
-                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                }`}
-              >
-                {mod === 'ALL' ? 'Tất cả kỹ thuật' : MODALITY_META[mod].shortLabel}
-              </button>
-            ))}
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            {(
-              [
-                { id: 'ALL', label: 'Mọi trạng thái' },
-                { id: 'PENDING', label: 'Đang đọc' },
-                { id: 'READ_DONE', label: 'Đọc xong' },
-                { id: 'APPROVED', label: 'Đã duyệt' },
-              ] as const
-            ).map((st) => (
-              <button
-                key={st.id}
-                type="button"
-                onClick={() => setStatusFilter(st.id)}
-                className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
-                  statusFilter === st.id
-                    ? 'bg-violet-600 text-white border-violet-600'
-                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                }`}
-              >
-                {st.label}
-              </button>
-            ))}
           </div>
         </div>
       </Card>

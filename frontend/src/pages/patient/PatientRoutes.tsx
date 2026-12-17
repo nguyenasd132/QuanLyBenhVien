@@ -20,48 +20,62 @@ import { BillingPage } from './BillingPage';
 import { DoctorsDirectoryView, HelpCenterView } from '@/pages/public';
 
 const patientNavItems: NavItem[] = [
-  { to: '/patient', label: 'Trang chủ', shortLabel: 'Trang chủ', icon: <Home className="h-4 w-4" />, end: true },
+  {
+    to: '/patient',
+    label: 'Trang chủ',
+    shortLabel: 'Trang chủ',
+    icon: <Home className="h-4 w-4" />,
+    end: true,
+    group: 'Khám bệnh',
+  },
   {
     to: '/patient/book',
     label: 'Đặt lịch khám',
     shortLabel: 'Đặt lịch',
     icon: <CalendarPlus className="h-4 w-4" />,
+    group: 'Khám bệnh',
   },
   {
     to: '/patient/appointments',
     label: 'Lịch hẹn của tôi',
     shortLabel: 'Lịch hẹn',
     icon: <CalendarCheck className="h-4 w-4" />,
+    group: 'Khám bệnh',
   },
   {
     to: '/patient/profile',
     label: 'Hồ sơ sức khỏe',
     shortLabel: 'Hồ sơ',
     icon: <HeartPulse className="h-4 w-4" />,
+    group: 'Hồ sơ & Tài chính',
   },
   {
     to: '/patient/records',
     label: 'Kết quả khám',
     shortLabel: 'Kết quả',
     icon: <FileText className="h-4 w-4" />,
+    group: 'Hồ sơ & Tài chính',
   },
   {
     to: '/patient/billing',
     label: 'Thanh toán',
     shortLabel: 'Thanh toán',
     icon: <CreditCard className="h-4 w-4" />,
+    group: 'Hồ sơ & Tài chính',
   },
   {
     to: '/patient/doctors',
     label: 'Tìm bác sĩ',
     shortLabel: 'Bác sĩ',
     icon: <Stethoscope className="h-4 w-4" />,
+    group: 'Tiện ích',
   },
   {
     to: '/patient/help',
     label: 'Hỗ trợ',
     shortLabel: 'Hỗ trợ',
     icon: <HelpCircle className="h-4 w-4" />,
+    group: 'Tiện ích',
   },
 ];
 

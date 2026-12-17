@@ -75,7 +75,7 @@ export const Modal: React.FC<ModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="p-1.5 rounded-xl text-slate-600 hover:text-slate-900 hover:bg-[#EDF3FB] transition-colors shrink-0"
+              className="h-9 w-9 rounded-xl flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-[#EDF3FB] transition-colors shrink-0"
               aria-label="Đóng"
             >
               <X className="h-5 w-5" />

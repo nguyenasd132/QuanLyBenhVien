@@ -337,7 +337,7 @@ export const LoginPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setShowPassword((s) => !s)}
-                      className="text-slate-600 hover:text-slate-900"
+                      className="h-8 w-8 -mr-1.5 rounded-lg flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-[#EDF3FB] transition-colors"
                       aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
                     >
                       {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}

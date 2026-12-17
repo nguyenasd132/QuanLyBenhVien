@@ -42,7 +42,7 @@ async function main() {
 
   console.log('Seeding An Tâm Hospital & Clinic Management System...');
   const passwordHash = await bcrypt.hash('123456', 10);
-  const today = getTodayVn();
+  const today = process.env.SEED_ANCHOR_DATE || getTodayVn();
 
   // 1. Departments (4 primary bed-holding groups + specialized outpatient departments)
   const deptNoi = await prisma.department.create({
@@ -1080,7 +1080,7 @@ async function main() {
   });
   const svcEcho = await prisma.service.create({
     data: {
-      code: 'DV-CD-04',
+      code: 'DV-CD-06',
       name: 'Siêu âm tim Doppler màu',
       category: 'IMAGING',
       departmentId: deptTimMach.id,

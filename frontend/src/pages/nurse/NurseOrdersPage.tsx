@@ -179,25 +179,29 @@ export const NurseOrdersPage: React.FC = () => {
       </div>
 
       {/* Filters */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <Tabs
-          activeId={statusFilter}
-          onChange={(id) => setStatusFilter(id as OrderFilter)}
-          items={[
-            { id: 'ALL', label: 'Tất cả', count: counts.all },
-            { id: 'PENDING', label: 'Chờ thực hiện', count: counts.pending },
-            { id: 'COMPLETED', label: 'Đã hoàn tất', count: counts.completed },
-          ]}
-        />
-        <div className="w-full md:w-72">
-          <Input
-            placeholder="Tìm tên BN, mã HS, chẩn đoán..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            leftIcon={<Search className="h-4 w-4" />}
-          />
+      <Card padding="sm" className="border-slate-200">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <Tabs
+              activeId={statusFilter}
+              onChange={(id) => setStatusFilter(id as OrderFilter)}
+              items={[
+                { id: 'ALL', label: 'Tất cả', count: counts.all },
+                { id: 'PENDING', label: 'Chờ thực hiện', count: counts.pending },
+                { id: 'COMPLETED', label: 'Đã hoàn tất', count: counts.completed },
+              ]}
+            />
+          </div>
+          <div className="w-full sm:w-72">
+            <Input
+              placeholder="Tìm tên BN, mã HS, chẩn đoán..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              leftIcon={<Search className="h-4 w-4" />}
+            />
+          </div>
         </div>
-      </div>
+      </Card>
 
       {loading ? (
         <Spinner label="Đang tải danh sách y lệnh cần thực hiện..." />

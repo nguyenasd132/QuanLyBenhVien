@@ -38,47 +38,51 @@ export const AdminRoutes: React.FC = () => {
         shortLabel: 'Tổng quan',
         icon: <LayoutDashboard className="h-5 w-5" />,
         end: true,
+        group: 'Vận hành',
       },
       {
         to: '/admin/appointments',
         label: 'Lịch hẹn',
         shortLabel: 'Lịch hẹn',
         icon: <CalendarDays className="h-5 w-5" />,
+        group: 'Vận hành',
       },
       {
         to: '/admin/patients',
         label: 'Bệnh nhân',
         shortLabel: 'Bệnh nhân',
         icon: <Users className="h-5 w-5" />,
-      },
-      {
-        to: '/admin/staff',
-        label: 'Bác sĩ & Điều dưỡng',
-        shortLabel: 'Nhân sự',
-        icon: <Stethoscope className="h-5 w-5" />,
-      },
-      {
-        to: '/admin/permissions',
-        label: 'Phân quyền & Vai trò',
-        shortLabel: 'Phân quyền',
-        icon: <ShieldCheck className="h-5 w-5" />,
-      },
-    ];
-
-    items.push(
-      {
-        to: '/admin/facilities',
-        label: 'Khoa & Phòng',
-        shortLabel: 'Khoa/Phòng',
-        icon: <Building2 className="h-5 w-5" />,
+        group: 'Vận hành',
       },
       {
         to: '/admin/records',
         label: 'Hồ sơ bệnh án',
         shortLabel: 'Bệnh án',
         icon: <FileText className="h-5 w-5" />,
-      }
-    );
+        group: 'Vận hành',
+      },
+      {
+        to: '/admin/staff',
+        label: 'Bác sĩ & Điều dưỡng',
+        shortLabel: 'Nhân sự',
+        icon: <Stethoscope className="h-5 w-5" />,
+        group: 'Tổ chức & Nhân sự',
+      },
+      {
+        to: '/admin/permissions',
+        label: 'Phân quyền & Vai trò',
+        shortLabel: 'Phân quyền',
+        icon: <ShieldCheck className="h-5 w-5" />,
+        group: 'Tổ chức & Nhân sự',
+      },
+      {
+        to: '/admin/facilities',
+        label: 'Khoa & Phòng',
+        shortLabel: 'Khoa/Phòng',
+        icon: <Building2 className="h-5 w-5" />,
+        group: 'Tổ chức & Nhân sự',
+      },
+    ];
 
     if (canReports) {
       items.push(
@@ -87,12 +91,14 @@ export const AdminRoutes: React.FC = () => {
           label: 'Danh mục Thuốc & DV',
           shortLabel: 'Danh mục',
           icon: <Pill className="h-5 w-5" />,
+          group: 'Danh mục & Báo cáo',
         },
         {
           to: '/admin/reports',
           label: 'Báo cáo & Doanh thu',
           shortLabel: 'Báo cáo',
           icon: <BarChart3 className="h-5 w-5" />,
+          group: 'Danh mục & Báo cáo',
         }
       );
     }

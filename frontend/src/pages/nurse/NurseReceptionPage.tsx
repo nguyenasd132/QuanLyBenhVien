@@ -739,53 +739,58 @@ export const NurseReceptionPage: React.FC = () => {
 
       {/* Filter Bar & Danh sách bệnh nhân (đưa lên trên, tối đa 10 người/trang) */}
       <div className="space-y-3">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <Tabs
-              activeId={sessionFilter}
-              onChange={(id) => {
-                setSessionFilter(id as 'ALL' | SessionType);
-                setPatientPage(1);
-              }}
-              items={[
-                { id: 'ALL', label: 'Cả ngày' },
-                { id: 'MORNING', label: 'Buổi Sáng' },
-                { id: 'AFTERNOON', label: 'Buổi Chiều' },
-              ]}
-            />
-            <select
-              value={statusFilter}
-              onChange={(e) => {
-                setStatusFilter(e.target.value as 'ALL' | AppointmentStatus);
-                setPatientPage(1);
-              }}
-              className="h-10 px-3 rounded-xl border border-[#9FB5D0] hover:border-[#7B99BE] bg-white text-xs sm:text-sm font-semibold text-slate-800 focus:outline-none focus:border-[#1D5BB8]"
-            >
-              <option value="ALL">Tất cả trạng thái</option>
-              <option value="BOOKED">Đã đặt lịch</option>
-              <option value="CHECKED_IN">Đã check-in</option>
-              <option value="IN_PROGRESS">Đang khám</option>
-              <option value="COMPLETED">Hoàn thành</option>
-            </select>
-          </div>
-
-          <div className="flex items-center gap-2 w-full lg:w-auto">
-            <div className="w-full lg:w-72">
-              <Input
-                placeholder="Tìm bệnh nhân, mã hẹn, SĐT..."
-                value={searchQuery}
-                onChange={(e) => {
-                  setSearchQuery(e.target.value);
+        <Card padding="sm" className="border-slate-200">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <Tabs
+                activeId={sessionFilter}
+                onChange={(id) => {
+                  setSessionFilter(id as 'ALL' | SessionType);
                   setPatientPage(1);
                 }}
-                leftIcon={<Search className="h-4 w-4" />}
+                items={[
+                  { id: 'ALL', label: 'Cả ngày' },
+                  { id: 'MORNING', label: 'Buổi Sáng' },
+                  { id: 'AFTERNOON', label: 'Buổi Chiều' },
+                ]}
               />
+              <div className="w-48">
+                <Select
+                  aria-label="Lọc theo trạng thái tiếp nhận"
+                  value={statusFilter}
+                  onChange={(e) => {
+                    setStatusFilter(e.target.value as 'ALL' | AppointmentStatus);
+                    setPatientPage(1);
+                  }}
+                  options={[
+                    { value: 'ALL', label: 'Tất cả trạng thái' },
+                    { value: 'BOOKED', label: 'Đã đặt lịch' },
+                    { value: 'CHECKED_IN', label: 'Đã check-in' },
+                    { value: 'IN_PROGRESS', label: 'Đang khám' },
+                    { value: 'COMPLETED', label: 'Hoàn thành' },
+                  ]}
+                />
+              </div>
             </div>
-            <span className="text-xs font-semibold text-slate-600 shrink-0 hidden sm:inline">
-              Trang {safePatientPage}/{totalPatientPages} ({sortedAppointments.length} BN)
-            </span>
+
+            <div className="flex items-center gap-2.5 w-full lg:w-auto">
+              <div className="w-full sm:w-72">
+                <Input
+                  placeholder="Tìm bệnh nhân, mã hẹn, SĐT..."
+                  value={searchQuery}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setPatientPage(1);
+                  }}
+                  leftIcon={<Search className="h-4 w-4" />}
+                />
+              </div>
+              <span className="text-xs font-semibold text-slate-600 shrink-0 hidden sm:inline">
+                Trang {safePatientPage}/{totalPatientPages} ({sortedAppointments.length} BN)
+              </span>
+            </div>
           </div>
-        </div>
+        </Card>
 
         {/* Appointments List (max 10 per page) */}
         {loading ? (
@@ -822,40 +827,15 @@ export const NurseReceptionPage: React.FC = () => {
                           {apt.patientCode}
                         </span>
                         <AppointmentStatusBadge status={apt.status} />
-                        {apt.clinicalStage && NURSE_STAGE_BADGES[apt.clinicalStage] && (
-                          <Badge
-                            variant={NURSE_STAGE_BADGES[apt.clinicalStage].variant}
-                            size="sm"
-                          >
-                            {NURSE_STAGE_BADGES[apt.clinicalStage].label}
-                          </Badge>
-                        )}
-                        <BookingTypeBadge type={apt.bookingType} />
                         {apt.isPriority && (
                           <Badge variant="rose" size="sm">
                             <Sparkles className="h-3 w-3 mr-1" />
                             Ưu tiên
                           </Badge>
                         )}
-                        {typeof apt.nursingProcedure?.vitals?.temperature === 'number' &&
-                          apt.nursingProcedure.vitals.temperature >= 38 && (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-orange-100 text-orange-800 border border-orange-300 text-xs font-bold">
-                              Sốt {apt.nursingProcedure.vitals.temperature}°C
-                            </span>
-                          )}
-                        {apt.patientAllergies && apt.patientAllergies.length > 0 && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-300 text-xs font-bold">
-                            Dị ứng: {apt.patientAllergies.map((a) => a.name).join(', ')}
-                          </span>
-                        )}
-                        {sentDirectionIds[apt.id] && (
-                          <Badge variant="emerald" size="sm">
-                            Đã gửi hướng dẫn phòng
-                          </Badge>
-                        )}
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 mt-1">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600 mt-1">
                         <span>Mã hẹn: {apt.appointmentCode}</span>
                         <span>
                           {apt.doctorName} ({apt.departmentName}
@@ -866,7 +846,42 @@ export const NurseReceptionPage: React.FC = () => {
                           {apt.timeSlot ? `Khung giờ ${apt.timeSlot}` : apt.estimatedTime}
                         </span>
                         {apt.patientPhone && <span>SĐT: {apt.patientPhone}</span>}
+                        <BookingTypeBadge type={apt.bookingType} />
+                        {apt.clinicalStage && NURSE_STAGE_BADGES[apt.clinicalStage] && (
+                          <Badge
+                            variant={NURSE_STAGE_BADGES[apt.clinicalStage].variant}
+                            size="sm"
+                          >
+                            {NURSE_STAGE_BADGES[apt.clinicalStage].label}
+                          </Badge>
+                        )}
+                        {sentDirectionIds[apt.id] && (
+                          <Badge variant="emerald" size="sm">
+                            Đã gửi hướng dẫn phòng
+                          </Badge>
+                        )}
                       </div>
+
+                      {/* Cảnh báo lâm sàng nổi bật (Von Restorff Effect) */}
+                      {((typeof apt.nursingProcedure?.vitals?.temperature === 'number' &&
+                        apt.nursingProcedure.vitals.temperature >= 38) ||
+                        (apt.patientAllergies && apt.patientAllergies.length > 0)) && (
+                        <div className="mt-2 flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-xl bg-rose-50 border border-rose-300 text-xs">
+                          <ShieldAlert className="h-3.5 w-3.5 text-rose-700 shrink-0" />
+                          {typeof apt.nursingProcedure?.vitals?.temperature === 'number' &&
+                            apt.nursingProcedure.vitals.temperature >= 38 && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-orange-100 text-orange-900 border border-orange-300 font-bold">
+                                <AlertTriangle className="h-3 w-3" />
+                                Sốt {apt.nursingProcedure.vitals.temperature}°C
+                              </span>
+                            )}
+                          {apt.patientAllergies && apt.patientAllergies.length > 0 && (
+                            <span className="font-bold text-rose-800">
+                              Dị ứng: {apt.patientAllergies.map((a) => a.name).join(', ')}
+                            </span>
+                          )}
+                        </div>
+                      )}
 
                       {apt.nursingProcedure && (
                         <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] bg-emerald-50/70 text-emerald-800 border border-emerald-300 px-3 py-1.5 rounded-xl">

@@ -183,109 +183,129 @@ export const AdminDashboardPage: React.FC = () => {
         </div>
       </div>
 
-      {/* 4 KPI Cards */}
+      {/* 4 KPI Cards — Clickable navigation matching hover affordance (Jakob's Law) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         {/* KPI 1: Lượt khám hôm nay */}
-        <Card padding="md" hoverable>
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <p className="text-xs font-semibold text-slate-600">Lượt khám hôm nay</p>
-              <p className="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-1.5">
-                {formatNumberVN(kpis.todayVisits.count)}
-              </p>
-              <div className="flex items-center gap-1.5 mt-2">
-                <span
-                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold ${
-                    pctPositive
-                      ? 'bg-emerald-50 text-emerald-800'
-                      : 'bg-rose-50 text-rose-800'
-                  }`}
-                >
-                  {pctPositive ? (
-                    <TrendingUp className="h-3 w-3" />
-                  ) : (
-                    <TrendingDown className="h-3 w-3" />
-                  )}
-                  {pctPositive ? `+${kpis.todayVisits.percentChange}%` : `${kpis.todayVisits.percentChange}%`}
-                </span>
-                <span className="text-[11px] text-slate-600">
-                  so với hôm qua ({kpis.todayVisits.yesterdayCount})
-                </span>
+        <Link to="/admin/appointments" className="block group focus:outline-none">
+          <Card padding="md" hoverable className="h-full">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-xs font-semibold text-slate-600 inline-flex items-center gap-1 group-hover:text-[#1D5BB8] transition-colors">
+                  Lượt khám hôm nay
+                  <ArrowUpRight className="h-3.5 w-3.5 opacity-0 group-hover:opacity-100 transition-opacity" />
+                </p>
+                <p className="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-1.5">
+                  {formatNumberVN(kpis.todayVisits.count)}
+                </p>
+                <div className="flex items-center gap-1.5 mt-2">
+                  <span
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                      pctPositive
+                        ? 'bg-emerald-50 text-emerald-800'
+                        : 'bg-rose-50 text-rose-800'
+                    }`}
+                  >
+                    {pctPositive ? (
+                      <TrendingUp className="h-3 w-3" />
+                    ) : (
+                      <TrendingDown className="h-3 w-3" />
+                    )}
+                    {pctPositive ? `+${kpis.todayVisits.percentChange}%` : `${kpis.todayVisits.percentChange}%`}
+                  </span>
+                  <span className="text-[11px] text-slate-600">
+                    so với hôm qua ({kpis.todayVisits.yesterdayCount})
+                  </span>
+                </div>
+              </div>
+              <div className="h-11 w-11 rounded-2xl bg-[#DCEAFB] text-[#1D5BB8] flex items-center justify-center shrink-0">
+                <Activity className="h-5 w-5" />
               </div>
             </div>
-            <div className="h-11 w-11 rounded-2xl bg-[#DCEAFB] text-[#1D5BB8] flex items-center justify-center shrink-0">
-              <Activity className="h-5 w-5" />
-            </div>
-          </div>
-        </Card>
+          </Card>
+        </Link>
 
         {/* KPI 2: Lịch hẹn hôm nay */}
-        <Card padding="md" hoverable>
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <p className="text-xs font-semibold text-slate-600">Lịch hẹn hôm nay</p>
-              <p className="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-1.5">
-                {formatNumberVN(kpis.todayAppointments.total)}
-              </p>
-              <p className="text-xs text-slate-600 mt-2">
-                Sắp tới:{' '}
-                <strong className="text-[#1D5BB8]">{kpis.todayAppointments.upcoming}</strong> •
-                Hoàn thành:{' '}
-                <strong className="text-emerald-700">{kpis.todayAppointments.completed}</strong>
-              </p>
+        <Link to="/admin/appointments" className="block group focus:outline-none">
+          <Card padding="md" hoverable className="h-full">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-xs font-semibold text-slate-600 inline-flex items-center gap-1 group-hover:text-[#1D5BB8] transition-colors">
+                  Lịch hẹn hôm nay
+                  <ArrowUpRight className="h-3.5 w-3.5 opacity-0 group-hover:opacity-100 transition-opacity" />
+                </p>
+                <p className="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-1.5">
+                  {formatNumberVN(kpis.todayAppointments.total)}
+                </p>
+                <p className="text-xs text-slate-600 mt-2">
+                  Sắp tới:{' '}
+                  <strong className="text-[#1D5BB8]">{kpis.todayAppointments.upcoming}</strong> •
+                  Hoàn thành:{' '}
+                  <strong className="text-emerald-700">{kpis.todayAppointments.completed}</strong>
+                </p>
+              </div>
+              <div className="h-11 w-11 rounded-2xl bg-teal-50 text-teal-600 flex items-center justify-center shrink-0">
+                <CalendarCheck2 className="h-5 w-5" />
+              </div>
             </div>
-            <div className="h-11 w-11 rounded-2xl bg-teal-50 text-teal-600 flex items-center justify-center shrink-0">
-              <CalendarCheck2 className="h-5 w-5" />
-            </div>
-          </div>
-        </Card>
+          </Card>
+        </Link>
 
         {/* KPI 3: Bác sĩ đang trực */}
-        <Card padding="md" hoverable>
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-xs font-semibold text-slate-600">Bác sĩ đang trực</p>
-              <p className="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-1.5">
-                {kpis.onDutyDoctors.count}
-                <span className="text-sm font-semibold text-slate-600">
-                  /{kpis.onDutyDoctors.totalDoctors}
-                </span>
-              </p>
-              <p className="text-[11px] text-slate-600 mt-2 truncate">
-                {kpis.onDutyDoctors.byDepartment
-                  .slice(0, 3)
-                  .map((d) => `${d.departmentName}: ${d.count}`)
-                  .join(' • ') || 'Theo các chuyên khoa'}
-              </p>
+        <Link to="/admin/staff" className="block group focus:outline-none">
+          <Card padding="md" hoverable className="h-full">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-slate-600 inline-flex items-center gap-1 group-hover:text-[#1D5BB8] transition-colors">
+                  Bác sĩ đang trực
+                  <ArrowUpRight className="h-3.5 w-3.5 opacity-0 group-hover:opacity-100 transition-opacity" />
+                </p>
+                <p className="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-1.5">
+                  {kpis.onDutyDoctors.count}
+                  <span className="text-sm font-semibold text-slate-600">
+                    /{kpis.onDutyDoctors.totalDoctors}
+                  </span>
+                </p>
+                <p className="text-[11px] text-slate-600 mt-2 truncate">
+                  {kpis.onDutyDoctors.byDepartment
+                    .slice(0, 3)
+                    .map((d) => `${d.departmentName}: ${d.count}`)
+                    .join(' • ') || 'Theo các chuyên khoa'}
+                </p>
+              </div>
+              <div className="h-11 w-11 rounded-2xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+                <Stethoscope className="h-5 w-5" />
+              </div>
             </div>
-            <div className="h-11 w-11 rounded-2xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
-              <Stethoscope className="h-5 w-5" />
-            </div>
-          </div>
-        </Card>
+          </Card>
+        </Link>
 
         {/* KPI 4: Giường đang sử dụng */}
-        <Card padding="md" hoverable>
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <p className="text-xs font-semibold text-slate-600">Giường đang sử dụng</p>
-              <p className="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-1.5">
-                {kpis.bedOccupancy.occupancyRate}%
-              </p>
-              <p className="text-xs text-slate-600 mt-2">
-                Đang dùng:{' '}
-                <strong className="text-slate-800">
-                  {kpis.bedOccupancy.occupied}/{kpis.bedOccupancy.total}
-                </strong>{' '}
-                • Trống:{' '}
-                <strong className="text-emerald-700">{kpis.bedOccupancy.available}</strong>
-              </p>
+        <Link to="/admin/facilities" className="block group focus:outline-none">
+          <Card padding="md" hoverable className="h-full">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-xs font-semibold text-slate-600 inline-flex items-center gap-1 group-hover:text-[#1D5BB8] transition-colors">
+                  Giường đang sử dụng
+                  <ArrowUpRight className="h-3.5 w-3.5 opacity-0 group-hover:opacity-100 transition-opacity" />
+                </p>
+                <p className="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-1.5">
+                  {kpis.bedOccupancy.occupancyRate}%
+                </p>
+                <p className="text-xs text-slate-600 mt-2">
+                  Đang dùng:{' '}
+                  <strong className="text-slate-800">
+                    {kpis.bedOccupancy.occupied}/{kpis.bedOccupancy.total}
+                  </strong>{' '}
+                  • Trống:{' '}
+                  <strong className="text-emerald-700">{kpis.bedOccupancy.available}</strong>
+                </p>
+              </div>
+              <div className="h-11 w-11 rounded-2xl bg-violet-50 text-violet-600 flex items-center justify-center shrink-0">
+                <BedDouble className="h-5 w-5" />
+              </div>
             </div>
-            <div className="h-11 w-11 rounded-2xl bg-violet-50 text-violet-600 flex items-center justify-center shrink-0">
-              <BedDouble className="h-5 w-5" />
-            </div>
-          </div>
-        </Card>
+          </Card>
+        </Link>
       </div>
 
       {/* Row 2: 7-day Visits Comparison Chart + On-duty Doctors List */}

@@ -26,6 +26,7 @@ export interface NavItem {
   icon: React.ReactNode;
   end?: boolean;
   badge?: string | number;
+  group?: string;
 }
 
 export interface BreadcrumbItem {
@@ -264,38 +265,80 @@ export const AppShell: React.FC<AppShellProps> = ({
 
   const bottomTabs = (mobileNavItems || navItems).slice(0, 5);
 
-  const renderNavLinks = (isMobile = false, collapsed = false) => (
-    <nav className={cn('flex-1 py-4 space-y-1 overflow-y-auto scrollbar-thin', collapsed ? 'px-2' : 'px-3')}>
-      {navItems.map((item) => (
-        <NavLink
-          key={item.to}
-          to={item.to}
-          end={item.end}
-          title={collapsed ? item.label : undefined}
-          onClick={() => isMobile && setMobileMenuOpen(false)}
-          className={({ isActive }) =>
-            cn(
-              'flex items-center rounded-xl text-sm font-semibold transition-all border',
-              collapsed ? 'justify-center px-2 py-2.5' : 'justify-between gap-3 px-3.5 py-2.5',
-              isActive
-                ? 'bg-[#DCEAFB] text-[#15458E] border-[#9EC0EC] shadow-soft'
-                : 'border-transparent text-slate-700 hover:bg-[#EDF3FB] hover:text-slate-900'
-            )
-          }
-        >
-          <span className={cn('flex items-center min-w-0', !collapsed && 'gap-3')}>
-            <span className="shrink-0">{item.icon}</span>
-            {!collapsed && <span className="truncate">{item.label}</span>}
-          </span>
-          {!collapsed && item.badge !== undefined && item.badge !== null && (
-            <span className="px-2 py-0.5 text-[11px] font-bold rounded-full bg-[#1D5BB8] text-white shrink-0">
-              {item.badge}
-            </span>
-          )}
-        </NavLink>
-      ))}
-    </nav>
+  const renderNavLinkItem = (item: NavItem, isMobile: boolean, collapsed: boolean) => (
+    <NavLink
+      key={item.to}
+      to={item.to}
+      end={item.end}
+      title={collapsed ? item.label : undefined}
+      onClick={() => isMobile && setMobileMenuOpen(false)}
+      className={({ isActive }) =>
+        cn(
+          'flex items-center rounded-xl text-sm font-semibold transition-all border',
+          collapsed ? 'justify-center px-2 py-2.5' : 'justify-between gap-3 px-3.5 py-2.5',
+          isActive
+            ? 'bg-[#DCEAFB] text-[#15458E] border-[#9EC0EC] shadow-soft'
+            : 'border-transparent text-slate-700 hover:bg-[#EDF3FB] hover:text-slate-900'
+        )
+      }
+    >
+      <span className={cn('flex items-center min-w-0', !collapsed && 'gap-3')}>
+        <span className="shrink-0">{item.icon}</span>
+        {!collapsed && <span className="truncate">{item.label}</span>}
+      </span>
+      {!collapsed && item.badge !== undefined && item.badge !== null && (
+        <span className="px-2 py-0.5 text-[11px] font-bold rounded-full bg-[#1D5BB8] text-white shrink-0">
+          {item.badge}
+        </span>
+      )}
+    </NavLink>
   );
+
+  const renderNavLinks = (isMobile = false, collapsed = false) => {
+    const hasGroups = navItems.some((item) => Boolean(item.group));
+
+    if (!hasGroups) {
+      return (
+        <nav className={cn('flex-1 py-4 space-y-1 overflow-y-auto scrollbar-thin', collapsed ? 'px-2' : 'px-3')}>
+          {navItems.map((item) => renderNavLinkItem(item, isMobile, collapsed))}
+        </nav>
+      );
+    }
+
+    const groupedNavItems: Array<{ group?: string; items: NavItem[] }> = [];
+    for (const item of navItems) {
+      const lastGroup = groupedNavItems[groupedNavItems.length - 1];
+      if (lastGroup && lastGroup.group === item.group) {
+        lastGroup.items.push(item);
+      } else {
+        groupedNavItems.push({ group: item.group, items: [item] });
+      }
+    }
+
+    return (
+      <nav className={cn('flex-1 py-4 space-y-1 overflow-y-auto scrollbar-thin', collapsed ? 'px-2' : 'px-3')}>
+        {groupedNavItems.map((section, groupIdx) => (
+          <React.Fragment key={`${section.group || 'ungrouped'}-${groupIdx}`}>
+            {collapsed ? (
+              groupIdx > 0 && <div className="border-t border-[#E2EBF6] my-2 mx-2" role="separator" />
+            ) : (
+              section.group && (
+                <div
+                  className={cn(
+                    'text-[10px] font-bold uppercase tracking-wider text-slate-400 px-3.5 pb-1 select-none',
+                    groupIdx === 0 ? 'pt-1' : 'pt-3'
+                  )}
+                >
+                  {section.group}
+                </div>
+              )
+            )}
+            {section.items.map((item) => renderNavLinkItem(item, isMobile, collapsed))}
+          </React.Fragment>
+        ))}
+      </nav>
+    );
+  };
 
   return (
     <div className="min-h-screen bg-[#EEF4FB] text-slate-900 flex">
@@ -339,7 +382,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               <PanelLeftOpen className="h-4 w-4" />
             </button>
           ) : (
-            <div className="px-3 py-2 rounded-xl bg-[#EDF3FB] border border-[#C7D6EA] flex items-center justify-between gap-2">
+            <div className="px-3 py-1.5 rounded-xl bg-[#EDF3FB] border border-[#C7D6EA] flex items-center justify-between gap-2">
               <span className="text-xs font-bold text-[#15458E] truncate">{portalTitle}</span>
               <div className="flex items-center gap-1.5 shrink-0">
                 {user && (
@@ -352,7 +395,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                   onClick={toggleSidebarCollapsed}
                   title="Thu gọn thanh điều hướng"
                   aria-label="Thu gọn thanh điều hướng"
-                  className="p-1 rounded-lg text-slate-600 hover:text-[#15458E] hover:bg-white transition-colors"
+                  className="h-9 w-9 rounded-xl text-slate-600 hover:text-[#15458E] hover:bg-white flex items-center justify-center transition-colors shrink-0"
                 >
                   <PanelLeftClose className="h-4 w-4" />
                 </button>
@@ -378,7 +421,8 @@ export const AppShell: React.FC<AppShellProps> = ({
                   type="button"
                   onClick={handleLogout}
                   title="Đăng xuất"
-                  className="p-1.5 rounded-lg text-slate-600 hover:text-rose-700 hover:bg-rose-100 transition-colors"
+                  aria-label="Đăng xuất"
+                  className="h-9 w-9 rounded-xl text-slate-600 hover:text-rose-700 hover:bg-rose-100 flex items-center justify-center transition-colors"
                 >
                   <LogOut className="h-4 w-4" />
                 </button>
@@ -398,7 +442,8 @@ export const AppShell: React.FC<AppShellProps> = ({
                   type="button"
                   onClick={handleLogout}
                   title="Đăng xuất"
-                  className="p-1.5 rounded-lg text-slate-600 hover:text-rose-700 hover:bg-rose-100 transition-colors shrink-0"
+                  aria-label="Đăng xuất"
+                  className="h-9 w-9 rounded-xl text-slate-600 hover:text-rose-700 hover:bg-rose-100 flex items-center justify-center transition-colors shrink-0"
                 >
                   <LogOut className="h-4 w-4" />
                 </button>
@@ -428,7 +473,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(false)}
-                className="p-1.5 rounded-xl text-slate-600 hover:bg-[#EDF3FB]"
+                className="h-9 w-9 rounded-xl text-slate-600 hover:bg-[#EDF3FB] flex items-center justify-center transition-colors"
                 aria-label="Đóng menu"
               >
                 <X className="h-5 w-5" />
@@ -464,7 +509,7 @@ export const AppShell: React.FC<AppShellProps> = ({
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden p-2 rounded-xl text-slate-700 hover:bg-[#EDF3FB] border border-[#9FB5D0]"
+              className="lg:hidden h-9 w-9 rounded-xl text-slate-700 hover:bg-[#EDF3FB] border border-[#9FB5D0] flex items-center justify-center transition-colors"
               aria-label="Mở menu"
             >
               <Menu className="h-5 w-5" />
@@ -536,7 +581,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                     setNotifOpen((o) => !o);
                     if (!notifOpen) void loadNotifications();
                   }}
-                  className="relative p-2 rounded-xl border border-[#9FB5D0] bg-white hover:bg-[#EDF3FB] text-slate-700 transition-colors"
+                  className="relative h-9 w-9 rounded-xl border border-[#9FB5D0] bg-white hover:bg-[#EDF3FB] text-slate-700 flex items-center justify-center transition-colors"
                   aria-label="Thông báo"
                 >
                   <Bell className="h-4 w-4 sm:h-5 sm:w-5" />

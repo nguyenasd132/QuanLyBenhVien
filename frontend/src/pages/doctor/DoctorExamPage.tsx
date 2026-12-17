@@ -936,134 +936,134 @@ export const DoctorExamPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      {/* Top Action Bar — Bố cục 2 hàng chuyên nghiệp */}
-      <div className="bg-white rounded-2xl border border-[#C7D6EA] shadow-card overflow-hidden">
-        {/* Row 1: Identity & Queue Switcher */}
-        <div className="px-4 py-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <Button
-              variant="outline"
-              size="sm"
-              leftIcon={<ArrowLeft className="h-4 w-4" />}
-              onClick={() => navigate('/doctor')}
-              className="shrink-0"
-            >
-              Hàng đợi
-            </Button>
-            <div className="h-10 w-10 rounded-full bg-gradient-to-br from-[#1D5BB8] to-[#3B82F6] text-white flex items-center justify-center shrink-0 shadow-xs">
-              <User className="h-5 w-5" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="px-2 py-0.5 rounded-md bg-[#1D5BB8] text-white text-xs font-extrabold">
-                  {formatQueueNumber(selectedAppointment.queueNumber)}
-                </span>
-                <h2 className="text-base sm:text-lg font-extrabold text-slate-900 truncate">
-                  {patient.fullName}
-                </h2>
-                <span className="text-xs font-mono text-slate-500">({patient.patientCode})</span>
-                <AppointmentStatusBadge status={selectedAppointment.status} />
-                {selectedAppointment.bhytApplied && (
-                  <Badge variant="blue" size="sm">
-                    BHYT {selectedAppointment.bhytCoverageRate ?? 80}%
-                  </Badge>
-                )}
-                {recordStatus && (
-                  <Badge variant={recordStatus === 'PUBLISHED' ? 'emerald' : 'amber'} size="sm">
-                    {recordStatus === 'PUBLISHED' ? 'Đã công bố' : 'Bản nháp'}
-                  </Badge>
-                )}
-                {recordStatus === 'PUBLISHED' && (
-                  <Badge variant="slate" size="sm">
-                    <Lock className="h-3 w-3" /> Đã khóa
-                  </Badge>
-                )}
-              </div>
-              <p className="text-xs text-slate-500 mt-0.5 truncate">
-                Mã hẹn: <span className="font-mono font-semibold text-slate-700">{selectedAppointment.appointmentCode}</span> •{' '}
-                {formatDateVN(selectedAppointment.appointmentDate)} •{' '}
-                {getSessionShortLabel(selectedAppointment.session)}
-                {selectedAppointment.timeSlot ? ` • Khung giờ ${selectedAppointment.timeSlot}` : ''}
-              </p>
-            </div>
+      {/* Patient Identity & Queue Switcher Card */}
+      <div className="no-print bg-white rounded-2xl border border-[#C7D6EA] shadow-sm px-4 py-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <Button
+            variant="outline"
+            size="sm"
+            leftIcon={<ArrowLeft className="h-4 w-4" />}
+            onClick={() => navigate('/doctor')}
+            className="shrink-0"
+          >
+            Hàng đợi
+          </Button>
+          <div className="h-10 w-10 rounded-full bg-gradient-to-br from-[#1D5BB8] to-[#3B82F6] text-white flex items-center justify-center shrink-0 shadow-xs">
+            <User className="h-5 w-5" />
           </div>
-
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {queueAppointments.length > 1 && (
-              <select
-                value={selectedAppointment.id}
-                onChange={(e) =>
-                  navigate(`/doctor/exam/${e.target.value}?date=${queueDateParam}`)
-                }
-                className="h-9 max-w-[240px] px-3 rounded-xl border border-[#9FB5D0] hover:border-[#7B99BE] bg-slate-50 text-xs font-semibold text-slate-800 focus:outline-none focus:border-[#1D5BB8]"
-                title="Chuyển nhanh bệnh nhân trong hàng đợi"
-              >
-                {queueAppointments.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {formatQueueNumber(a.queueNumber)} - {a.patientName}
-                  </option>
-                ))}
-              </select>
-            )}
-            <Button
-              variant="secondary"
-              size="sm"
-              leftIcon={<CalendarPlus className="h-4 w-4" />}
-              onClick={() => {
-                setFuIssued(null);
-                const otherDoc = doctorsList.find(
-                  (d) => d.department?.id !== selectedAppointment.departmentId
-                );
-                if (otherDoc) setFuDoctorId(otherDoc.id);
-                setFollowUpOpen(true);
-              }}
-            >
-              Chuyển khoa
-            </Button>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="px-2 py-0.5 rounded-md bg-[#1D5BB8] text-white text-xs font-extrabold">
+                {formatQueueNumber(selectedAppointment.queueNumber)}
+              </span>
+              <h2 className="text-base sm:text-lg font-extrabold text-slate-900 truncate">
+                {patient.fullName}
+              </h2>
+              <span className="text-xs font-mono text-slate-500">({patient.patientCode})</span>
+              <AppointmentStatusBadge status={selectedAppointment.status} />
+              {selectedAppointment.bhytApplied && (
+                <Badge variant="blue" size="sm">
+                  BHYT {selectedAppointment.bhytCoverageRate ?? 80}%
+                </Badge>
+              )}
+              {recordStatus && (
+                <Badge variant={recordStatus === 'PUBLISHED' ? 'emerald' : 'amber'} size="sm">
+                  {recordStatus === 'PUBLISHED' ? 'Đã công bố' : 'Bản nháp'}
+                </Badge>
+              )}
+              {recordStatus === 'PUBLISHED' && (
+                <Badge variant="slate" size="sm">
+                  <Lock className="h-3 w-3" /> Đã khóa
+                </Badge>
+              )}
+            </div>
+            <p className="text-xs text-slate-500 mt-0.5 truncate">
+              Mã hẹn: <span className="font-mono font-semibold text-slate-700">{selectedAppointment.appointmentCode}</span> •{' '}
+              {formatDateVN(selectedAppointment.appointmentDate)} •{' '}
+              {getSessionShortLabel(selectedAppointment.session)}
+              {selectedAppointment.timeSlot ? ` • Khung giờ ${selectedAppointment.timeSlot}` : ''}
+            </p>
           </div>
         </div>
 
-        {/* Row 2: Clinical Workflow Action Bar */}
-        <div className="px-4 py-2.5 bg-[#F4F8FD] border-t border-[#DCE6F5] flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
-            {existingAdmission?.status === 'ASSIGNED' ? (
-              <Badge variant="emerald" size="sm">
-                <BedDouble className="h-3.5 w-3.5 mr-1" />
-                Nội trú: Phòng {existingAdmission.assignedRoomName} • Giường {existingAdmission.assignedBedNumber}
-              </Badge>
-            ) : existingAdmission?.status === 'PENDING' ? (
-              <Badge variant="amber" size="sm">
-                <BedDouble className="h-3.5 w-3.5 mr-1" />
-                Đã chỉ định nhập viện (Chờ xếp giường)
-              </Badge>
-            ) : (
-              <span className="inline-flex items-center gap-1.5 font-medium text-slate-600">
-                <Stethoscope className="h-3.5 w-3.5 text-[#1D5BB8]" />
-                Phòng khám lâm sàng • {selectedAppointment.departmentName}
-              </span>
-            )}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              leftIcon={<Save className="h-4 w-4" />}
-              loading={saving}
-              disabled={recordStatus === 'PUBLISHED'}
-              onClick={() => void handleSaveOrPublish(false)}
+        {queueAppointments.length > 1 && (
+          <div className="flex items-center gap-2 shrink-0">
+            <select
+              value={selectedAppointment.id}
+              onChange={(e) =>
+                navigate(`/doctor/exam/${e.target.value}?date=${queueDateParam}`)
+              }
+              className="h-9 max-w-[240px] px-3 rounded-xl border border-[#9FB5D0] hover:border-[#7B99BE] bg-slate-50 text-xs font-semibold text-slate-800 focus:outline-none focus:border-[#1D5BB8]"
+              title="Chuyển nhanh bệnh nhân trong hàng đợi"
             >
-              Lưu nháp
-            </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              leftIcon={<CheckCircle2 className="h-4 w-4" />}
-              loading={publishing}
-              onClick={handleRequestFinishExam}
-            >
-              Kết thúc ca khám
-            </Button>
+              {queueAppointments.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {formatQueueNumber(a.queueNumber)} - {a.patientName}
+                </option>
+              ))}
+            </select>
           </div>
+        )}
+      </div>
+
+      {/* Compact Sticky Clinical Action Bar (Fitts's Law + Law of Proximity) */}
+      <div className="no-print sticky top-16 z-20 px-4 py-2.5 bg-white/95 backdrop-blur rounded-2xl border border-[#C7D6EA] shadow-sm flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 min-w-0">
+          <span className="px-2 py-0.5 rounded-md bg-[#DCEAFB] text-[#15458E] font-extrabold shrink-0">
+            {formatQueueNumber(selectedAppointment.queueNumber)} • {patient.fullName}
+          </span>
+          {existingAdmission?.status === 'ASSIGNED' ? (
+            <Badge variant="emerald" size="sm">
+              <BedDouble className="h-3.5 w-3.5 mr-1" />
+              Nội trú: Phòng {existingAdmission.assignedRoomName} • Giường {existingAdmission.assignedBedNumber}
+            </Badge>
+          ) : existingAdmission?.status === 'PENDING' ? (
+            <Badge variant="amber" size="sm">
+              <BedDouble className="h-3.5 w-3.5 mr-1" />
+              Đã chỉ định nhập viện (Chờ xếp giường)
+            </Badge>
+          ) : (
+            <span className="hidden sm:inline-flex items-center gap-1.5 font-medium text-slate-600 truncate">
+              <Stethoscope className="h-3.5 w-3.5 text-[#1D5BB8] shrink-0" />
+              {selectedAppointment.departmentName}
+            </span>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            leftIcon={<CalendarPlus className="h-4 w-4" />}
+            onClick={() => {
+              setFuIssued(null);
+              const otherDoc = doctorsList.find(
+                (d) => d.department?.id !== selectedAppointment.departmentId
+              );
+              if (otherDoc) setFuDoctorId(otherDoc.id);
+              setFollowUpOpen(true);
+            }}
+          >
+            Chuyển khoa
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            leftIcon={<Save className="h-4 w-4" />}
+            loading={saving}
+            disabled={recordStatus === 'PUBLISHED'}
+            onClick={() => void handleSaveOrPublish(false)}
+          >
+            Lưu nháp
+          </Button>
+          <Button
+            variant="primary"
+            size="sm"
+            leftIcon={<CheckCircle2 className="h-4 w-4" />}
+            loading={publishing}
+            onClick={handleRequestFinishExam}
+          >
+            Kết thúc ca khám
+          </Button>
         </div>
       </div>
 
@@ -1113,42 +1113,46 @@ export const DoctorExamPage: React.FC = () => {
         </Alert>
       )}
 
-      {/* Digital Signature Certificate & BHYT Summary */}
-      {digitalSignature && (
+      {/* Consolidated Post-Sign & Billing Summary (calmer so Allergy banner stays visually dominant) */}
+      {(digitalSignature || createdInvoices.length > 0) && (
         <div
-          data-testid="doctor-digital-signature-banner"
-          className="p-3.5 rounded-2xl bg-emerald-50/80 border border-emerald-300 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-950"
+          data-testid={digitalSignature ? 'doctor-digital-signature-banner' : undefined}
+          className="rounded-2xl bg-emerald-50/50 border border-emerald-200 text-xs text-emerald-950 divide-y divide-emerald-200/80"
         >
-          <div className="flex items-center gap-2">
-            <FileSignature className="h-4 w-4 text-emerald-700 shrink-0" />
-            <span>
-              <strong>Chứng thư Ký số Bác sĩ:</strong> {digitalSignature.signedByDoctorName} (
-              {digitalSignature.doctorCode}) • Serial:{' '}
-              <strong className="font-mono">{digitalSignature.certificateSerial}</strong> • Ký lúc{' '}
-              {formatDateTimeVN(digitalSignature.signedAt)}
-            </span>
-          </div>
-          <Badge variant="emerald" size="sm">
-            EMR đã khóa chỉnh sửa • Viện phí đã áp dụng BHYT
-          </Badge>
-        </div>
-      )}
-
-      {/* Created invoices confirmation */}
-      {createdInvoices.length > 0 && (
-        <Alert variant="success" title="Đã đồng bộ hóa đơn thanh toán">
-          <div className="flex flex-wrap gap-3 mt-1 text-xs">
-            {createdInvoices.map((inv) => (
-              <span key={inv.id} className="font-semibold">
-                {inv.invoiceCode} ({inv.invoiceType === 'HOSPITAL_FEE' ? 'Viện phí' : 'Đơn thuốc'}):{' '}
-                {formatCurrencyVND(inv.totalAmount)}
-                {inv.insuranceDiscount > 0
-                  ? ` (Đã trừ BHYT ${formatCurrencyVND(inv.insuranceDiscount)})`
-                  : ''}
+          {digitalSignature && (
+            <div className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <FileSignature className="h-4 w-4 text-emerald-700 shrink-0" />
+                <span className="leading-snug">
+                  <strong>Chứng thư Ký số Bác sĩ:</strong> {digitalSignature.signedByDoctorName} (
+                  {digitalSignature.doctorCode}) • Serial:{' '}
+                  <strong className="font-mono">{digitalSignature.certificateSerial}</strong> • Ký lúc{' '}
+                  {formatDateTimeVN(digitalSignature.signedAt)}
+                </span>
+              </div>
+              <Badge variant="emerald" size="sm">
+                EMR đã khóa chỉnh sửa • Viện phí đã áp dụng BHYT
+              </Badge>
+            </div>
+          )}
+          {createdInvoices.length > 0 && (
+            <div className="px-3.5 py-2.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span className="inline-flex items-center gap-1.5 font-bold text-emerald-900 shrink-0">
+                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700" />
+                Đã đồng bộ hóa đơn thanh toán:
               </span>
-            ))}
-          </div>
-        </Alert>
+              {createdInvoices.map((inv) => (
+                <span key={inv.id} className="font-semibold text-emerald-900/90">
+                  {inv.invoiceCode} ({inv.invoiceType === 'HOSPITAL_FEE' ? 'Viện phí' : 'Đơn thuốc'}):{' '}
+                  {formatCurrencyVND(inv.totalAmount)}
+                  {inv.insuranceDiscount > 0
+                    ? ` (Đã trừ BHYT ${formatCurrencyVND(inv.insuranceDiscount)})`
+                    : ''}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
       )}
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">

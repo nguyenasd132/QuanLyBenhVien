@@ -139,26 +139,20 @@ export const PatientHomePage: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Greeting Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900">
-              Chào {getShortGreetingName(user?.fullName)}
-            </h1>
-            <Sparkles className="h-5 w-5 text-[#1D5BB8]" />
-          </div>
-          <p className="text-sm text-slate-600 mt-1">
-            Mã bệnh nhân:{' '}
-            <span className="font-bold text-[#1D5BB8]">
-              {user?.patientProfile?.patientCode || 'Đang cập nhật'}
-            </span>{' '}
-            • Chúc bạn một ngày nhiều sức khỏe tại Bệnh viện An Tâm.
-          </p>
+      <div>
+        <div className="flex items-center gap-2">
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900">
+            Chào {getShortGreetingName(user?.fullName)}
+          </h1>
+          <Sparkles className="h-5 w-5 text-[#1D5BB8]" />
         </div>
-
-        <Link to="/patient/book" className="self-start sm:self-auto">
-          <Button leftIcon={<CalendarPlus className="h-4 w-4" />}>Đặt lịch khám ngay</Button>
-        </Link>
+        <p className="text-sm text-slate-600 mt-1">
+          Mã bệnh nhân:{' '}
+          <span className="font-bold text-[#1D5BB8]">
+            {user?.patientProfile?.patientCode || 'Đang cập nhật'}
+          </span>{' '}
+          • Chúc bạn một ngày nhiều sức khỏe tại Bệnh viện An Tâm.
+        </p>
       </div>
 
       {/* Unpaid Invoice Alert */}
@@ -276,7 +270,7 @@ export const PatientHomePage: React.FC = () => {
                   <strong className="text-slate-900">{nextAppointment.appointmentCode}</strong>
                 </span>
                 <Link to="/patient/appointments">
-                  <Button size="xs" variant="secondary">
+                  <Button size="sm" variant="secondary">
                     Quản lý lịch
                   </Button>
                 </Link>
@@ -297,10 +291,10 @@ export const PatientHomePage: React.FC = () => {
         </Card>
       </div>
 
-      {/* 6-Tile Service Grid */}
-      <div>
+      {/* 6-Tile Service Grid — Hiển thị trên mobile/tablet nơi sidebar thu gọn (Hick's Law) */}
+      <div className="lg:hidden">
         <h2 className="text-base font-bold text-slate-900 mb-3">Tiện ích Cổng Sức khỏe</h2>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
           {serviceTiles.map((tile) => (
             <Link key={tile.to} to={tile.to} className="group">
               <Card
@@ -364,7 +358,7 @@ export const PatientHomePage: React.FC = () => {
               )}
               {latestAppointment.hasMedicalRecord && (
                 <Link to="/patient/records" className="inline-block pt-1">
-                  <Button size="xs" variant="secondary">
+                  <Button size="sm" variant="secondary">
                     Xem kết quả khám & đơn thuốc
                   </Button>
                 </Link>

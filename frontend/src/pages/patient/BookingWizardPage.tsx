@@ -817,9 +817,9 @@ export const BookingWizardPage: React.FC = () => {
                             onClick={() =>
                               setSelectedTimeSlot((cur) => (cur === slotStr ? '' : slotStr))
                             }
-                            className={`px-2.5 py-1 rounded-xl text-[11px] font-bold border transition-all ${
+                            className={`h-9 px-3 rounded-xl text-xs font-bold border transition-all ${
                               active
-                                ? 'bg-[#1D5BB8] text-white border-[#1D5BB8]'
+                                ? 'bg-[#1D5BB8] text-white border-[#1D5BB8] shadow-xs'
                                 : 'bg-white text-slate-700 border-[#C7D6EA] hover:bg-[#EDF3FB]'
                             }`}
                           >
@@ -847,29 +847,26 @@ export const BookingWizardPage: React.FC = () => {
                     </label>
 
                     {useBhyt && (
-                      <div className="space-y-2">
-                        <div className="flex items-end gap-2">
-                          <div className="flex-1">
-                            <Input
-                              label="Mã thẻ BHYT"
-                              placeholder="VD: GD4791234567890"
-                              value={insuranceNumber}
-                              onChange={(e) => {
-                                setInsuranceNumber(e.target.value.toUpperCase());
-                                setBhytCheckResult(null);
-                              }}
-                            />
-                          </div>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="secondary"
-                            loading={checkingBhyt}
-                            onClick={() => void handleVerifyBhyt()}
-                          >
-                            Kiểm tra quyền lợi BHYT
-                          </Button>
-                        </div>
+                      <div className="space-y-2.5">
+                        <Input
+                          label="Mã thẻ BHYT"
+                          placeholder="VD: GD4791234567890"
+                          value={insuranceNumber}
+                          onChange={(e) => {
+                            setInsuranceNumber(e.target.value.toUpperCase());
+                            setBhytCheckResult(null);
+                          }}
+                        />
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          className="w-full"
+                          loading={checkingBhyt}
+                          onClick={() => void handleVerifyBhyt()}
+                        >
+                          Kiểm tra quyền lợi BHYT
+                        </Button>
 
                         {bhytCheckResult && (
                           <div
