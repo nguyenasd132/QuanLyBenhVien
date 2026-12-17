@@ -58,7 +58,7 @@ import {
   Spinner,
   Table,
   Tabs,
-  Textarea,
+  TiptapEditor,
   useToast,
 } from '@/components/ui';
 
@@ -140,6 +140,34 @@ export const ExamResultsPage: React.FC = () => {
     }
   };
 
+  const handleDownloadStudyImage = async (study: ImagingStudyDto) => {
+    const imgUrl = study.previewUrl || '/imaging/real-chest-xray.jpg';
+    const ext = imgUrl.toLowerCase().endsWith('.png') ? 'png' : 'jpg';
+    const fileName = `${study.studyCode || 'hinh-anh-cdha'}.${ext}`;
+    try {
+      const response = await fetch(imgUrl);
+      if (!response.ok) throw new Error('Không thể tải tệp ảnh');
+      const blob = await response.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(blobUrl);
+      toast.success('Đã tải hình ảnh về máy', fileName);
+    } catch {
+      const link = document.createElement('a');
+      link.href = imgUrl;
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      toast.success('Đã bắt đầu tải hình ảnh', fileName);
+    }
+  };
+
   const handleDownloadPrescription = (rx: PrescriptionDto) => {
     const slots =
       activatedReminders[rx.id]?.slots || buildMedicationSchedulePreview(rx);
@@ -149,8 +177,40 @@ export const ExamResultsPage: React.FC = () => {
       rx.patientCode || selectedRecord?.patientCode || '',
       slots
     );
-    downloadTextFile(`Don-thuoc-${rx.prescriptionCode}.html`, html, 'text/html;charset=utf-8');
-    toast.success('Đã tải đơn thuốc kèm lịch uống thuốc');
+    const pdfHtml = html.replace(
+      '</head>',
+      `<style>@page { size: A4; margin: 14mm; } @media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }</style></head>`
+    );
+
+    const iframe = document.createElement('iframe');
+    iframe.style.position = 'fixed';
+    iframe.style.right = '0';
+    iframe.style.bottom = '0';
+    iframe.style.width = '0';
+    iframe.style.height = '0';
+    iframe.style.border = '0';
+    document.body.appendChild(iframe);
+
+    const doc = iframe.contentWindow?.document;
+    if (doc && iframe.contentWindow) {
+      const prevTitle = document.title;
+      document.title = `Don-thuoc-${rx.prescriptionCode}`;
+      doc.open();
+      doc.write(pdfHtml);
+      doc.close();
+      setTimeout(() => {
+        iframe.contentWindow?.focus();
+        iframe.contentWindow?.print();
+        setTimeout(() => {
+          document.title = prevTitle;
+          iframe.remove();
+        }, 1200);
+      }, 250);
+      toast.success('Đã mở hộp thoại lưu đơn thuốc dạng PDF', `Chọn "Lưu dưới dạng PDF" (${rx.prescriptionCode}.pdf)`);
+    } else {
+      iframe.remove();
+      toast.error('Trình duyệt không hỗ trợ in PDF tự động');
+    }
   };
 
   const handleActivateReminders = async (rx: PrescriptionDto) => {
@@ -222,7 +282,7 @@ export const ExamResultsPage: React.FC = () => {
               leftIcon={<Download className="h-4 w-4" />}
               onClick={() => handleDownloadPrescription(selectedRecord.prescription!)}
             >
-              Tải đơn thuốc
+              Tải đơn thuốc (PDF)
             </Button>
           )}
           {selectedRecord && tab === 'RECORDS' && (
@@ -661,14 +721,13 @@ export const ExamResultsPage: React.FC = () => {
                                   >
                                     Xem hình ảnh
                                   </Button>
-                                  <a
-                                    href={study.presignedDownloadUrl}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-800 text-[11px] font-semibold hover:bg-emerald-100"
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleDownloadStudyImage(study)}
+                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-800 text-[11px] font-semibold hover:bg-emerald-100 cursor-pointer"
                                   >
-                                    <Download className="h-3 w-3" /> Tải S3
-                                  </a>
+                                    <Download className="h-3 w-3" /> Tải ảnh
+                                  </button>
                                 </div>
                               </div>
                             </div>
@@ -732,7 +791,7 @@ export const ExamResultsPage: React.FC = () => {
                               leftIcon={<Download className="h-3.5 w-3.5" />}
                               onClick={() => handleDownloadPrescription(rx)}
                             >
-                              Tải đơn thuốc
+                              Tải đơn thuốc (PDF)
                             </Button>
                             <PrescriptionStatusBadge status={rx.status} />
                           </div>
@@ -960,11 +1019,12 @@ export const ExamResultsPage: React.FC = () => {
                           </div>
                         </div>
 
-                        <Textarea
+                        <TiptapEditor
                           label="Nhận xét thêm (tùy chọn)"
                           placeholder="Chia sẻ trải nghiệm tiếp đón, đo sinh hiệu và tư vấn của bác sĩ..."
                           value={reviewComment}
-                          onChange={(e) => setReviewComment(e.target.value)}
+                          onChange={(html) => setReviewComment(html)}
+                          minHeightClass="min-h-[110px]"
                         />
 
                         <div className="flex justify-end">
@@ -1006,7 +1066,7 @@ export const ExamResultsPage: React.FC = () => {
                     leftIcon={<Download className="h-3.5 w-3.5" />}
                     onClick={() => handleDownloadPrescription(rx)}
                   >
-                    Tải đơn thuốc
+                    Tải đơn thuốc (PDF)
                   </Button>
                   <Button
                     variant="secondary"

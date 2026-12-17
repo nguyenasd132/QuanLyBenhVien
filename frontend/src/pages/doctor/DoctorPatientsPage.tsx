@@ -116,6 +116,11 @@ export const DoctorPatientsPage: React.FC = () => {
 
   // Follow-up Appointment modal (for COMPLETED patients)
   const [followUpTarget, setFollowUpTarget] = useState<MyPatientCase | null>(null);
+  const [historyPacsModality, setHistoryPacsModality] = useState<'ALL' | 'XRAY' | 'CT' | 'MRI' | 'ULTRASOUND'>('ALL');
+  const [historyPacsPage, setHistoryPacsPage] = useState(1);
+  const [expandedRecordId, setExpandedRecordId] = useState<string | null>(null);
+  const [previewHistoryImage, setPreviewHistoryImage] = useState<{ url: string; caption: string } | null>(null);
+  const HISTORY_PACS_PAGE_SIZE = 4;
   const [fuDate, setFuDate] = useState<string>(() => {
     const d = new Date();
     d.setDate(d.getDate() + 7);
@@ -134,9 +139,13 @@ export const DoctorPatientsPage: React.FC = () => {
         doctorApi.getMyPatients(),
         imagingApi.listStudies().catch(() => [] as ImagingStudyDto[]),
       ]);
-      const patientItems = res.items || [];
+      const patientItems = (res.items || []).map((item) =>
+        item.inpatientBed ? { ...item, careStage: 'IN_TREATMENT' as const } : item
+      );
       setItems(patientItems);
-      setCounts(res.counts || { total: 0, inTreatment: 0, completed: 0 });
+      const inTreatment = patientItems.filter((i) => i.careStage === 'IN_TREATMENT').length;
+      const completed = patientItems.filter((i) => i.careStage === 'COMPLETED').length;
+      setCounts({ total: patientItems.length, inTreatment, completed });
       const myPatientIds = new Set(patientItems.map((i) => i.patientId));
       const myStudies =
         myPatientIds.size > 0
@@ -684,7 +693,12 @@ export const DoctorPatientsPage: React.FC = () => {
       {/* Patient Clinical History + Orthanc PACS Gallery Modal */}
       <Modal
         open={Boolean(historyModal)}
-        onClose={() => setHistoryModal(null)}
+        onClose={() => {
+          setHistoryModal(null);
+          setHistoryPacsModality('ALL');
+          setHistoryPacsPage(1);
+          setExpandedRecordId(null);
+        }}
         title={
           historyModal?.patient
             ? `Hồ sơ & Phim PACS: ${historyModal.patient.fullName} (${historyModal.patient.patientCode})`
@@ -698,28 +712,168 @@ export const DoctorPatientsPage: React.FC = () => {
           </div>
         ) : (
           <div className="space-y-4 max-h-[72vh] overflow-y-auto pr-1">
-            {/* Patient's Orthanc PACS Studies */}
-            {historyModal && historyModal.studies.length > 0 && (
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-extrabold text-indigo-900 flex items-center gap-1.5">
-                    <Server className="h-4 w-4 text-indigo-600" />
-                    Phim Chẩn đoán hình ảnh Orthanc PACS ({historyModal.studies.length})
+            {/* Patient's Orthanc PACS Studies (hỗ trợ nhiều phim / nhiều lần khám với lọc & phân trang) */}
+            {historyModal && historyModal.studies.length > 0 && (() => {
+              const filteredStudies =
+                historyPacsModality === 'ALL'
+                  ? historyModal.studies
+                  : historyModal.studies.filter((s) => s.modality === historyPacsModality);
+              const totalPacsPages = Math.max(1, Math.ceil(filteredStudies.length / HISTORY_PACS_PAGE_SIZE));
+              const safePacsPage = Math.min(historyPacsPage, totalPacsPages);
+              const pagedStudies = filteredStudies.slice(
+                (safePacsPage - 1) * HISTORY_PACS_PAGE_SIZE,
+                safePacsPage * HISTORY_PACS_PAGE_SIZE
+              );
+              const modalityCounts: Record<'ALL' | 'XRAY' | 'CT' | 'MRI' | 'ULTRASOUND', number> = {
+                ALL: historyModal.studies.length,
+                XRAY: historyModal.studies.filter((s) => s.modality === 'XRAY').length,
+                CT: historyModal.studies.filter((s) => s.modality === 'CT').length,
+                MRI: historyModal.studies.filter((s) => s.modality === 'MRI').length,
+                ULTRASOUND: historyModal.studies.filter((s) => s.modality === 'ULTRASOUND').length,
+              };
+              return (
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-extrabold text-indigo-900 flex items-center gap-1.5">
+                      <Server className="h-4 w-4 text-indigo-600" />
+                      Phim Chẩn đoán hình ảnh Orthanc PACS ({historyModal.studies.length})
+                    </h3>
+                    <div className="flex items-center gap-1.5">
+                      <Badge variant="violet" size="sm">
+                        DICOMweb WADO-RS
+                      </Badge>
+                      <Badge variant="emerald" size="sm">
+                        MinIO/S3 Presigned
+                      </Badge>
+                    </div>
+                  </div>
+                  {/* Lọc theo loại phim khi bệnh nhân có nhiều lần chụp */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(
+                        [
+                          { id: 'ALL', label: 'Tất cả' },
+                          { id: 'XRAY', label: 'X-Quang' },
+                          { id: 'CT', label: 'CT' },
+                          { id: 'MRI', label: 'MRI' },
+                          { id: 'ULTRASOUND', label: 'Siêu âm' },
+                        ] as const
+                      ).map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => {
+                            setHistoryPacsModality(m.id);
+                            setHistoryPacsPage(1);
+                          }}
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
+                            historyPacsModality === m.id
+                              ? 'bg-indigo-600 text-white border-indigo-600'
+                              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                          }`}
+                        >
+                          {m.label} ({modalityCounts[m.id]})
+                        </button>
+                      ))}
+                    </div>
+                    {totalPacsPages > 1 && (
+                      <div className="flex items-center gap-1.5 text-xs">
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="outline"
+                          disabled={safePacsPage <= 1}
+                          onClick={() => setHistoryPacsPage((p) => Math.max(1, p - 1))}
+                        >
+                          Trước
+                        </Button>
+                        <span className="font-semibold text-slate-600 px-1">
+                          {safePacsPage}/{totalPacsPages}
+                        </span>
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="outline"
+                          disabled={safePacsPage >= totalPacsPages}
+                          onClick={() => setHistoryPacsPage((p) => Math.min(totalPacsPages, p + 1))}
+                        >
+                          Sau
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                  {pagedStudies.length === 0 ? (
+                    <p className="text-xs text-slate-500 text-center py-4 bg-slate-50 rounded-xl border border-dashed border-slate-200">
+                      Không có phim {historyPacsModality} nào trong lịch sử bệnh nhân này.
+                    </p>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {pagedStudies.map((study) => renderPacsStudyCard(study))}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
+            {/* Thư viện ảnh CLS đính kèm qua nhiều lần khám */}
+            {historyModal && (() => {
+              const visitImages: Array<{ url: string; caption: string; date: string; testName: string }> = [];
+              for (const rec of historyModal.records) {
+                const visitDate = formatDateVN(rec.publishedAt || rec.createdAt);
+                for (const lab of rec.specialtyResults?.labOrders || []) {
+                  if (lab.reportForm?.attachedImages?.length) {
+                    for (const img of lab.reportForm.attachedImages) {
+                      if (img.url) {
+                        visitImages.push({
+                          url: img.url,
+                          caption: img.caption || lab.testName,
+                          date: visitDate,
+                          testName: lab.testName,
+                        });
+                      }
+                    }
+                  } else if (lab.imageUrl) {
+                    visitImages.push({
+                      url: lab.imageUrl,
+                      caption: lab.imageCaption || lab.testName,
+                      date: visitDate,
+                      testName: lab.testName,
+                    });
+                  }
+                }
+              }
+              if (visitImages.length === 0) return null;
+              return (
+                <div className="space-y-2">
+                  <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-1.5">
+                    <ScanLine className="h-4 w-4 text-sky-600" />
+                    Thư viện hình ảnh CLS qua các lần khám ({visitImages.length} ảnh)
                   </h3>
-                  <div className="flex items-center gap-1.5">
-                    <Badge variant="violet" size="sm">
-                      DICOMweb WADO-RS
-                    </Badge>
-                    <Badge variant="emerald" size="sm">
-                      MinIO/S3 Presigned
-                    </Badge>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    {visitImages.map((img, idx) => (
+                      <button
+                        key={`${img.url}-${idx}`}
+                        type="button"
+                        onClick={() => setPreviewHistoryImage({ url: img.url, caption: `${img.testName} (${img.date}) — ${img.caption}` })}
+                        className="group rounded-xl border border-slate-200 bg-white overflow-hidden text-left hover:border-sky-400 hover:shadow-sm transition-all"
+                      >
+                        <div className="h-24 bg-slate-950 overflow-hidden">
+                          <img
+                            src={img.url}
+                            alt={img.caption}
+                            className="h-full w-full object-cover group-hover:scale-105 transition-transform"
+                          />
+                        </div>
+                        <div className="p-2">
+                          <p className="text-[11px] font-bold text-slate-800 line-clamp-1">{img.testName}</p>
+                          <p className="text-[10px] text-slate-500">{img.date}</p>
+                        </div>
+                      </button>
+                    ))}
                   </div>
                 </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {historyModal.studies.map((study) => renderPacsStudyCard(study))}
-                </div>
-              </div>
-            )}
+              );
+            })()}
 
             {/* Patient's Medical Records */}
             <div className="space-y-2">
@@ -732,42 +886,205 @@ export const DoctorPatientsPage: React.FC = () => {
                   Bệnh nhân chưa có hồ sơ bệnh án nào được lưu.
                 </p>
               ) : (
-                historyModal?.records.map((rec) => (
-                  <Card key={rec.id} className="border-slate-200">
-                    <CardContent className="p-4 space-y-2 text-xs">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="font-bold text-sm text-slate-900">
-                          {rec.diagnosis || 'Chưa có chẩn đoán'}{' '}
-                          {rec.icdCode && (
-                            <span className="font-mono text-xs text-sky-700">({rec.icdCode})</span>
-                          )}
+                historyModal?.records.map((rec) => {
+                  const isExpanded = expandedRecordId === rec.id;
+                  const labOrders = rec.specialtyResults?.labOrders || [];
+                  const rxItems = rec.prescription?.items || [];
+                  return (
+                    <Card key={rec.id} className="border-slate-200">
+                      <CardContent className="p-4 space-y-2.5 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="font-bold text-sm text-slate-900">
+                            {rec.diagnosis || 'Chưa có chẩn đoán'}{' '}
+                            {rec.icdCode && (
+                              <span className="font-mono text-xs text-sky-700">({rec.icdCode})</span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <Badge variant={rec.status === 'PUBLISHED' ? 'emerald' : 'amber'} size="sm">
+                              {rec.status === 'PUBLISHED' ? 'Đã công bố' : 'Bản nháp'}
+                            </Badge>
+                            <Button
+                              type="button"
+                              size="xs"
+                              variant={isExpanded ? 'secondary' : 'outline'}
+                              onClick={() => setExpandedRecordId(isExpanded ? null : rec.id)}
+                            >
+                              {isExpanded ? 'Thu gọn' : 'Xem chi tiết hồ sơ'}
+                            </Button>
+                          </div>
                         </div>
-                        <Badge variant={rec.status === 'PUBLISHED' ? 'emerald' : 'amber'} size="sm">
-                          {rec.status === 'PUBLISHED' ? 'Đã công bố' : 'Bản nháp'}
-                        </Badge>
-                      </div>
-                      <div className="text-slate-500">
-                        Mã HS: <span className="font-mono">{rec.recordCode}</span> • Ngày khám:{' '}
-                        {formatDateTimeVN(rec.publishedAt || rec.createdAt)}
-                      </div>
-                      {rec.symptoms && (
-                        <div>
-                          <span className="font-semibold text-slate-700">
-                            Triệu chứng &amp; Khám:{' '}
+                        <div className="text-slate-500 flex flex-wrap gap-x-3 gap-y-1">
+                          <span>
+                            Mã HS: <span className="font-mono font-semibold text-slate-700">{rec.recordCode}</span>
                           </span>
-                          <span className="text-slate-600">{stripHtml(rec.symptoms)}</span>
+                          <span>• Ngày khám: {formatDateTimeVN(rec.publishedAt || rec.createdAt)}</span>
+                          {rec.doctorName && <span>• BS: {rec.doctorTitle ? `${rec.doctorTitle} ` : ''}{rec.doctorName}</span>}
+                          {rec.departmentName && <span>• Khoa: {rec.departmentName}</span>}
                         </div>
-                      )}
-                      {rec.treatmentPlan && (
-                        <div>
-                          <span className="font-semibold text-slate-700">Hướng điều trị: </span>
-                          <span className="text-slate-600">{stripHtml(rec.treatmentPlan)}</span>
-                        </div>
-                      )}
-                    </CardContent>
-                  </Card>
-                ))
+                        {rec.symptoms && (
+                          <div>
+                            <span className="font-semibold text-slate-700">
+                              Triệu chứng &amp; Khám:{' '}
+                            </span>
+                            <span className="text-slate-600">{stripHtml(rec.symptoms)}</span>
+                          </div>
+                        )}
+                        {rec.treatmentPlan && (
+                          <div>
+                            <span className="font-semibold text-slate-700">Hướng điều trị: </span>
+                            <span className="text-slate-600">{stripHtml(rec.treatmentPlan)}</span>
+                          </div>
+                        )}
+
+                        {isExpanded && (
+                          <div className="pt-3 mt-2 border-t border-slate-200 space-y-3">
+                            {/* Sinh hiệu lúc khám */}
+                            {rec.vitals && (
+                              <div className="rounded-xl bg-sky-50/70 border border-sky-200 p-3">
+                                <p className="font-bold text-sky-900 mb-1.5">Chỉ số sinh hiệu lúc khám</p>
+                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] text-slate-700">
+                                  {(rec.vitals.bloodPressureSystolic || rec.vitals.bloodPressureDiastolic) && (
+                                    <div>
+                                      HA: <strong>{rec.vitals.bloodPressureSystolic ?? '--'}/{rec.vitals.bloodPressureDiastolic ?? '--'} mmHg</strong>
+                                    </div>
+                                  )}
+                                  {rec.vitals.heartRate && <div>Mạch: <strong>{rec.vitals.heartRate} bpm</strong></div>}
+                                  {rec.vitals.temperature && <div>Nhiệt độ: <strong>{rec.vitals.temperature}°C</strong></div>}
+                                  {rec.vitals.spo2 && <div>SpO2: <strong>{rec.vitals.spo2}%</strong></div>}
+                                  {rec.vitals.respiratoryRate && <div>Nhịp thở: <strong>{rec.vitals.respiratoryRate} l/p</strong></div>}
+                                  {rec.vitals.heightCm && <div>Chiều cao: <strong>{rec.vitals.heightCm} cm</strong></div>}
+                                  {rec.vitals.weightKg && <div>Cân nặng: <strong>{rec.vitals.weightKg} kg</strong></div>}
+                                  {rec.vitals.bmi && <div>BMI: <strong>{rec.vitals.bmi}</strong></div>}
+                                </div>
+                              </div>
+                            )}
+
+                            {/* Khám lâm sàng & Ghi chú bác sĩ */}
+                            {(rec.specialtyResults?.examFindings || rec.clinicalNotes || rec.specialtyResults?.followUpDate) && (
+                              <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-1.5">
+                                {rec.specialtyResults?.examFindings && (
+                                  <div>
+                                    <span className="font-semibold text-slate-800">Khám bộ phận / Lâm sàng: </span>
+                                    <span className="text-slate-700">{stripHtml(rec.specialtyResults.examFindings)}</span>
+                                  </div>
+                                )}
+                                {rec.clinicalNotes && (
+                                  <div>
+                                    <span className="font-semibold text-slate-800">Dặn dò bác sĩ: </span>
+                                    <span className="text-slate-700">{stripHtml(rec.clinicalNotes)}</span>
+                                  </div>
+                                )}
+                                {rec.specialtyResults?.followUpDate && (
+                                  <div>
+                                    <span className="font-semibold text-slate-800">Ngày hẹn tái khám: </span>
+                                    <span className="font-bold text-indigo-700">{formatDateVN(rec.specialtyResults.followUpDate)}</span>
+                                  </div>
+                                )}
+                              </div>
+                            )}
+
+                            {/* Kết quả Cận lâm sàng */}
+                            {labOrders.length > 0 && (
+                              <div className="space-y-1.5">
+                                <p className="font-bold text-slate-800">Kết quả Cận lâm sàng ({labOrders.length})</p>
+                                <div className="space-y-1.5">
+                                  {labOrders.map((lab) => (
+                                    <div
+                                      key={lab.id}
+                                      className="rounded-lg border border-slate-200 bg-white p-2.5 flex flex-wrap items-center justify-between gap-2"
+                                    >
+                                      <div className="min-w-0 flex-1">
+                                        <p className="font-semibold text-slate-900">{lab.testName}</p>
+                                        {lab.result && <p className="text-slate-600 mt-0.5">{lab.result}</p>}
+                                      </div>
+                                      <div className="flex items-center gap-2 shrink-0">
+                                        {lab.imageUrl && (
+                                          <button
+                                            type="button"
+                                            onClick={() => setPreviewHistoryImage({ url: lab.imageUrl!, caption: lab.imageCaption || lab.testName })}
+                                            className="h-10 w-10 rounded-lg overflow-hidden border border-slate-200 bg-slate-950"
+                                            title="Xem ảnh CLS"
+                                          >
+                                            <img src={lab.imageUrl} alt={lab.testName} className="h-full w-full object-cover" />
+                                          </button>
+                                        )}
+                                        <Badge variant={lab.status === 'COMPLETED' ? 'emerald' : 'amber'} size="sm">
+                                          {lab.status === 'COMPLETED' ? 'Đã có KQ' : 'Đang chờ'}
+                                        </Badge>
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+
+                            {/* Đơn thuốc đã kê */}
+                            {rxItems.length > 0 && (
+                              <div className="space-y-1.5">
+                                <p className="font-bold text-slate-800">
+                                  Đơn thuốc đã kê ({rec.prescription?.prescriptionCode} — {rxItems.length} thuốc)
+                                </p>
+                                <div className="overflow-x-auto rounded-lg border border-slate-200">
+                                  <table className="w-full text-left border-collapse text-[11px]">
+                                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                                      <tr>
+                                        <th className="py-1.5 px-2.5">Tên thuốc</th>
+                                        <th className="py-1.5 px-2">SL</th>
+                                        <th className="py-1.5 px-2">Liều dùng / Cách dùng</th>
+                                      </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-100 bg-white">
+                                      {rxItems.map((med, idx) => (
+                                        <tr key={med.id || idx}>
+                                          <td className="py-1.5 px-2.5 font-semibold text-slate-900">{med.medicineName}</td>
+                                          <td className="py-1.5 px-2">{med.quantity} {med.unit}</td>
+                                          <td className="py-1.5 px-2 text-slate-600">
+                                            {[med.dosage, med.frequency, med.durationDays ? `${med.durationDays} ngày` : ''].filter(Boolean).join(' • ')}
+                                          </td>
+                                        </tr>
+                                      ))}
+                                    </tbody>
+                                  </table>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </CardContent>
+                    </Card>
+                  );
+                })
               )}
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* Lightbox xem nhanh ảnh CLS trong lịch sử */}
+      <Modal
+        open={Boolean(previewHistoryImage)}
+        onClose={() => setPreviewHistoryImage(null)}
+        title={previewHistoryImage?.caption || 'Hình ảnh Cận lâm sàng'}
+        size="lg"
+      >
+        {previewHistoryImage && (
+          <div className="space-y-3">
+            <div className="rounded-xl overflow-hidden bg-slate-950 flex items-center justify-center max-h-[68vh]">
+              <img
+                src={previewHistoryImage.url}
+                alt={previewHistoryImage.caption}
+                className="max-h-[68vh] w-auto object-contain"
+              />
+            </div>
+            <div className="flex justify-end">
+              <a
+                href={previewHistoryImage.url}
+                download
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1D5BB8] text-white text-xs font-semibold hover:bg-[#15458E]"
+              >
+                Tải ảnh về máy
+              </a>
             </div>
           </div>
         )}

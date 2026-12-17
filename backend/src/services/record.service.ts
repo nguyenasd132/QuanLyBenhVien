@@ -379,7 +379,7 @@ export async function listMyPatients(doctorUserId: string) {
       take: 100
     }),
     prisma.bed.findMany({
-      where: { status: 'OCCUPIED', currentPatientId: { not: null } },
+      where: { currentPatientId: { not: null } },
       select: {
         id: true,
         bedNumber: true,
@@ -443,6 +443,10 @@ export async function listMyPatients(doctorUserId: string) {
     const nursingTotal = nursingOrders.length;
     const nursingPending = nursingOrders.filter((o) => o.status !== 'COMPLETED').length;
     const inpatientBed = bedByPatientId.get(rec.patientId) || null;
+    const isPendingAdmission = Boolean(
+      spec.admission?.required &&
+        spec.admission.status === 'PENDING'
+    );
     const aptStatus = rec.appointment?.status || null;
 
     const isInTreatment =
@@ -450,6 +454,7 @@ export async function listMyPatients(doctorUserId: string) {
       clsTotal > clsCompleted ||
       nursingPending > 0 ||
       Boolean(inpatientBed) ||
+      isPendingAdmission ||
       (aptStatus !== null && ['CHECKED_IN', 'IN_PROGRESS'].includes(aptStatus));
 
     items.push({

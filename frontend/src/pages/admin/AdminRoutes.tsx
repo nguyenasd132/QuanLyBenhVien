@@ -7,7 +7,6 @@ import {
   FileText,
   LayoutDashboard,
   Pill,
-  ScanLine,
   ShieldCheck,
   Stethoscope,
   Users,
@@ -15,7 +14,6 @@ import {
 import { AppShell, type NavItem } from '@/components/layout';
 import { useAuth } from '@/contexts/AuthContext';
 import { useRbac } from '@/lib/rbac';
-import { DoctorPacsPage } from '@/pages/doctor/DoctorPacsPage';
 import { AdminDashboardPage } from './AdminDashboardPage';
 import { AdminAppointmentsPage } from './AdminAppointmentsPage';
 import { AdminPatientsPage } from './AdminPatientsPage';
@@ -30,7 +28,6 @@ export const AdminRoutes: React.FC = () => {
   const { user } = useAuth();
   const { hasPermission } = useRbac();
 
-  const canInputPacs = hasPermission(user, 'PACS_DICOM_INPUT');
   const canReports = hasPermission(user, 'HOSPITAL_REPORTS');
 
   const adminNavItems = useMemo<NavItem[]>(() => {
@@ -68,15 +65,6 @@ export const AdminRoutes: React.FC = () => {
       },
     ];
 
-    if (canInputPacs) {
-      items.push({
-        to: '/admin/pacs',
-        label: 'PACS / DICOM',
-        shortLabel: 'PACS',
-        icon: <ScanLine className="h-5 w-5" />,
-      });
-    }
-
     items.push(
       {
         to: '/admin/facilities',
@@ -110,7 +98,7 @@ export const AdminRoutes: React.FC = () => {
     }
 
     return items;
-  }, [canInputPacs, canReports]);
+  }, [canReports]);
 
   const adminMobileNavItems = useMemo<NavItem[]>(
     () => adminNavItems.slice(0, 5),
@@ -130,7 +118,6 @@ export const AdminRoutes: React.FC = () => {
         <Route path="patients" element={<AdminPatientsPage />} />
         <Route path="staff" element={<AdminStaffPage />} />
         <Route path="permissions" element={<AdminPermissionsPage />} />
-        {canInputPacs && <Route path="pacs" element={<DoctorPacsPage />} />}
         <Route path="facilities" element={<AdminFacilitiesPage />} />
         <Route path="records" element={<AdminRecordsPage />} />
         <Route path="records/:recordId" element={<AdminRecordsPage />} />

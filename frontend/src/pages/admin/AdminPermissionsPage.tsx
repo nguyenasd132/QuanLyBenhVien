@@ -171,6 +171,11 @@ export const AdminPermissionsPage: React.FC = () => {
   const [activePreviewNavKey, setActivePreviewNavKey] = useState<PermissionKey | null>(null);
   const [fullPreviewOpen, setFullPreviewOpen] = useState(false);
 
+  // Per-role sub-tabs & pagination for "Danh sách nhân sự & Vai trò gán"
+  const [staffRoleFilter, setStaffRoleFilter] = useState<'ALL' | HospitalRoleGroup>('ALL');
+  const [staffPage, setStaffPage] = useState(1);
+  const STAFF_PAGE_SIZE = 5;
+
   const loadStaff = useCallback(async () => {
     setLoading(true);
     try {
@@ -276,6 +281,48 @@ export const AdminPermissionsPage: React.FC = () => {
     () => staffRows.filter((r) => r.isActive).length,
     [staffRows]
   );
+
+  const roleCounts = useMemo(() => {
+    const counts: Record<'ALL' | HospitalRoleGroup, number> = {
+      ALL: staffRows.length,
+      DIRECTOR: 0,
+      CLINICAL_DOCTOR: 0,
+      CLS_SPECIALTY_DOCTOR: 0,
+      NURSE_TECH: 0,
+    };
+    for (const row of staffRows) {
+      const grp = resolveStaffRoleGroup(rbacState, {
+        userId: row.userId,
+        email: row.email,
+        role: row.systemRole,
+        specialty: row.specialty,
+        departmentName: row.departmentName,
+      });
+      counts[grp] = (counts[grp] || 0) + 1;
+    }
+    return counts;
+  }, [staffRows, rbacState]);
+
+  const filteredStaffRows = useMemo(() => {
+    if (staffRoleFilter === 'ALL') return staffRows;
+    return staffRows.filter((row) => {
+      const grp = resolveStaffRoleGroup(rbacState, {
+        userId: row.userId,
+        email: row.email,
+        role: row.systemRole,
+        specialty: row.specialty,
+        departmentName: row.departmentName,
+      });
+      return grp === staffRoleFilter;
+    });
+  }, [staffRows, staffRoleFilter, rbacState]);
+
+  const totalStaffPages = Math.max(1, Math.ceil(filteredStaffRows.length / STAFF_PAGE_SIZE));
+  const safeStaffPage = Math.min(staffPage, totalStaffPages);
+  const pagedStaffRows = useMemo(() => {
+    const start = (safeStaffPage - 1) * STAFF_PAGE_SIZE;
+    return filteredStaffRows.slice(start, start + STAFF_PAGE_SIZE);
+  }, [filteredStaffRows, safeStaffPage]);
 
   const renderPortalPreviewFrame = (tall = false) => (
     <div
@@ -614,7 +661,10 @@ export const AdminPermissionsPage: React.FC = () => {
               <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
               <Input
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setStaffPage(1);
+                }}
                 placeholder="Tìm tên, mã, khoa..."
                 className="pl-8 h-8 text-xs bg-slate-900/60 border-slate-700 text-white placeholder:text-slate-400"
               />
@@ -623,6 +673,50 @@ export const AdminPermissionsPage: React.FC = () => {
               {activeCount} tài khoản hoạt động
             </span>
           </div>
+        </div>
+
+        {/* Sub-tabs tách theo từng vai trò */}
+        <div className="px-5 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { id: 'ALL', label: 'Tất cả' },
+                { id: 'DIRECTOR', label: 'Giám đốc BV' },
+                { id: 'CLINICAL_DOCTOR', label: 'BS Lâm sàng' },
+                { id: 'CLS_SPECIALTY_DOCTOR', label: 'BS CLS / Chuyên khoa' },
+                { id: 'NURSE_TECH', label: 'Điều dưỡng' },
+              ] as Array<{ id: 'ALL' | HospitalRoleGroup; label: string }>
+            ).map((tab) => {
+              const isSelected = staffRoleFilter === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    setStaffRoleFilter(tab.id);
+                    setStaffPage(1);
+                  }}
+                  className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
+                    isSelected
+                      ? 'bg-[#0F2439] text-white border-[#0F2439]'
+                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  {tab.label}{' '}
+                  <span
+                    className={`ml-1 px-1.5 py-0.5 rounded-full text-[11px] ${
+                      isSelected ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+                    }`}
+                  >
+                    {roleCounts[tab.id] ?? 0}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <span className="text-xs text-slate-500">
+            Trang {safeStaffPage}/{totalStaffPages} • {filteredStaffRows.length} nhân sự
+          </span>
         </div>
 
         {loading ? (
@@ -642,7 +736,14 @@ export const AdminPermissionsPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 bg-white text-sm">
-                {staffRows.map((row) => {
+                {pagedStaffRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="py-10 text-center text-sm text-slate-500">
+                      Không có nhân sự nào thuộc nhóm vai trò này.
+                    </td>
+                  </tr>
+                ) : (
+                  pagedStaffRows.map((row) => {
                   const assignedGroup = resolveStaffRoleGroup(rbacState, {
                     userId: row.userId,
                     email: row.email,
@@ -653,6 +754,9 @@ export const AdminPermissionsPage: React.FC = () => {
                   const groupMeta = getRoleGroupMeta(assignedGroup);
                   const canInputPacs = Boolean(
                     rbacState.matrix.PACS_DICOM_INPUT?.[assignedGroup]
+                  );
+                  const canEditCls = Boolean(
+                    rbacState.matrix.EDIT_CLS_RESULTS?.[assignedGroup]
                   );
 
                   return (
@@ -713,11 +817,16 @@ export const AdminPermissionsPage: React.FC = () => {
                         <div className="flex flex-wrap gap-1">
                           {canInputPacs ? (
                             <Badge variant="violet" size="sm">
-                              Nhập &amp; duyệt PACS
+                              Đọc &amp; nhập PACS
                             </Badge>
                           ) : (
                             <Badge variant="slate" size="sm">
                               PACS chỉ đọc
+                            </Badge>
+                          )}
+                          {canEditCls && (
+                            <Badge variant="blue" size="sm">
+                              Sửa KQ CLS
                             </Badge>
                           )}
                         </div>
@@ -735,9 +844,40 @@ export const AdminPermissionsPage: React.FC = () => {
                       </td>
                     </tr>
                   );
-                })}
+                })
+                )}
               </tbody>
             </table>
+            {totalStaffPages > 1 && (
+              <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-3">
+                <span className="text-xs text-slate-600">
+                  Hiển thị {(safeStaffPage - 1) * STAFF_PAGE_SIZE + 1}–
+                  {Math.min(safeStaffPage * STAFF_PAGE_SIZE, filteredStaffRows.length)} trên{' '}
+                  {filteredStaffRows.length} nhân sự
+                </span>
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={safeStaffPage <= 1}
+                    onClick={() => setStaffPage((p) => Math.max(1, p - 1))}
+                  >
+                    Trang trước
+                  </Button>
+                  <span className="text-xs font-semibold text-slate-700 px-2">
+                    {safeStaffPage} / {totalStaffPages}
+                  </span>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={safeStaffPage >= totalStaffPages}
+                    onClick={() => setStaffPage((p) => Math.min(totalStaffPages, p + 1))}
+                  >
+                    Trang sau
+                  </Button>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </Card>

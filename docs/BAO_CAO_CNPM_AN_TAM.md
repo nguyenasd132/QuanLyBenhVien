@@ -994,6 +994,8 @@ Cổng Giám đốc cung cấp hệ thống quản trị toàn diện từ bản
 
 # PHỤ LỤC
 
+- **Kho mã nguồn GitHub:** https://github.com/nguyenasd132/QuanLyBenhVien
+- **Kho hình ảnh minh họa & kiểm thử (Google Drive):** https://drive.google.com/drive/folders/1zzu4qtM5enMDQ2sPoZcQ7yGiZKkkPC-n?usp=sharing
 - **Đặc tả giao tiếp API:** `backend/API_CONTRACT.md`
 - **Lược đồ CSDL & Dữ liệu mẫu:** `backend/prisma/schema.prisma`, `backend/prisma/seed.ts`
 - **Cấu hình triển khai:** `docker-compose.yml`, `.env.example`

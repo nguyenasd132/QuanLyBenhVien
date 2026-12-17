@@ -20,6 +20,7 @@ export type PermissionKey =
   | 'PACS_APPROVE_SIGN'
   | 'LAB_CLS_EXEC'
   | 'VIEW_CLS_RESULTS'
+  | 'EDIT_CLS_RESULTS'
   | 'RECEPTION_TRIAGE'
   | 'NURSING_ORDERS'
   | 'BED_MANAGEMENT'
@@ -50,7 +51,7 @@ export const ROLE_GROUPS: RoleGroupMeta[] = [
     shortLabel: 'Giám đốc BV',
     badgeClass: 'bg-rose-50 text-rose-700 border-rose-200',
     accentBg: 'bg-rose-600',
-    description: 'Quản trị toàn viện, cấu hình ma trận phân quyền, giám sát PACS và báo cáo',
+    description: 'Quản trị toàn viện, cấu hình ma trận phân quyền, nhân sự và báo cáo',
   },
   {
     id: 'CLINICAL_DOCTOR',
@@ -58,7 +59,7 @@ export const ROLE_GROUPS: RoleGroupMeta[] = [
     shortLabel: 'BS Lâm sàng',
     badgeClass: 'bg-sky-50 text-sky-700 border-sky-200',
     accentBg: 'bg-sky-600',
-    description: 'Hàng đợi khám, Khám bệnh & Kê đơn, Chỉ định CLS, Xem kết quả CĐHA (chỉ đọc), Lịch trực',
+    description: 'Hàng đợi khám, Khám bệnh & Kê đơn, Chỉ định CLS, Đọc phim & Nhập PACS/DICOM, Lịch trực',
   },
   {
     id: 'CLS_SPECIALTY_DOCTOR',
@@ -134,6 +135,11 @@ export const PERMISSION_MAP: Record<PermissionKey, PermissionDefinition> = {
     title: 'Xem Phiếu kết quả CLS & Phim DICOM (Chỉ đọc)',
     description: 'Xem phiếu kết quả đã trả và đối chiếu phim DICOM trong hồ sơ bệnh án',
   },
+  EDIT_CLS_RESULTS: {
+    key: 'EDIT_CLS_RESULTS',
+    title: 'Chỉnh sửa Phiếu kết quả CLS & Phim DICOM',
+    description: 'Chỉnh sửa mô tả hình ảnh, kết luận và ảnh đính kèm trên phiếu kết quả CLS / DICOM',
+  },
   RECEPTION_TRIAGE: {
     key: 'RECEPTION_TRIAGE',
     title: 'Tiếp nhận & Sinh hiệu',
@@ -179,7 +185,9 @@ export const ROLE_PERMISSION_SCOPES: Record<ManagedRoleTab, PermissionKey[]> = {
     'CLINICAL_EXAM',
     'MY_PATIENTS',
     'ORDER_CLS',
+    'PACS_DICOM_INPUT',
     'VIEW_CLS_RESULTS',
+    'EDIT_CLS_RESULTS',
     'PUBLISH_RECORD',
     'DOCTOR_SCHEDULE',
   ],
@@ -189,6 +197,7 @@ export const ROLE_PERMISSION_SCOPES: Record<ManagedRoleTab, PermissionKey[]> = {
     'LAB_CLS_EXEC',
     'MY_PATIENTS',
     'VIEW_CLS_RESULTS',
+    'EDIT_CLS_RESULTS',
     'DOCTOR_QUEUE',
     'CLINICAL_EXAM',
     'DOCTOR_SCHEDULE',
@@ -199,6 +208,7 @@ export const ROLE_PERMISSION_SCOPES: Record<ManagedRoleTab, PermissionKey[]> = {
     'CASHIER_PHARMACY',
     'BED_MANAGEMENT',
     'VIEW_CLS_RESULTS',
+    'EDIT_CLS_RESULTS',
   ],
 };
 
@@ -216,7 +226,7 @@ export interface RbacState {
   staffAssignments: Record<string, HospitalRoleGroup>;
 }
 
-const RBAC_STORAGE_KEY = 'antam_hospital_rbac_v3';
+const RBAC_STORAGE_KEY = 'antam_hospital_rbac_v4';
 const RBAC_EVENT_NAME = 'antam-rbac-updated';
 
 export const DEFAULT_RBAC_MATRIX: RbacMatrix = {
@@ -258,7 +268,7 @@ export const DEFAULT_RBAC_MATRIX: RbacMatrix = {
   },
   PACS_DICOM_INPUT: {
     DIRECTOR: true,
-    CLINICAL_DOCTOR: false,
+    CLINICAL_DOCTOR: true,
     CLS_SPECIALTY_DOCTOR: true,
     NURSE_TECH: false,
   },
@@ -279,6 +289,12 @@ export const DEFAULT_RBAC_MATRIX: RbacMatrix = {
     CLINICAL_DOCTOR: true,
     CLS_SPECIALTY_DOCTOR: true,
     NURSE_TECH: true,
+  },
+  EDIT_CLS_RESULTS: {
+    DIRECTOR: true,
+    CLINICAL_DOCTOR: true,
+    CLS_SPECIALTY_DOCTOR: true,
+    NURSE_TECH: false,
   },
   RECEPTION_TRIAGE: {
     DIRECTOR: true,

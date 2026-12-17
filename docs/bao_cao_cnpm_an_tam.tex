@@ -32,6 +32,7 @@
   {\normalfont\large\bfseries\color{inkDark}}{\thesubsection}{0.75em}{}
 
 \usepackage{fancyhdr}
+\setlength{\headheight}{15pt}
 \pagestyle{fancy}
 \fancyhf{}
 \fancyhead[L]{\small\color{inkMuted} Báo cáo Đồ án Công nghệ Phần mềm}
@@ -61,6 +62,7 @@
 \usetikzlibrary{arrows.meta,positioning,shapes.geometric,shapes.multipart,fit,calc,backgrounds}
 
 \usepackage{hyperref}
+\emergencystretch=2em
 \hypersetup{
   colorlinks=true,
   linkcolor=antamNavy,
@@ -116,6 +118,14 @@
     ellipse, draw=antamBlue, thick, fill=antamSoft,
     text=inkDark, font=\footnotesize, align=center,
     minimum width=3.6cm, minimum height=0.92cm, inner sep=4pt
+  },
+  umlbuc/.style={
+    ellipse, draw=antamBlue, thick, fill=antamSoft,
+    text=inkDark, font=\footnotesize, align=center,
+    minimum width=5.2cm, minimum height=1.0cm, inner sep=4pt,
+    path picture={
+      \draw[antamBlue, thick] ([xshift=-0.55cm,yshift=0.45cm]path picture bounding box.east) -- ([xshift=-0.15cm,yshift=-0.45cm]path picture bounding box.east);
+    }
   },
   umlassoc/.style={draw=antamNavy, thick},
   umldep/.style={-{Straight Barb[length=2.3mm]}, dashed, thick, color=antamNavy},
@@ -195,6 +205,95 @@
   \filldraw[fill=antamSoft, draw=antamNavy, thick] (#1-0.11,#2) rectangle (#1+0.11,#3);
 }
 
+% UML 2.x Combined Fragment with notched pentagon operator tab
+\newcommand{\umlfragment}[3]{%
+  \draw[draw=antamBorder, thick] (#1) rectangle (#2);
+  \node[anchor=north west, font=\scriptsize\bfseries, text=antamNavy, inner xsep=6pt, inner ysep=3pt] (fraglbl) at (#1) {#3};
+  \begin{pgfonlayer}{background}
+    \filldraw[fill=antamSoft, draw=antamBorder, thick]
+      (fraglbl.north west) -- (fraglbl.north east) -- ([xshift=4pt]fraglbl.north east)
+      -- ([xshift=4pt,yshift=-7pt]fraglbl.north east) -- ([xshift=-2pt]fraglbl.south east)
+      -- (fraglbl.south west) -- cycle;
+  \end{pgfonlayer}
+}
+
+% UML 2.x Sequence Diagram Actor Lifeline Header (stick figure + :ActorName)
+\newcommand{\umlseqactor}[3]{%
+  \begin{scope}[shift={(#2)}]
+    \draw[thick, antamNavy] (0,0.48) circle (0.14);
+    \draw[thick, antamNavy] (0,0.34) -- (0,0.02);
+    \draw[thick, antamNavy] (-0.22,0.22) -- (0.22,0.22);
+    \draw[thick, antamNavy] (0,0.02) -- (-0.18,-0.24);
+    \draw[thick, antamNavy] (0,0.02) -- (0.18,-0.24);
+    \node[font=\scriptsize\bfseries, text=antamNavy, align=center] at (0,-0.44) {#3};
+    \node[minimum width=1.4cm, minimum height=1.15cm, inner sep=0pt] (#1) at (0,0) {};
+  \end{scope}
+}
+
+% UML 2.x Synchronous Call & Reply Arrow styles
+\tikzset{
+  umlsync/.style={-{Triangle[length=2.2mm,width=1.8mm]}, thick, color=antamNavy},
+  umlreply/.style={-{Straight Barb[length=2.2mm]}, thick, dashed, color=antamNavy},
+  % Crow's Foot ERD table & cardinality styles
+  cftable/.style={
+    rectangle split, rectangle split parts=2,
+    rectangle split part fill={antamNavy, white},
+    rounded corners=2.5pt, draw=antamNavy, thick,
+    text=inkDark, font=\tiny, align=left, inner sep=4pt
+  },
+  cfline/.style={draw=antamNavy, thick},
+  cfone2many/.style={draw=antamNavy, thick, {Bar[width=2.4mm] Bar[width=2.4mm]}-{Circle[open,length=1.8mm] Straight Barb[reversed,length=2.5mm,width=2.6mm]}},
+  cfone2one/.style={draw=antamNavy, thick, {Bar[width=2.4mm] Bar[width=2.4mm]}-{Circle[open,length=1.8mm] Bar[width=2.4mm]}},
+  cfone2reqmany/.style={draw=antamNavy, thick, {Bar[width=2.4mm] Bar[width=2.4mm]}-{Bar[width=2.4mm] Straight Barb[reversed,length=2.5mm,width=2.6mm]}}
+}
+
+% RUP Business Actor (stick figure with diagonal slash on head)
+\newcommand{\umlbizactor}[3]{%
+  \begin{scope}[shift={(#2)}]
+    \draw[thick, antamNavy, fill=antamSoft] (0,0.42) circle (0.17);
+    \draw[thick, antamNavy] (-0.11,0.31) -- (0.11,0.53);
+    \draw[thick, antamNavy] (0,0.25) -- (0,-0.22);
+    \draw[thick, antamNavy] (-0.28,0.12) -- (0.28,0.12);
+    \draw[thick, antamNavy] (0,-0.22) -- (-0.22,-0.56);
+    \draw[thick, antamNavy] (0,-0.22) -- (0.22,-0.56);
+    \node[font=\scriptsize\bfseries, text=antamNavy, align=center, below] at (0,-0.58) {#3};
+    \node[minimum width=0.72cm, minimum height=1.20cm, inner sep=0pt] (#1) at (0,0) {};
+  \end{scope}
+}
+
+% RUP Business Worker (circle with person inside + diagonal slash)
+\newcommand{\umlbizworker}[3]{%
+  \begin{scope}[shift={(#2)}]
+    \draw[thick, antamNavy, fill=antamSoft] (0,0) circle (0.46);
+    \draw[thick, antamNavy] (0.12,-0.44) -- (0.44,-0.12);
+    \draw[thick, antamNavy] (0,0.20) circle (0.10);
+    \draw[thick, antamNavy] (0,0.10) -- (0,-0.12);
+    \draw[thick, antamNavy] (-0.16,0.03) -- (0.16,0.03);
+    \draw[thick, antamNavy] (0,-0.12) -- (-0.12,-0.28);
+    \draw[thick, antamNavy] (0,-0.12) -- (0.12,-0.28);
+    \node[font=\scriptsize\bfseries, text=antamNavy, align=center, below] at (0,-0.50) {#3};
+    \node[minimum width=1.0cm, minimum height=1.0cm, inner sep=0pt] (#1) at (0,0) {};
+  \end{scope}
+}
+
+% RUP Business Entity (circle with slash + bottom bar)
+\newcommand{\umlbizentity}[3]{%
+  \begin{scope}[shift={(#2)}]
+    \draw[thick, antamNavy, fill=white] (0,0.04) circle (0.38);
+    \draw[thick, antamNavy] (0.08,-0.32) -- (0.34,-0.06);
+    \draw[thick, antamNavy] (-0.42,-0.34) -- (0.42,-0.34);
+    \node[font=\scriptsize\bfseries, text=inkDark, align=center, below] at (0,-0.40) {#3};
+    \node[minimum width=0.9cm, minimum height=0.9cm, inner sep=0pt] (#1) at (0,0) {};
+  \end{scope}
+}
+
+% Crow's Foot table content macro
+\newcommand{\cftbl}[2]{%
+  \textbf{\color{white}#1}%
+  \nodepart{two}%
+  \begin{tabular}{@{}l@{\hspace{5pt}}r@{}}#2\end{tabular}%
+}
+
 \newcommand{\umlclasscontent}[3]{%
   \textbf{\color{white}#1}%
   \nodepart{two}%
@@ -221,16 +320,18 @@
   \centering
   \vspace*{0.3cm}
   {\large\bfseries BỘ GIÁO DỤC VÀ ĐÀO TẠO \\[4pt]
-  KHOA CÔNG NGHỆ THÔNG TIN} \\[0.8cm]
+  TRƯỜNG ĐẠI HỌC SƯ PHẠM THÀNH PHỐ HỒ CHÍ MINH \\[4pt]
+  KHOA CÔNG NGHỆ THÔNG TIN} \\[0.7cm]
 
   \rule{\textwidth}{1.5pt} \\[0.5cm]
-  {\large\bfseries\color{antamNavy} BÁO CÁO ĐỒ ÁN MÔN HỌC \\[4pt] CÔNG NGHỆ PHẦN MỀM} \\[0.6cm]
+  {\large\bfseries\color{antamNavy} BÁO CÁO ĐỒ ÁN MÔN HỌC \\[4pt] CÔNG NGHỆ PHẦN MỀM} \\[0.5cm]
   {\Huge\bfseries\color{antamNavy} HỆ THỐNG QUẢN LÝ BỆNH VIỆN \\ VÀ CỔNG SỨC KHỎE AN TÂM} \\[0.4cm]
   {\normalsize\itshape Nền tảng số hóa quy trình đặt lịch khám theo buổi cấp số thứ tự tự động, \\ quản lý bệnh án điện tử ký số, kê đơn cảnh báo dị ứng, thu ngân và điều hành bệnh viện} \\[0.5cm]
-  \rule{\textwidth}{1.5pt} \\[0.8cm]
+  \rule{\textwidth}{1.5pt} \\[0.7cm]
 
   \begin{tabular}{@{}ll@{}}
     \textbf{Học phần:} & Công nghệ Phần mềm \\
+    \textbf{Giảng viên hướng dẫn:} & ThS. NCS. Trần Thanh Nhã \\
     \textbf{Tên đề tài:} & Hệ thống Quản lý Bệnh viện và Cổng Sức khỏe An Tâm \\
     \textbf{Kiến trúc:} & Ứng dụng Web 3 tầng Client -- Server RESTful API \\
     \textbf{Công nghệ:} & React 18, TypeScript, Tailwind CSS, Node.js, Express, Prisma, PostgreSQL 16 \\
@@ -239,10 +340,11 @@
 
   \vspace{0.8cm}
   {\bfseries\color{antamNavy} DANH SÁCH SINH VIÊN THỰC HIỆN} \\[0.3cm]
-  \begin{tabular}{|c|l|c|l|}
+  {\small
+  \begin{tabularx}{\textwidth}{|c|l|c|X|}
     \hline
     \rowcolor{antamSoft}
-    \textbf{STT} & \textbf{Họ và tên} & \textbf{Mã số sinh viên} & \textbf{Phân hệ phụ trách chính} \\
+    \textbf{STT} & \textbf{Họ và tên} & \textbf{Mã số SV} & \textbf{Phân hệ phụ trách chính} \\
     \hline
     1 & Dương Trung Nguyên \textit{(Nhóm trưởng)} & 50.01.104.102 & Điều phối tổng thể, Kiến trúc \& Kiểm thử \\
     \hline
@@ -254,7 +356,8 @@
     \hline
     5 & Châu Kiến Lâm & 50.01.104.082 & Phân hệ Giám đốc Bệnh viện \& Thống kê \\
     \hline
-  \end{tabular}
+  \end{tabularx}
+  }
 
   \vfill
   {\normalsize Năm học 2026}
@@ -300,11 +403,14 @@ Nội dung báo cáo được biên soạn có hệ thống theo quy trình kỹ
 \end{table}
 
 \clearpage
+\begingroup
+\setstretch{1.08}
 \tableofcontents
 \clearpage
 \listoffigures
 \clearpage
 \listoftables
+\endgroup
 \clearpage
 
 \pagenumbering{arabic}
@@ -328,7 +434,7 @@ Từ những yêu cầu trên, hệ thống \textbf{Bệnh viện Đa khoa và C
 
 \section{Khảo sát quy trình nghiệp vụ thực tế với 4 tác nhân}
 
-Hệ thống phục vụ khép kín bốn nhóm tác nhân chính (cùng đối tượng khách vãng lai tra cứu thông tin công khai trước khi đăng ký), với phạm vi trách nhiệm được chuẩn hóa tại Bảng~\ref{tab:actors}.
+Hệ thống phục vụ khép kín bốn nhóm tác nhân chính (trong đó \textit{Bệnh nhân} bao gồm cả người dân chưa đăng ký đang tra cứu thông tin công khai), với phạm vi trách nhiệm được chuẩn hóa tại Bảng~\ref{tab:actors}.
 
 \begin{table}[H]
   \centering
@@ -374,7 +480,7 @@ Luồng vận hành liên thông ngoài thực tế từ khâu tiếp nhận, th
     \end{pgfonlayer}
 
     % Giai doan 2
-    \node[box, text width=3.1cm, below=1.6cm of walkin] (queue) {Hàng đợi phòng khám\\theo STT tăng dần};
+    \node[box, text width=3.1cm, below=1.95cm of walkin] (queue) {Hàng đợi phòng khám\\theo STT tăng dần};
     \node[box, text width=3.1cm, right=0.8cm of queue] (exam) {Bác sĩ gọi số\\và thăm khám};
     \node[box, text width=3.1cm, right=0.8cm of exam] (rx) {Kê đơn thuốc\\(kiểm tra dị ứng)};
     \node[box, text width=3.1cm, right=0.8cm of rx] (inv) {Lập hóa đơn\\(Viện phí \& Thuốc)};
@@ -385,11 +491,11 @@ Luồng vận hành liên thông ngoài thực tế từ khâu tiếp nhận, th
 
     \begin{pgfonlayer}{background}
       \node[groupbox, fit=(queue)(exam)(rx)(inv),
-            label={[font=\small\bfseries,color=antamNavy]above left:2. Khám bệnh và Kê đơn}] (g2) {};
+            label={[font=\small\bfseries,color=antamNavy,anchor=south west]above left:2. Khám bệnh và Kê đơn}] (g2) {};
     \end{pgfonlayer}
 
     % Giai doan 3
-    \node[box, text width=3.8cm, below=1.6cm of queue, xshift=1.2cm] (pay) {Bệnh nhân thanh toán\\(QR hoặc Tiền mặt)};
+    \node[box, text width=3.8cm, below=1.85cm of queue, xshift=1.2cm] (pay) {Bệnh nhân thanh toán\\(QR hoặc Tiền mặt)};
     \node[box, text width=3.8cm, right=1.1cm of pay] (confirm) {Điều dưỡng xác nhận\\thu tiền và phát thuốc};
     \node[whitebox, text width=3.8cm, right=1.1cm of confirm] (after) {Hẹn tái khám hoặc\\xếp giường nhập viện};
 
@@ -398,22 +504,115 @@ Luồng vận hành liên thông ngoài thực tế từ khâu tiếp nhận, th
 
     \begin{pgfonlayer}{background}
       \node[groupbox, fit=(pay)(confirm)(after),
-            label={[font=\small\bfseries,color=antamNavy]above left:3. Thanh toán và Sau khám}] (g3) {};
+            label={[font=\small\bfseries,color=antamNavy,anchor=south west]above left:3. Thanh toán và Sau khám}] (g3) {};
     \end{pgfonlayer}
 
-    \draw[flow] (g1.south) -- (g2.north);
-    \draw[flow] (g2.south) -- (g3.north);
+    \draw[flow] ([xshift=4.5cm]g1.south) -- ([xshift=4.5cm]g1.south |- g2.north);
+    \draw[flow] ([xshift=4.5cm]g2.south) -- ([xshift=4.5cm]g2.south |- g3.north);
   \end{tikzpicture}%
   }
   \caption{Sơ đồ quy trình nghiệp vụ khám chữa bệnh tổng thể ngoài thực tế}
   \label{fig:overall-process}
 \end{figure}
 
+Để làm rõ ranh giới phạm vi nghiệp vụ của bệnh viện cùng vai trò của từng lực lượng nhân sự chuyên môn trước khi tin học hóa, Hình~\ref{fig:business-worker-uc} trình bày \textbf{Sơ đồ ranh giới phạm vi nghiệp vụ (Business Use Case)} với các nghiệp vụ được tách bạch rõ ràng, tác nhân nghiệp vụ (\texttt{«business actor»}) đứng ngoài khung và bốn thừa tác viên nghiệp vụ (\texttt{«worker»}) đặt bên trong phạm vi tổ chức.
+
+\begin{figure}[H]
+  \centering
+  \resizebox{\textwidth}{!}{%
+  \begin{tikzpicture}
+    % Khung ngoai: To chuc Benh vien
+    \draw[thick, inkMuted, rounded corners=3pt, fill=softGray] (-4.4,6.4) rectangle (12.4,-6.1);
+    \node[anchor=north, font=\footnotesize\bfseries, text=antamNavy] at (4.0,6.25) {TỔ CHỨC: BỆNH VIỆN ĐA KHOA AN TÂM};
+
+    % Khung trong: Pham vi He thong nghiep vu (Trong pham vi)
+    \draw[thick, antamBorder, rounded corners=3pt, fill=antamSoft!45] (-4.0,5.55) rectangle (12.0,-5.75);
+    \node[anchor=north, font=\scriptsize\bfseries, text=antamBlue] at (4.0,5.40) {Phạm vi Hệ thống nghiệp vụ (Trong phạm vi)};
+
+    % Business Actor (BEN NGOAI khung)
+    \umlbizactor{baPat}{-6.6,0.2}{«business actor»\\Bệnh nhân}
+
+    % Cot 1: Business Use Cases tiep xuc truc tiep voi Benh nhan
+    \node[umlbuc, minimum width=4.8cm] (buc1) at (-1.2,3.7) {Đặt lịch khám\\\& Cấp số thứ tự};
+    \node[umlbuc, minimum width=4.8cm] (buc2) at (-1.2,1.2) {Tiếp nhận, Check-in\\\& Đo sinh hiệu};
+    \node[umlbuc, minimum width=4.8cm] (buc3) at (-1.2,-1.3) {Khám lâm sàng,\\Chẩn đoán \& Kê đơn};
+    \node[umlbuc, minimum width=4.8cm] (buc4) at (-1.2,-3.8) {Thanh toán viện phí\\\& Cấp phát thuốc};
+
+    % Cot 2: Business Use Cases chuyen sau / noi bo
+    \node[umlbuc, minimum width=4.8cm] (buc5) at (4.8,3.7) {Thực hiện Y lệnh\\\& Chăm sóc nội trú};
+    \node[umlbuc, minimum width=4.8cm] (buc6) at (4.8,1.2) {Chẩn đoán hình ảnh\\(X-Quang, CT, MRI)};
+    \node[umlbuc, minimum width=4.8cm] (buc7) at (4.8,-1.3) {Xét nghiệm y học\\(Máu, Sinh hóa, Vi sinh)};
+    \node[umlbuc, minimum width=4.8cm] (buc8) at (4.8,-3.8) {Quản trị Khoa, Giường\\\& Báo cáo thống kê};
+
+    % 4 Thua tac vien nghiep vu (BEN TRONG khung to chuc)
+    \umlbizactor{bwNur}{9.8,3.7}{«worker»\\Điều dưỡng}
+    \umlbizactor{bwClsDoc}{9.8,1.2}{«worker»\\Bác sĩ Cận Lâm Sàng}
+    \umlbizactor{bwLab}{9.8,-1.3}{«worker»\\Kỹ thuật viên\\xét nghiệm y học}
+    \umlbizactor{bwDoc}{9.8,-3.8}{«worker»\\Bác sĩ Lâm sàng}
+
+    % Lien ket Business Actor -> Cot 1
+    \draw[umlassoc] (baPat.east) -- (buc1.west);
+    \draw[umlassoc] (baPat.east) -- (buc2.west);
+    \draw[umlassoc] (baPat.east) -- (buc3.west);
+    \draw[umlassoc] (baPat.east) -- (buc4.west);
+
+    % Lien ket mo rong giua Cot 1 va Cot 2
+    \draw[umldep] (buc6.west) -- node[above, font=\tiny\itshape, sloped, fill=white, inner sep=1pt] {«extend»} (buc3.north east);
+    \draw[umldep] (buc7.west) -- node[above, font=\tiny\itshape, fill=white, inner sep=1pt] {«extend»} (buc3.east);
+    \draw[umldep] (buc5.west) -- node[above, font=\tiny\itshape, sloped, fill=white, inner sep=1pt] {«extend»} (buc2.north east);
+
+    % Lien ket Thua tac vien nghiep vu (Workers)
+    \draw[umlassoc] (bwNur.west) -- (buc5.east);
+    \draw[umlassoc] (bwNur.north west) -- (7.5,4.9) -- (buc1.north east);
+    \draw[umlassoc] (bwClsDoc.west) -- (buc6.east);
+    \draw[umlassoc] (bwLab.west) -- (buc7.east);
+    \draw[umlassoc] (bwDoc.west) -- (buc8.east);
+    \draw[umlassoc] (bwDoc.north west) -- (7.4,-2.55) -- (buc3.south east);
+  \end{tikzpicture}%
+  }
+  \caption{Sơ đồ ranh giới phạm vi nghiệp vụ (Business Use Case) với các thừa tác viên nghiệp vụ}
+  \label{fig:business-worker-uc}
+\end{figure}
+
+Bên cạnh góc nhìn phạm vi nghiệp vụ, Hình~\ref{fig:biz-collab} minh họa \textbf{Sơ đồ cộng tác nghiệp vụ (Business Collaboration Diagram)} cho luồng cốt lõi \textit{Đặt lịch, Khám bệnh và Thanh toán}, thể hiện trực quan sự phối hợp giữa tác nhân nghiệp vụ, thừa tác viên nghiệp vụ và các thực thể hồ sơ trao đổi theo đúng thứ tự bước.
+
+\begin{figure}[H]
+  \centering
+  \resizebox{0.96\textwidth}{!}{%
+  \begin{tikzpicture}
+    \umlbizactor{act}{-7.0,0.8}{Bệnh nhân}
+    \umlbizworker{wrk}{0,0.8}{Bộ phận Tiếp nhận,\\Khám bệnh \& Thu ngân}
+
+    \umlbizentity{ent1}{7.2,2.2}{Lịch trực \& Lịch hẹn}
+    \umlbizentity{ent2}{7.2,-1.0}{Hồ sơ Bệnh án\\\& Phim PACS}
+    \umlbizentity{ent3}{0,-3.4}{Hóa đơn \&\\Giao dịch thanh toán}
+    \umlbizentity{ent4}{-6.0,-3.4}{Đơn thuốc \&\\Phiếu kết quả ký số}
+
+    % Links
+    \draw[thick, antamNavy] (act.east) -- (wrk.west);
+    \draw[thick, antamNavy] (wrk.east) -- (ent1.west);
+    \draw[thick, antamNavy] (wrk.south east) -- (ent2.west);
+    \draw[thick, antamNavy] (wrk.south) -- (ent3.north);
+    \draw[thick, antamNavy] (wrk.south west) -- (ent4.north east);
+
+    % Directional numbered messages
+    \draw[-{Stealth[length=2.3mm]}, very thick, color=antamBlue] (-4.5,1.25) -- node[above, font=\scriptsize\bfseries, color=antamBlue] {1: Yêu cầu đặt lịch \& check-in()} (-2.3,1.25);
+    \draw[-{Stealth[length=2.3mm]}, very thick, color=antamBlue] (2.5,1.65) -- node[above, sloped, font=\scriptsize\bfseries, color=antamBlue] {2: Kiểm tra ca trực \& cấp STT()} (4.9,2.05);
+    \draw[-{Stealth[length=2.3mm]}, very thick, color=antamBlue] (2.5,-0.20) -- node[above, sloped, font=\scriptsize\bfseries, color=antamBlue] {3: Khám, chỉ định CLS \& lưu EMR()} (5.0,-0.80);
+    \draw[-{Stealth[length=2.3mm]}, very thick, color=red!75!black] (0.35,-0.8) -- node[right, font=\scriptsize\bfseries, color=red!75!black, align=left] {4: Tách hóa đơn BHYT\\\& xác nhận thu ngân()} (0.35,-2.3);
+    \draw[-{Stealth[length=2.3mm]}, very thick, color=teal!80!black] (-2.2,-1.35) -- node[below right, font=\scriptsize\bfseries, color=teal!80!black, align=left] {5: [Đã thanh toán]\\Phát thuốc \& ký số()} (-4.4,-2.65);
+    \draw[-{Stealth[length=2.3mm]}, very thick, color=teal!80!black] (-2.8,0.35) -- node[below, font=\scriptsize\bfseries, color=teal!80!black] {6: Trả kết quả \& hóa đơn()} (-5.2,0.35);
+  \end{tikzpicture}%
+  }
+  \caption{Sơ đồ cộng tác nghiệp vụ: Đặt lịch, Khám bệnh và Thanh toán}
+  \label{fig:biz-collab}
+\end{figure}
+
 \section{Mô hình thông tin nghiệp vụ Input -- Process -- Output}
 
 Để chuẩn hóa dữ liệu trao đổi giữa các bộ phận, Bảng~\ref{tab:ipo} xác định rõ đầu vào, quy tắc xử lý và đầu ra của bốn nhóm quy trình cốt lõi.
 
-\begin{table}[H]
+\begin{table}[htbp]
   \centering
   \caption{Mô hình Input -- Process -- Output (IPO) cho các quy trình nghiệp vụ cốt lõi}
   \label{tab:ipo}
@@ -441,28 +640,30 @@ Toàn bộ chức năng của hệ thống được tổ chức phân cấp mạ
 
 \begin{figure}[H]
   \centering
-  \begin{tikzpicture}[node distance=0.55cm and 0.30cm]
-    \node[terminator, minimum width=10.0cm] (root) {HỆ THỐNG QUẢN LÝ BỆNH VIỆN \& CỔNG SỨC KHỎE AN TÂM};
+  \resizebox{\textwidth}{!}{%
+  \begin{tikzpicture}[node distance=0.55cm and 0.35cm]
+    \node[box, text width=3.85cm, font=\footnotesize\bfseries] (m1) {1. Cổng Bệnh nhân};
+    \node[box, right=0.35cm of m1, text width=3.85cm, font=\footnotesize\bfseries] (m2) {2. Cổng Điều dưỡng};
+    \node[box, right=0.35cm of m2, text width=3.85cm, font=\footnotesize\bfseries] (m3) {3. Cổng Bác sĩ};
+    \node[box, right=0.35cm of m3, text width=3.85cm, font=\footnotesize\bfseries] (m4) {4. Cổng Giám đốc BV};
 
-    \node[box, below left=1.0cm and 1.5cm of root, minimum width=3.45cm, font=\footnotesize\bfseries] (m1) {1. Cổng Bệnh nhân};
-    \node[box, right=0.22cm of m1, minimum width=3.45cm, font=\footnotesize\bfseries] (m2) {2. Cổng Điều dưỡng};
-    \node[box, right=0.22cm of m2, minimum width=3.45cm, font=\footnotesize\bfseries] (m3) {3. Cổng Bác sĩ};
-    \node[box, right=0.22cm of m3, minimum width=3.45cm, font=\footnotesize\bfseries] (m4) {4. Cổng Giám đốc BV};
+    \node[terminator, minimum width=10.8cm] (root) at ($ (m2.north)!0.5!(m3.north) + (0,1.45cm) $) {HỆ THỐNG QUẢN LÝ BỆNH VIỆN \& CỔNG SỨC KHỎE AN TÂM};
 
     \foreach \m in {m1,m2,m3,m4} {
       \draw[flow] (root.south) -- ++(0,-0.45) -| (\m.north);
     }
 
-    \node[whitebox, below=0.45cm of m1, minimum width=3.45cm, align=left, font=\scriptsize] (m11) {1.1 Đăng ký, OTP \& Tra cứu\\1.2 Đặt lịch 3 luồng \& BHYT\\1.3 Theo dõi STT, Đổi/Hủy\\1.4 Hồ sơ dị ứng \& Bệnh nền\\1.5 Bệnh án ký số \& Nhắc thuốc\\1.6 VietQR, HĐĐT \& Đánh giá};
-    \node[whitebox, below=0.45cm of m2, minimum width=3.45cm, align=left, font=\scriptsize] (m21) {2.1 Check-in QR \& Walk-in\\2.2 Đo sinh hiệu \& Điều phối\\2.3 Phòng CLS \& Xét nghiệm\\2.4 Thực hiện Y lệnh điều trị\\2.5 Thu ngân \& Cấp phát thuốc\\2.6 Điều phối 200 Giường bệnh};
-    \node[whitebox, below=0.45cm of m3, minimum width=3.45cm, align=left, font=\scriptsize] (m31) {3.1 Hàng đợi Buổi \& Gọi số\\3.2 Khám lâm sàng ICD-10\\3.3 Chỉ định CLS \& Y lệnh\\3.4 Kê đơn chặn dị ứng thuốc\\3.5 Ký số EMR \& Tách hóa đơn\\3.6 Tái khám, Nhập viện, Lịch trực};
-    \node[whitebox, below=0.45cm of m4, minimum width=3.45cm, align=left, font=\scriptsize] (m41) {4.1 Dashboard KPI thời gian thực\\4.2 Xu hướng 7 ngày \& Giường\\4.3 Quản trị Khoa, Phòng, Giường\\4.4 Quản trị Bác sĩ, Điều dưỡng\\4.5 Danh mục Thuốc \& Dịch vụ\\4.6 Tra cứu toàn viện \& CSV};
+    \node[whitebox, below=0.50cm of m1, text width=3.85cm, align=left, font=\scriptsize] (m11) {1.1 Đăng ký, OTP \& Tra cứu\\1.2 Đặt lịch 3 luồng \& BHYT\\1.3 Theo dõi STT, Đổi/Hủy\\1.4 Hồ sơ dị ứng \& Bệnh nền\\1.5 Bệnh án ký số \& Nhắc thuốc\\1.6 VietQR, HĐĐT \& Đánh giá};
+    \node[whitebox, below=0.50cm of m2, text width=3.85cm, align=left, font=\scriptsize] (m21) {2.1 Check-in QR \& Walk-in\\2.2 Đo sinh hiệu \& Điều phối\\2.3 Phòng CLS \& Xét nghiệm\\2.4 Thực hiện Y lệnh điều trị\\2.5 Thu ngân \& Cấp phát thuốc\\2.6 Điều phối 200 Giường bệnh};
+    \node[whitebox, below=0.50cm of m3, text width=3.85cm, align=left, font=\scriptsize] (m31) {3.1 Hàng đợi Buổi \& Gọi số\\3.2 Khám lâm sàng ICD-10\\3.3 Chỉ định CLS \& Y lệnh\\3.4 Kê đơn chặn dị ứng thuốc\\3.5 Ký số EMR \& Tách hóa đơn\\3.6 Tái khám, Nhập viện, Lịch trực};
+    \node[whitebox, below=0.50cm of m4, text width=3.85cm, align=left, font=\scriptsize] (m41) {4.1 Dashboard KPI thời gian thực\\4.2 Xu hướng 7 ngày \& Giường\\4.3 Quản trị Khoa, Phòng, Giường\\4.4 Quản trị Bác sĩ, Điều dưỡng\\4.5 Danh mục Thuốc \& Dịch vụ\\4.6 Tra cứu toàn viện \& CSV};
 
     \draw[flow] (m1) -- (m11);
     \draw[flow] (m2) -- (m21);
     \draw[flow] (m3) -- (m31);
     \draw[flow] (m4) -- (m41);
-  \end{tikzpicture}
+  \end{tikzpicture}%
+  }
   \caption{Biểu đồ phân cấp chức năng (BFD) toàn diện của Hệ thống Bệnh viện An Tâm}
   \label{fig:bfd}
 \end{figure}
@@ -533,7 +734,7 @@ Quá trình phát triển phần mềm được tổ chức bài bản qua năm 
 
 \section{Danh mục Tác nhân và Tổng hợp 25 Use Case}
 
-Dựa trên kết quả khảo sát bốn nhóm người dùng chính cùng khách vãng lai, toàn bộ yêu cầu chức năng của hệ thống được chuẩn hóa thành \textbf{25 ca sử dụng (Use Case)} bao phủ trọn vẹn mọi màn hình và nghiệp vụ của hệ thống (Bảng~\ref{tab:uc-catalog}).
+Dựa trên kết quả khảo sát bốn nhóm người dùng chính, toàn bộ yêu cầu chức năng của hệ thống được chuẩn hóa thành \textbf{25 ca sử dụng (Use Case)} bao phủ trọn vẹn mọi màn hình và nghiệp vụ của hệ thống (Bảng~\ref{tab:uc-catalog}).
 
 \begin{longtable}{@{}c c p{6.2cm} p{3.2cm} c@{}}
   \caption{Danh mục tổng hợp 25 Use Case của Hệ thống Bệnh viện An Tâm} \label{tab:uc-catalog} \\
@@ -548,8 +749,8 @@ Dựa trên kết quả khảo sát bốn nhóm người dùng chính cùng khá
   \bottomrule
   \endfoot
   1 & \texttt{UC01} & Đăng nhập hệ thống (Email/Mật khẩu hoặc OTP) và Phân cổng vai trò & Bệnh nhân, Bác sĩ, Điều dưỡng, Giám đốc Bệnh viện & Trung bình \\
-  2 & \texttt{UC02} & Đăng ký tài khoản Bệnh nhân mới & Khách vãng lai & Đơn giản \\
-  3 & \texttt{UC03} & Tra cứu công khai Đội ngũ Bác sĩ, Chuyên khoa và Trung tâm Trợ giúp & Khách vãng lai, Bệnh nhân & Đơn giản \\
+  2 & \texttt{UC02} & Đăng ký tài khoản Bệnh nhân mới & Bệnh nhân & Đơn giản \\
+  3 & \texttt{UC03} & Tra cứu công khai Đội ngũ Bác sĩ, Chuyên khoa và Trung tâm Trợ giúp & Bệnh nhân & Đơn giản \\
   4 & \texttt{UC04} & Nhận, theo dõi và quản lý Thông báo hệ thống & Bệnh nhân, Bác sĩ, Điều dưỡng, Giám đốc Bệnh viện & Đơn giản \\
   5 & \texttt{UC05} & Đặt lịch khám 3 luồng theo Buổi (Sáng/Chiều), Xác thực BHYT và Cấp Số thứ tự & Bệnh nhân & Phức tạp \\
   6 & \texttt{UC06} & Theo dõi Số thứ tự trực tiếp, Đổi lịch và Hủy lịch hẹn (giữ nguyên STT) & Bệnh nhân & Trung bình \\
@@ -577,47 +778,67 @@ Dựa trên kết quả khảo sát bốn nhóm người dùng chính cùng khá
 
 \section{Hệ thống Biểu đồ Use Case}
 
+\subsection{Phân loại Business Use Case và System Use Case}
+
+Để phân tách rõ giữa quy trình vận hành thực tế của bệnh viện và phạm vi chức năng của phần mềm cần xây dựng, Bảng~\ref{tab:buc-vs-suc} đối chiếu hai loại biểu đồ Use Case được sử dụng trong báo cáo (từ Hình~\ref{fig:business-worker-uc} chuyển sang Hình~\ref{fig:uc-overview}):
+
+\begin{table}[H]
+  \centering
+  \caption{Phân loại và so sánh Business Use Case với System Use Case}
+  \label{tab:buc-vs-suc}
+  \footnotesize
+  \begin{tabularx}{\textwidth}{@{}p{3.0cm} X X@{}}
+    \toprule
+    \textbf{Tiêu chí} & \textbf{Business Use Case (Nghiệp vụ)} & \textbf{System Use Case (Hệ thống phần mềm)} \\
+    \midrule
+    \textbf{Góc nhìn \& Mục đích} & Mô hình hóa quy trình vận hành của tổ chức (gồm cả thao tác phần mềm lẫn thủ công). & Mô hình hóa chức năng cụ thể của hệ thống phần mềm cần xây dựng. \\
+    \textbf{Khung ranh giới} & Ranh giới tổ chức / nghiệp vụ bệnh viện. & Ranh giới hệ thống phần mềm (Website / Web App). \\
+    \textbf{Ký hiệu Use Case} & Hình elip \textbf{có gạch chéo} (Business Use Case). & Hình elip \textbf{trơn, không gạch chéo} (System Use Case). \\
+    \textbf{Nhân sự nội bộ} & Đặt \textbf{BÊN TRONG} khung với vai trò \texttt{«business worker»} (Bác sĩ LS, Bác sĩ CLS, KTV XN, Điều dưỡng). & Đưa ra \textbf{BÊN NGOÀI} khung phần mềm làm \texttt{Actor} chuẩn (ngang hàng với Bệnh nhân). \\
+    \textbf{Mức độ chi tiết} & Mức quy trình tổng thể (chuyển đổi 3 bước: tách thao tác thủ công ngoài đời thực $\rightarrow$ đưa \texttt{«worker»} dùng phần mềm ra làm Actor $\rightarrow$ chuẩn hóa \texttt{«CRUD»}/\texttt{«Report»}, \texttt{«include»}/\texttt{«extend»}). & Mức ca sử dụng phần mềm cụ thể: Đăng nhập/Đăng ký, \texttt{«CRUD»} danh mục, \texttt{«Report»} thống kê, quan hệ \texttt{«include»}/\texttt{«extend»} (Actor chỉ nối vào Use Case cha). \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
 \subsection{Biểu đồ Use Case tổng quan toàn hệ thống}
 
-Biểu đồ Use Case tổng quan (Hình~\ref{fig:uc-overview}) thể hiện biên hệ thống, năm tác nhân chính và mối quan hệ kế thừa từ \textit{Khách vãng lai} sang \textit{Bệnh nhân}.
+Biểu đồ Use Case tổng quan (Hình~\ref{fig:uc-overview}) thể hiện biên hệ thống và bốn tác nhân chính (\textit{Bệnh nhân} gộp chung cả vai trò tra cứu/đăng ký công khai trước khi đăng nhập).
 
 \begin{figure}[H]
   \centering
   \resizebox{\textwidth}{!}{%
   \begin{tikzpicture}
-    \umlframe{-7.4,5.2}{7.4,-5.0}{\textbf{uc} Hệ thống Quản lý Bệnh viện \& Cổng Sức khỏe An Tâm}
+    \umlframe{-8.6,6.4}{8.6,-6.2}{\textbf{uc} Hệ thống Quản lý Bệnh viện \& Cổng Sức khỏe An Tâm}
 
-    \umlactor{guest}{-9.2,3.1}{Khách vãng lai}
-    \umlactor{pat}{-9.2,-0.3}{Bệnh nhân}
-    \umlactor{doc}{-9.2,-3.6}{Bác sĩ}
-    \draw[umlinherit] (-9.2,0.75) -- (-9.2,1.95);
+    \umlactor{pat}{-10.6,1.3}{Bệnh nhân}
+    \umlactor{doc}{-10.6,-3.9}{Bác sĩ}
 
-    \umlactor{nur}{9.2,1.6}{Điều dưỡng}
-    \umlactor{adm}{9.2,-2.7}{Giám đốc BV}
+    \umlactor{nur}{10.6,2.0}{Điều dưỡng}
+    \umlactor{adm}{10.6,-3.5}{Giám đốc BV}
 
-    \node[umlusecase, minimum width=4.8cm] (ucAuth) at (0,3.85) {Đăng nhập, Xác thực OTP,\\Đăng ký \& Tra cứu công khai};
-    \node[umlusecase, minimum width=4.6cm] (ucBook) at (-3.5,2.0) {Đặt lịch khám 3 luồng,\\Xác thực BHYT \& Cấp STT};
-    \node[umlusecase, minimum width=4.6cm] (ucProf) at (-3.5,0.2) {Hồ sơ sức khỏe, Bệnh án\\ký số \& Lịch nhắc thuốc};
-    \node[umlusecase, minimum width=4.6cm] (ucPay)  at (-3.5,-1.6) {Thanh toán QR, Hóa đơn điện tử\\\& Đánh giá dịch vụ};
-    \node[umlusecase, minimum width=4.6cm] (ucExam) at (-3.5,-3.55) {Hàng đợi, Khám bệnh, Chặn dị ứng,\\Chỉ định CLS \& Ký số bệnh án};
+    \node[umlusecase, minimum width=5.0cm] (ucAuth) at (0,4.7) {Đăng nhập, Xác thực OTP,\\Đăng ký \& Tra cứu công khai};
+    \node[umlusecase, minimum width=4.6cm] (ucBook) at (-4.3,2.5) {Đặt lịch khám 3 luồng,\\Xác thực BHYT \& Cấp STT};
+    \node[umlusecase, minimum width=4.6cm] (ucProf) at (-4.3,0.3) {Hồ sơ sức khỏe, Bệnh án\\ký số \& Lịch nhắc thuốc};
+    \node[umlusecase, minimum width=4.6cm] (ucPay)  at (-4.3,-1.9) {Thanh toán QR, Hóa đơn điện tử\\\& Đánh giá dịch vụ};
+    \node[umlusecase, minimum width=4.6cm] (ucExam) at (-4.3,-4.3) {Hàng đợi, Khám bệnh, Chặn dị ứng,\\Chỉ định CLS \& Ký số bệnh án};
 
-    \node[umlusecase, minimum width=4.6cm] (ucRec)  at (3.5,2.2) {Tiếp đón mã QR, Khám trực tiếp\\\& Sàng lọc sinh hiệu};
-    \node[umlusecase, minimum width=4.6cm] (ucCls)  at (3.5,0.4) {Theo dõi CLS, Xem phim PACS\\\& Thực hiện Y lệnh};
-    \node[umlusecase, minimum width=4.6cm] (ucCash) at (3.5,-1.45) {Thu ngân, Cấp phát thuốc\\\& Điều phối 200 Giường bệnh};
-    \node[umlusecase, minimum width=4.6cm] (ucDash) at (3.5,-3.45) {Bảng điều khiển KPI, Quản trị\\Khoa/Nhân sự/Hạ tầng \& Báo cáo};
+    \node[umlusecase, minimum width=4.6cm] (ucRec)  at (4.3,2.5) {Tiếp đón mã QR, Khám trực tiếp\\\& Sàng lọc sinh hiệu};
+    \node[umlusecase, minimum width=4.6cm] (ucCls)  at (4.3,0.3) {Theo dõi CLS, Xem phim PACS\\\& Thực hiện Y lệnh};
+    \node[umlusecase, minimum width=4.6cm] (ucCash) at (4.3,-1.9) {Thu ngân, Cấp phát thuốc\\\& Điều phối 200 Giường bệnh};
+    \node[umlusecase, minimum width=4.6cm] (ucDash) at (4.3,-4.3) {«Report» Bảng điều khiển KPI,\\«CRUD» Khoa/Nhân sự \& Xuất CSV};
 
-    \draw[umlassoc] (guest.east) -- (ucAuth.west);
+    \draw[umlassoc] (pat.north east) -- (-7.8,4.7) -- (ucAuth.west);
     \draw[umlassoc] (pat.east) -- (ucBook.west);
     \draw[umlassoc] (pat.east) -- (ucProf.west);
     \draw[umlassoc] (pat.east) -- (ucPay.west);
     \draw[umlassoc] (doc.east) -- (ucExam.west);
-    \draw[umlassoc] (doc.north east) -- (ucAuth.south west);
+    \draw[umlassoc] (doc.north east) -- (-7.8,4.3) -- (ucAuth.south west);
 
     \draw[umlassoc] (nur.west) -- (ucRec.east);
     \draw[umlassoc] (nur.west) -- (ucCls.east);
     \draw[umlassoc] (nur.west) -- (ucCash.east);
     \draw[umlassoc] (adm.west) -- (ucDash.east);
-    \draw[umlassoc] (adm.north west) -- (ucAuth.south east);
+    \draw[umlassoc] (adm.north west) -- (7.8,4.5) -- (ucAuth.east);
   \end{tikzpicture}%
   }
   \caption{Biểu đồ Use Case tổng quan toàn hệ thống}
@@ -632,30 +853,30 @@ Các mối quan hệ bắt buộc («include») và mở rộng có điều ki�
   \centering
   \resizebox{\textwidth}{!}{%
   \begin{tikzpicture}
-    \umlframe{-4.2,3.5}{7.1,-3.5}{\textbf{uc} Phân hệ Cổng Bệnh nhân (UC05 -- UC10)}
-    \umlactor{p}{-5.8,0}{Bệnh nhân}
+    \umlframe{-5.0,5.2}{8.8,-5.1}{\textbf{uc} Phân hệ Cổng Bệnh nhân (UC05 -- UC10)}
+    \umlactor{p}{-6.7,0}{Bệnh nhân}
 
-    \node[umlusecase] (b1) at (-1.5,2.2) {Đặt lịch khám\\3 luồng (UC05)};
-    \node[umlusecase] (b2) at (-1.5,0.75) {Theo dõi Lịch hẹn\\\& Số thứ tự (UC06)};
-    \node[umlusecase] (b3) at (-1.5,-0.75) {Quản lý Hồ sơ\\sức khỏe (UC07)};
-    \node[umlusecase] (b4) at (-1.5,-2.25) {Xem Bệnh án ký số\\\& Thanh toán (UC08, 09)};
+    \node[umlusecase] (b1) at (-2.2,3.1) {Đặt lịch khám\\3 luồng (UC05)};
+    \node[umlusecase] (b2) at (-2.2,1.0) {Theo dõi Lịch hẹn\\\& Số thứ tự (UC06)};
+    \node[umlusecase] (b3) at (-2.2,-1.1) {Quản lý Hồ sơ\\sức khỏe (UC07)};
+    \node[umlusecase] (b4) at (-2.2,-3.2) {Xem Bệnh án ký số\\\& Thanh toán (UC08, 09)};
 
-    \node[umlusecase] (b1a) at (4.5,2.5) {Xác thực thẻ BHYT\\\& Khóa cấp STT};
-    \node[umlusecase] (b2a) at (4.5,1.1) {Đổi lịch / Hủy lịch\\(giữ nguyên STT)};
-    \node[umlusecase] (b4a) at (4.5,-0.25) {Xem phiếu kết quả CLS\\\& Phim chụp DICOM};
-    \node[umlusecase] (b4b) at (4.5,-1.55) {Quét mã QR \& Xem\\Hóa đơn điện tử};
-    \node[umlusecase] (b4c) at (4.5,-2.8) {Đánh giá chất lượng\\sau khám (UC10)};
+    \node[umlusecase] (b1a) at (5.7,3.7) {Xác thực thẻ BHYT\\\& Khóa cấp STT};
+    \node[umlusecase] (b2a) at (5.7,1.85) {Đổi lịch / Hủy lịch\\(giữ nguyên STT)};
+    \node[umlusecase] (b4a) at (5.7,0.0) {Xem phiếu kết quả CLS\\\& Phim chụp DICOM};
+    \node[umlusecase] (b4b) at (5.7,-1.95) {Quét mã QR \& Xem\\Hóa đơn điện tử};
+    \node[umlusecase] (b4c) at (5.7,-3.85) {Đánh giá chất lượng\\sau khám (UC10)};
 
     \draw[umlassoc] (p.east) -- (b1.west);
     \draw[umlassoc] (p.east) -- (b2.west);
     \draw[umlassoc] (p.east) -- (b3.west);
     \draw[umlassoc] (p.east) -- (b4.west);
 
-    \draw[umldep] (b1.east) -- node[above, font=\scriptsize\itshape] {«include»} (b1a.west);
-    \draw[umldep] (b2a.west) -- node[above, font=\scriptsize\itshape] {«extend»} (b2.east);
-    \draw[umldep] (b4a.west) -- node[above, font=\scriptsize\itshape, sloped] {«extend»} (b4.north east);
-    \draw[umldep] (b4b.west) -- node[above, font=\scriptsize\itshape] {«extend»} (b4.east);
-    \draw[umldep] (b4c.west) -- node[below, font=\scriptsize\itshape, sloped] {«extend»} (b4.south east);
+    \draw[umldep] (b1.east) -- node[above, font=\scriptsize\itshape, sloped, fill=white, inner sep=1.5pt] {«include»} (b1a.west);
+    \draw[umldep] (b2a.west) -- node[above, font=\scriptsize\itshape, sloped, fill=white, inner sep=1.5pt] {«extend»} (b2.east);
+    \draw[umldep] (b4a.west) -- node[above, font=\scriptsize\itshape, sloped, fill=white, inner sep=1.5pt] {«extend»} (b4.north east);
+    \draw[umldep] (b4b.west) -- node[above, font=\scriptsize\itshape, sloped, fill=white, inner sep=1.5pt] {«extend»} (b4.east);
+    \draw[umldep] (b4c.west) -- node[below, font=\scriptsize\itshape, sloped, fill=white, inner sep=1.5pt] {«extend»} (b4.south east);
   \end{tikzpicture}%
   }
   \caption{Biểu đồ Use Case phân rã mức 2: Cổng Bệnh nhân}
@@ -666,28 +887,28 @@ Các mối quan hệ bắt buộc («include») và mở rộng có điều ki�
   \centering
   \resizebox{\textwidth}{!}{%
   \begin{tikzpicture}
-    \umlframe{-4.2,3.4}{7.1,-3.4}{\textbf{uc} Phân hệ Cổng Điều dưỡng \& Thu ngân (UC11 -- UC16)}
-    \umlactor{n}{-5.8,0}{Điều dưỡng}
+    \umlframe{-5.0,5.0}{8.8,-4.5}{\textbf{uc} Phân hệ Cổng Điều dưỡng \& Thu ngân (UC11 -- UC16)}
+    \umlactor{n}{-6.7,0}{Điều dưỡng}
 
-    \node[umlusecase] (n1) at (-1.5,2.2) {Tiếp đón mã QR \&\\Khám trực tiếp (UC11)};
-    \node[umlusecase] (n2) at (-1.5,0.75) {Theo dõi CLS \& Thực\\hiện Y lệnh (UC13, 14)};
-    \node[umlusecase] (n3) at (-1.5,-0.75) {Đối soát Thu ngân\\nguyên tử (UC15)};
-    \node[umlusecase] (n4) at (-1.5,-2.25) {Điều phối Giường\\nội trú (UC16)};
+    \node[umlusecase] (n1) at (-2.2,3.0) {Tiếp đón mã QR \&\\Khám trực tiếp (UC11)};
+    \node[umlusecase] (n2) at (-2.2,1.0) {Theo dõi CLS \& Thực\\hiện Y lệnh (UC13, 14)};
+    \node[umlusecase] (n3) at (-2.2,-1.0) {Đối soát Thu ngân\\nguyên tử (UC15)};
+    \node[umlusecase] (n4) at (-2.2,-3.0) {Điều phối Giường\\nội trú (UC16)};
 
-    \node[umlusecase] (n1a) at (4.5,2.5) {Đo sinh hiệu sàng lọc\\\& Tính BMI (UC12)};
-    \node[umlusecase] (n1b) at (4.5,1.05) {Điều phối sang phòng\\khám ít tải};
-    \node[umlusecase] (n3a) at (4.5,-0.45) {Mở khóa đơn thuốc\\\& Trừ tồn kho dược};
-    \node[umlusecase] (n4a) at (4.5,-2.1) {Xếp giường, Chuyển\\giường \& Xuất viện};
+    \node[umlusecase] (n1a) at (5.7,3.3) {Đo sinh hiệu sàng lọc\\\& Tính BMI (UC12)};
+    \node[umlusecase] (n1b) at (5.7,1.2) {Điều phối sang phòng\\khám ít tải};
+    \node[umlusecase] (n3a) at (5.7,-1.0) {Mở khóa đơn thuốc\\\& Trừ tồn kho dược};
+    \node[umlusecase] (n4a) at (5.7,-3.1) {Xếp giường, Chuyển\\giường \& Xuất viện};
 
     \draw[umlassoc] (n.east) -- (n1.west);
     \draw[umlassoc] (n.east) -- (n2.west);
     \draw[umlassoc] (n.east) -- (n3.west);
     \draw[umlassoc] (n.east) -- (n4.west);
 
-    \draw[umldep] (n1.east) -- node[above, font=\scriptsize\itshape] {«include»} (n1a.west);
-    \draw[umldep] (n1b.west) -- node[below, font=\scriptsize\itshape, sloped] {«extend»} (n1.south east);
-    \draw[umldep] (n3.east) -- node[above, font=\scriptsize\itshape] {«include»} (n3a.west);
-    \draw[umldep] (n4a.west) -- node[above, font=\scriptsize\itshape] {«extend»} (n4.east);
+    \draw[umldep] (n1.east) -- node[above, font=\scriptsize\itshape, sloped, fill=white, inner sep=1.5pt] {«include»} (n1a.west);
+    \draw[umldep] (n1b.west) -- node[above, font=\scriptsize\itshape, sloped, fill=white, inner sep=1.5pt] {«extend»} (n1.south east);
+    \draw[umldep] (n3.east) -- node[above, font=\scriptsize\itshape, fill=white, inner sep=1.5pt] {«include»} (n3a.west);
+    \draw[umldep] (n4a.west) -- node[above, font=\scriptsize\itshape, fill=white, inner sep=1.5pt] {«extend»} (n4.east);
   \end{tikzpicture}%
   }
   \caption{Biểu đồ Use Case phân rã mức 2: Cổng Điều dưỡng và Thu ngân}
@@ -698,26 +919,26 @@ Các mối quan hệ bắt buộc («include») và mở rộng có điều ki�
   \centering
   \resizebox{\textwidth}{!}{%
   \begin{tikzpicture}
-    \umlframe{-4.2,3.2}{7.1,-3.2}{\textbf{uc} Phân hệ Cổng Bác sĩ (UC17 -- UC21)}
-    \umlactor{d}{-5.8,0}{Bác sĩ}
+    \umlframe{-5.0,4.8}{8.8,-4.5}{\textbf{uc} Phân hệ Cổng Bác sĩ (UC17 -- UC21)}
+    \umlactor{d}{-6.7,0}{Bác sĩ}
 
-    \node[umlusecase] (d1) at (-1.5,1.95) {Quản lý Hàng đợi\\\& Gọi số STT (UC17)};
-    \node[umlusecase] (d2) at (-1.5,0.0) {Khám bệnh mã ICD-10\\\& Kê đơn thuốc (UC18, 19)};
-    \node[umlusecase] (d3) at (-1.5,-1.95) {Quản lý Lịch làm\\việc cá nhân (UC21)};
+    \node[umlusecase] (d1) at (-2.2,2.7) {Quản lý Hàng đợi\\\& Gọi số STT (UC17)};
+    \node[umlusecase] (d2) at (-2.2,0.0) {Khám bệnh mã ICD-10\\\& Kê đơn thuốc (UC18, 19)};
+    \node[umlusecase] (d3) at (-2.2,-2.7) {Quản lý Lịch làm\\việc cá nhân (UC21)};
 
-    \node[umlusecase] (d2a) at (4.5,2.3) {Đối chiếu Cảnh báo /\\Chặn dị ứng thuốc};
-    \node[umlusecase] (d2b) at (4.5,0.85) {Ký số Bệnh án \& Tách\\2 hóa đơn BHYT (UC20)};
-    \node[umlusecase] (d2c) at (4.5,-0.65) {Chỉ định CLS, Xem phiếu\\\& Phim DICOM PACS};
-    \node[umlusecase] (d2d) at (4.5,-2.15) {Hẹn tái khám / Chỉ\\định nhập viện};
+    \node[umlusecase] (d2a) at (5.7,3.15) {Đối chiếu Cảnh báo /\\Chặn dị ứng thuốc};
+    \node[umlusecase] (d2b) at (5.7,1.05) {Ký số Bệnh án \& Tách\\2 hóa đơn BHYT (UC20)};
+    \node[umlusecase] (d2c) at (5.7,-1.05) {Chỉ định CLS, Xem phiếu\\\& Phim DICOM PACS};
+    \node[umlusecase] (d2d) at (5.7,-3.15) {Hẹn tái khám / Chỉ\\định nhập viện};
 
     \draw[umlassoc] (d.east) -- (d1.west);
     \draw[umlassoc] (d.east) -- (d2.west);
     \draw[umlassoc] (d.east) -- (d3.west);
 
-    \draw[umldep] (d2.north east) -- node[above, font=\scriptsize\itshape, sloped] {«include»} (d2a.west);
-    \draw[umldep] (d2.east) -- node[above, font=\scriptsize\itshape] {«include»} (d2b.west);
-    \draw[umldep] (d2c.west) -- node[below, font=\scriptsize\itshape] {«extend»} (d2.south east);
-    \draw[umldep] (d2d.west) -- node[below, font=\scriptsize\itshape, sloped] {«extend»} (d2.south);
+    \draw[umldep] (d2.north east) -- node[above, font=\scriptsize\itshape, sloped, fill=white, inner sep=1.5pt] {«include»} (d2a.west);
+    \draw[umldep] (d2.east) -- node[above, font=\scriptsize\itshape, sloped, fill=white, inner sep=1.5pt] {«include»} (d2b.west);
+    \draw[umldep] (d2c.west) -- node[above, font=\scriptsize\itshape, sloped, fill=white, inner sep=1.5pt] {«extend»} (d2.east);
+    \draw[umldep] (d2d.west) to[out=162,in=-28] node[below, font=\scriptsize\itshape, sloped, fill=white, inner sep=1.5pt] {«extend»} (d2.south east);
   \end{tikzpicture}%
   }
   \caption{Biểu đồ Use Case phân rã mức 2: Cổng Bác sĩ}
@@ -728,24 +949,24 @@ Các mối quan hệ bắt buộc («include») và mở rộng có điều ki�
   \centering
   \resizebox{\textwidth}{!}{%
   \begin{tikzpicture}
-    \umlframe{-4.2,2.8}{7.1,-2.8}{\textbf{uc} Phân hệ Cổng Giám đốc Bệnh viện (UC22 -- UC25)}
-    \umlactor{a}{-5.8,0}{Giám đốc BV}
+    \umlframe{-5.0,4.2}{8.8,-3.7}{\textbf{uc} Phân hệ Cổng Giám đốc Bệnh viện (UC22 -- UC25)}
+    \umlactor{a}{-6.7,0}{Giám đốc BV}
 
-    \node[umlusecase] (a1) at (-1.5,1.65) {Giám sát Bảng điều khiển\\KPI \& 7 ngày (UC22)};
-    \node[umlusecase] (a2) at (-1.5,0.0) {Quản trị Khoa, Giường,\\PACS \& Danh mục (UC23, 24)};
-    \node[umlusecase] (a3) at (-1.5,-1.65) {Tra cứu Hồ sơ\\toàn viện (UC25)};
+    \node[umlusecase] (a1) at (-2.2,2.2) {«Report» Giám sát Dashboard\\KPI \& 7 ngày (UC22)};
+    \node[umlusecase] (a2) at (-2.2,0.0) {«CRUD» Quản trị Khoa, Giường,\\PACS \& Danh mục (UC23, 24)};
+    \node[umlusecase] (a3) at (-2.2,-2.2) {Tra cứu Hồ sơ\\toàn viện (UC25)};
 
-    \node[umlusecase] (a1a) at (4.5,1.65) {Trích xuất báo cáo\\thống kê CSV};
-    \node[umlusecase] (a2a) at (4.5,0.0) {Ghi nhận Nhật ký\\quản trị hệ thống};
-    \node[umlusecase] (a3a) at (4.5,-1.65) {Xem chi tiết Bệnh án\\\& Lịch sử Hóa đơn};
+    \node[umlusecase] (a1a) at (5.7,2.2) {«Report» Trích xuất báo cáo\\thống kê CSV};
+    \node[umlusecase] (a2a) at (5.7,0.0) {Ghi nhận Nhật ký\\quản trị hệ thống};
+    \node[umlusecase] (a3a) at (5.7,-2.2) {Xem chi tiết Bệnh án\\\& Lịch sử Hóa đơn};
 
     \draw[umlassoc] (a.east) -- (a1.west);
     \draw[umlassoc] (a.east) -- (a2.west);
     \draw[umlassoc] (a.east) -- (a3.west);
 
-    \draw[umldep] (a1a.west) -- node[above, font=\scriptsize\itshape] {«extend»} (a1.east);
-    \draw[umldep] (a2.east) -- node[above, font=\scriptsize\itshape] {«include»} (a2a.west);
-    \draw[umldep] (a3a.west) -- node[above, font=\scriptsize\itshape] {«extend»} (a3.east);
+    \draw[umldep] (a1a.west) -- node[above, font=\scriptsize\itshape, fill=white, inner sep=1.5pt] {«extend»} (a1.east);
+    \draw[umldep] (a2.east) -- node[above, font=\scriptsize\itshape, fill=white, inner sep=1.5pt] {«include»} (a2a.west);
+    \draw[umldep] (a3a.west) -- node[above, font=\scriptsize\itshape, fill=white, inner sep=1.5pt] {«extend»} (a3.east);
   \end{tikzpicture}%
   }
   \caption{Biểu đồ Use Case phân rã mức 2: Cổng Giám đốc Bệnh viện}
@@ -753,6 +974,11 @@ Các mối quan hệ bắt buộc («include») và mở rộng có điều ki�
 \end{figure}
 
 \section{Đặc tả chi tiết toàn bộ 25 Use Case của hệ thống}
+
+\begingroup
+\renewcommand{\arraystretch}{1.04}
+\setlength{\intextsep}{6pt plus 2pt minus 2pt}
+\captionsetup{skip=3pt}
 
 Toàn bộ 25 ca sử dụng (\texttt{UC01} -- \texttt{UC25}) của hệ thống được đặc tả chi tiết theo năm phân nhóm dưới đây, làm cơ sở trực tiếp cho bước phân tích lớp, thiết kế giao diện và kiểm thử nghiệm thu.
 
@@ -801,9 +1027,9 @@ Toàn bộ 25 ca sử dụng (\texttt{UC01} -- \texttt{UC25}) của hệ thống
     \rowcolor{antamSoft}
     \textbf{Mã \& Tên Use Case} & \textbf{UC02 -- Đăng ký tài khoản Bệnh nhân mới} \\
     \midrule
-    \textbf{Tác nhân} & Khách vãng lai \\
+    \textbf{Tác nhân} & Bệnh nhân \\
     \textbf{Mục đích} & Cho phép người dân tự tạo tài khoản Cổng Sức khỏe trực tuyến kèm mã bệnh nhân định danh để đặt lịch và lưu trữ hồ sơ y tế lâu dài. \\
-    \textbf{Tiền điều kiện} & Khách vãng lai chưa đăng nhập và truy cập màn hình Đăng ký tài khoản. \\
+    \textbf{Tiền điều kiện} & Người dùng chưa đăng nhập và truy cập màn hình Đăng ký tài khoản. \\
     \textbf{Hậu điều kiện} & Bản ghi tài khoản (vai trò PATIENT) và hồ sơ bệnh nhân kèm mã định danh duy nhất được khởi tạo. \\
     \midrule
     \textbf{Luồng sự kiện chính} &
@@ -833,7 +1059,7 @@ Toàn bộ 25 ca sử dụng (\texttt{UC01} -- \texttt{UC25}) của hệ thống
     \rowcolor{antamSoft}
     \textbf{Mã \& Tên Use Case} & \textbf{UC03 -- Tra cứu công khai Đội ngũ Bác sĩ, Chuyên khoa và Trung tâm Trợ giúp} \\
     \midrule
-    \textbf{Tác nhân} & Khách vãng lai, Bệnh nhân \\
+    \textbf{Tác nhân} & Bệnh nhân \\
     \textbf{Mục đích} & Giúp người dân tra cứu thông tin chuyên khoa, học vị, kinh nghiệm, phí khám, trạng thái trực của bác sĩ và hướng dẫn quy trình khám trước khi đặt lịch. \\
     \textbf{Tiền điều kiện} & Người dùng truy cập trang Danh mục Bác sĩ (/doctors) hoặc Trung tâm Trợ giúp (/help). \\
     \textbf{Hậu điều kiện} & Danh sách bác sĩ phù hợp bộ lọc hoặc nội dung hướng dẫn chi tiết theo từng vai trò được hiển thị. \\
@@ -1550,6 +1776,7 @@ Toàn bộ 25 ca sử dụng (\texttt{UC01} -- \texttt{UC25}) của hệ thống
   \end{tabularx}
 \end{table}
 
+\endgroup
 
 \section{Đặc tả các yêu cầu phi chức năng}
 
@@ -1720,77 +1947,105 @@ Hình~\ref{fig:activity-full} thể hiện luồng chuyển đổi trạng thái
   \centering
   \resizebox{\textwidth}{!}{%
   \begin{tikzpicture}[every node/.style={font=\scriptsize}]
-    \umlframe{-1.8,1.1}{17.4,-8.9}{\textbf{sd} Đặt lịch khám 3 luồng, Xác thực BHYT và Khóa cấp STT}
+    \umlframe{-1.9,1.35}{19.8,-11.8}{\textbf{sd} Đặt lịch khám 3 luồng, Xác thực BHYT và Cấp số thứ tự}
 
-    \node[actor] (P) at (0,0) {Bệnh nhân};
-    \node[box, minimum width=3.2cm, font=\scriptsize\bfseries] (B) at (4.9,0) {«boundary»\\TrangDatLichKham};
-    \node[box, minimum width=3.3cm, font=\scriptsize\bfseries] (C) at (10.2,0) {«control»\\DieuKhienDatLich};
-    \node[box, minimum width=3.6cm, font=\scriptsize\bfseries] (E) at (15.2,0) {«entity»\\LichTrucBacSi / LichHen};
+    \umlseqactor{P}{0,0}{Bệnh nhân}
+    \node[box, minimum width=3.6cm, font=\scriptsize\bfseries] (B) at (5.6,0) {«boundary»\\:GD Đặt lịch khám};
+    \node[box, minimum width=3.6cm, font=\scriptsize\bfseries] (C) at (11.5,0) {«control»\\:Bộ ĐK Đặt lịch};
+    \node[box, minimum width=3.9cm, font=\scriptsize\bfseries] (E) at (17.4,0) {«entity»\\:Lịch trực \& Lịch hẹn};
 
-    \foreach \x in {0,4.9,10.2,15.2} {
-      \draw[dashed, thick, inkMuted] (\x,-0.48) -- (\x,-8.6);
+    \foreach \x in {0,5.6,11.5,17.4} {
+      \draw[dashed, thick, inkMuted] (\x,-0.65) -- (\x,-11.45);
     }
-    \umlactbar{4.9}{-0.95}{-8.2}
-    \umlactbar{10.2}{-1.50}{-7.9}
-    \umlactbar{15.2}{-3.55}{-7.4}
 
-    \draw[flow] (0,-1.10) -- node[above, fill=white, inner sep=1.2pt] {1. Chọn luồng đặt (Khoa / Bác sĩ / Ngày)} (4.79,-1.10);
-    \draw[flow] (5.01,-1.65) -- node[above, fill=white, inner sep=1.2pt] {2. Tra cứu ca trực trống} (10.09,-1.65);
-    \draw[dashflow] (10.09,-2.25) -- node[above, fill=white, inner sep=1.2pt] {3. Trả danh sách bác sĩ \& buổi trống} (5.01,-2.25);
-    \draw[flow] (0,-2.85) -- node[above, fill=white, inner sep=1.2pt] {4. Chọn buổi, nhập BHYT \& Xác nhận} (4.79,-2.85);
-    \draw[flow] (5.01,-3.35) -- node[above, fill=white, inner sep=1.2pt] {5. taoLichHen(duLieu)} (10.09,-3.35);
-    \draw[flow] (10.31,-3.85) -- node[above, fill=white, inner sep=1.2pt] {6. Khóa dòng FOR UPDATE} (15.09,-3.85);
+    % Phase 1: Tra cuu ca truc trong
+    \umlactbar{5.6}{-1.10}{-4.05}
+    \umlactbar{11.5}{-1.55}{-3.60}
+    \umlactbar{17.4}{-2.00}{-2.85}
 
-    \draw[draw=antamBorder, thick] (-1.2,-4.25) rectangle (16.8,-8.35);
-    \node[fill=antamSoft, draw=antamBorder, font=\scriptsize\bfseries, anchor=north west] at (-1.2,-4.25) {alt};
-    \node[font=\scriptsize\itshape, anchor=west, fill=white, inner sep=1pt] at (0.2,-4.55) {[Buổi khám đã đủ lượt hoặc trùng lịch]};
-    \draw[dashflow] (10.09,-5.25) -- node[above, fill=white, inner sep=1.2pt] {7a. Báo lỗi đầy chỗ / trùng buổi, gợi ý ca khác} (0,-5.25);
-    \draw[dashed, color=antamBorder] (-1.2,-5.65) -- (16.8,-5.65);
-    \node[font=\scriptsize\itshape, anchor=west, fill=white, inner sep=1pt] at (0.2,-5.95) {[Hợp lệ và còn suất khám]};
-    \draw[flow] (10.31,-6.55) -- node[above, fill=white, inner sep=1.2pt] {7b. Tăng STT \& lưu LichHen} (15.09,-6.55);
-    \draw[dashflow] (15.09,-7.15) -- node[above, fill=white, inner sep=1.2pt] {8. Xác nhận giao dịch} (10.31,-7.15);
-    \draw[dashflow] (10.09,-7.85) -- node[above, fill=white, inner sep=1.2pt] {9. Hiển thị phiếu hẹn kèm STT \& mã QR} (0,-7.85);
+    \draw[umlsync] (0,-1.20) -- node[above, fill=white, inner sep=1.5pt] {1: [IN] Chọn chuyên khoa, bác sĩ \& ngày} (5.49,-1.20);
+    \draw[umlsync] (5.71,-1.65) -- node[above, fill=white, inner sep=1.5pt] {2: Yêu cầu tra cứu ca trực trống} (11.39,-1.65);
+    \draw[umlsync] (11.61,-2.10) -- node[above, fill=white, inner sep=1.5pt] {3: Lấy danh sách buổi còn trống} (17.29,-2.10);
+    \draw[umlreply] (17.29,-2.75) -- node[above, fill=white, inner sep=1.5pt] {4: Danh sách ca trực} (11.61,-2.75);
+    \draw[umlreply] (11.39,-3.45) -- node[above, fill=white, inner sep=1.5pt] {5: Trả danh sách bác sĩ \& buổi} (5.71,-3.45);
+    \draw[umlreply] (5.49,-3.95) -- node[above, fill=white, inner sep=1.5pt] {6: [OUT] Hiển thị danh sách buổi trống} (0,-3.95);
+
+    % Phase 2: Dat lich & Khoa cap STT
+    \umlactbar{5.6}{-4.60}{-11.15}
+    \umlactbar{11.5}{-5.05}{-10.70}
+    \umlactbar{17.4}{-5.50}{-6.30}
+
+    \draw[umlsync] (0,-4.70) -- node[above, fill=white, inner sep=1.5pt] {7: [IN] Chọn buổi, nhập BHYT \& xác nhận} (5.49,-4.70);
+    \draw[umlsync] (5.71,-5.15) -- node[above, fill=white, inner sep=1.5pt] {8: Kiểm tra suất khám \& tạo lịch hẹn} (11.39,-5.15);
+    \draw[umlsync] (11.61,-5.60) -- node[above, fill=white, inner sep=1.5pt] {9: Khóa suất khám \& kiểm tra trùng} (17.29,-5.60);
+    \draw[umlreply] (17.29,-6.20) -- node[above, fill=white, inner sep=1.5pt] {10: Kết quả kiểm tra suất} (11.61,-6.20);
+
+    \umlfragment{-1.4,-6.55}{19.2,-11.35}{alt}
+    \node[font=\scriptsize\itshape, anchor=west, fill=white, inner sep=1.5pt] at (0.1,-6.85) {[Buổi khám đã đủ lượt hoặc trùng lịch]};
+    \draw[umlreply] (11.39,-7.50) -- node[above, fill=white, inner sep=1.5pt] {11a: Báo hết suất / trùng buổi} (5.71,-7.50);
+    \draw[umlreply] (5.49,-8.05) -- node[above, fill=white, inner sep=1.5pt] {12a: [OUT] Thông báo lỗi \& gợi ý ca khác} (0,-8.05);
+
+    \draw[dashed, thick, color=antamBorder] (-1.4,-8.40) -- (19.2,-8.40);
+    \node[font=\scriptsize\itshape, anchor=west, fill=white, inner sep=1.5pt] at (0.1,-8.70) {[Hợp lệ và còn suất khám]};
+    \umlactbar{17.4}{-9.10}{-9.95}
+    \draw[umlsync] (11.61,-9.20) -- node[above, fill=white, inner sep=1.5pt] {11b: Cấp STT mới \& lưu lịch hẹn} (17.29,-9.20);
+    \draw[umlreply] (17.29,-9.85) -- node[above, fill=white, inner sep=1.5pt] {12b: Xác nhận lưu thành công} (11.61,-9.85);
+    \draw[umlreply] (11.39,-10.55) -- node[above, fill=white, inner sep=1.5pt] {13: Trả thông tin STT \& mã QR} (5.71,-10.55);
+    \draw[umlreply] (5.49,-11.05) -- node[above, fill=white, inner sep=1.5pt] {14: [OUT] Hiển thị phiếu hẹn \& mã QR} (0,-11.05);
   \end{tikzpicture}%
   }
   \caption{Biểu đồ tuần tự nghiệp vụ Đặt lịch khám và Cấp số thứ tự}
   \label{fig:seq-book}
 \end{figure}
 
-\subsection{Biểu đồ tuần tự: Chỉ định Cận lâm sàng và Tự động trả phim PACS sau 5 giây}
+\subsection{Biểu đồ tuần tự: Chỉ định Cận lâm sàng và Trả kết quả / phim PACS}
 
-Hình~\ref{fig:seq-cls} mô tả luồng xử lý khi Bác sĩ gửi chỉ định xét nghiệm hoặc chẩn đoán hình ảnh (X-Quang, CT, MRI, Siêu âm): hệ thống tự động mô phỏng Kỹ thuật viên Hình ảnh y học thực hiện, đồng bộ phim DICOM lên cụm Orthanc PACS -- MinIO/S3 và xuất phiếu kết quả chuẩn sau 5 giây.
+Hình~\ref{fig:seq-cls} mô tả luồng xử lý khi Bác sĩ gửi chỉ định xét nghiệm hoặc chẩn đoán hình ảnh (X-Quang, CT, MRI, Siêu âm): hệ thống ghi nhận phiếu chỉ định chuyển tới phòng Cận lâm sàng, tiếp nhận kết quả cùng phim DICOM đồng bộ lên cụm Orthanc PACS -- MinIO/S3 và tự động cập nhật phiếu kết quả chuẩn về màn hình khám của Bác sĩ.
 
 \begin{figure}[H]
   \centering
   \resizebox{\textwidth}{!}{%
   \begin{tikzpicture}[every node/.style={font=\scriptsize}]
-    \umlframe{-1.8,1.1}{17.6,-8.0}{\textbf{sd} Chỉ định Cận lâm sàng, Mô phỏng KTV 5 giây và Trả phim DICOM PACS}
+    \umlframe{-1.9,1.35}{20.2,-10.3}{\textbf{sd} Chỉ định Cận lâm sàng và Trả kết quả / phim PACS}
 
-    \node[actor] (doc) at (0,0) {Bác sĩ};
-    \node[box, minimum width=3.3cm, font=\scriptsize\bfseries] (fe)  at (4.9,0) {«boundary»\\TrangKhamBenhKeDon};
-    \node[box, minimum width=3.4cm, font=\scriptsize\bfseries] (svc) at (10.2,0) {«control»\\DieuKhienPacsLuuTru};
-    \node[box, minimum width=3.6cm, font=\scriptsize\bfseries] (db)  at (15.4,0) {«entity»\\CaChupPacs / TepLuuTru};
+    \umlseqactor{doc}{0,0}{Bác sĩ}
+    \node[box, minimum width=3.6cm, font=\scriptsize\bfseries] (fe)  at (5.4,0) {«boundary»\\:GD Khám bệnh \& CLS};
+    \node[box, minimum width=3.7cm, font=\scriptsize\bfseries] (svc) at (11.0,0) {«control»\\:Bộ ĐK Cận lâm sàng};
+    \node[box, minimum width=3.9cm, font=\scriptsize\bfseries] (db)  at (17.8,0) {«entity»\\:Ca chụp PACS \& Kho tệp};
 
-    \foreach \x in {0,4.9,10.2,15.4} {
-      \draw[dashed, thick, inkMuted] (\x,-0.48) -- (\x,-7.7);
+    \foreach \x in {0,5.4,11.0,17.8} {
+      \draw[dashed, thick, inkMuted] (\x,-0.65) -- (\x,-9.95);
     }
-    \umlactbar{4.9}{-0.95}{-7.3}
-    \umlactbar{10.2}{-1.50}{-6.9}
-    \umlactbar{15.4}{-2.10}{-6.3}
 
-    \draw[flow] (0,-1.10) -- node[above, fill=white, inner sep=1.2pt] {1. Chọn XN / X-Quang / CT / MRI} (4.79,-1.10);
-    \draw[flow] (5.01,-1.70) -- node[above, fill=white, inner sep=1.2pt] {2. Gửi phiếu chỉ định CLS} (10.09,-1.70);
-    \draw[flow] (10.31,-2.30) -- node[above, fill=white, inner sep=1.2pt] {3. Lưu chỉ định chờ (HoSoBenhAn)} (15.29,-2.30);
-    \draw[dashflow] (10.09,-2.95) -- node[above, fill=white, inner sep=1.2pt] {4. Bật thanh đếm ngược 5 giây} (5.01,-2.95);
+    \umlactbar{5.4}{-1.10}{-3.90}
+    \umlactbar{11.0}{-1.55}{-9.20}
+    \umlactbar{17.8}{-2.00}{-2.85}
 
-    \draw[flow] (10.31,-3.65) -- ++(1.3,0) -- ++(0,-0.75) node[right,pos=0.5,fill=white,inner sep=1.5pt,align=left] {5. Mô phỏng KTV (5s)\\sinh phiếu \& phim} -- (10.31,-4.40);
-    \draw[flow] (10.31,-5.10) -- node[above, fill=white, inner sep=1.2pt] {6. Lưu CaChupPacs \& TepLuuTru} (15.29,-5.10);
-    \draw[flow] (10.31,-5.80) -- node[above, fill=white, inner sep=1.2pt] {7. Cập nhật kết quả \& gửi ThongBao} (15.29,-5.80);
-    \draw[dashflow] (10.09,-6.50) -- node[above, fill=white, inner sep=1.2pt] {8. Tự làm mới Phiếu KQ \& Phim DICOM} (5.01,-6.50);
-    \draw[dashflow] (4.79,-7.15) -- node[above, fill=white, inner sep=1.2pt] {9. Mở Phiếu KQ / Trình xem DICOM} (0,-7.15);
+    \draw[umlsync] (0,-1.20) -- node[above, fill=white, inner sep=1.5pt] {1: [IN] Chọn dịch vụ XN / X-Quang / CT / MRI} (5.29,-1.20);
+    \draw[umlsync] (5.51,-1.65) -- node[above, fill=white, inner sep=1.5pt] {2: Gửi phiếu chỉ định cận lâm sàng} (10.89,-1.65);
+    \draw[umlsync] (11.11,-2.10) -- node[above, fill=white, inner sep=1.5pt] {3: Lưu phiếu chỉ định trạng thái chờ} (17.69,-2.10);
+    \draw[umlreply] (17.69,-2.75) -- node[above, fill=white, inner sep=1.5pt] {4: Mã phiếu chỉ định} (11.11,-2.75);
+    \draw[umlreply] (10.89,-3.35) -- node[above, fill=white, inner sep=1.5pt] {5: Chuyển phiếu tới phòng CLS} (5.51,-3.35);
+    \draw[umlreply] (5.29,-3.80) -- node[above, fill=white, inner sep=1.5pt] {6: [OUT] Hiển thị trạng thái Chờ kết quả} (0,-3.80);
+
+    % Self-call with nested execution specification
+    \umlactbar{11.12}{-4.30}{-5.35}
+    \draw[umlsync] (11.11,-4.40) -- ++(1.15,0) -- ++(0,-0.80) node[right,pos=0.5,fill=white,inner sep=1.8pt,align=left] {7: Tiếp nhận kết quả CLS\\\& đồng bộ phim DICOM} -- (11.23,-5.20);
+
+    \umlactbar{17.8}{-5.75}{-6.60}
+    \draw[umlsync] (11.11,-5.85) -- node[above, fill=white, inner sep=1.5pt] {8: Lưu ca chụp PACS \& tệp ảnh MinIO} (17.69,-5.85);
+    \draw[umlreply] (17.69,-6.50) -- node[above, fill=white, inner sep=1.5pt] {9: Xác nhận lưu trữ thành công} (11.11,-6.50);
+
+    \umlactbar{17.8}{-7.05}{-7.90}
+    \draw[umlsync] (11.11,-7.15) -- node[above, fill=white, inner sep=1.5pt] {10: Cập nhật kết quả \& tạo thông báo} (17.69,-7.15);
+    \draw[umlreply] (17.69,-7.80) -- node[above, fill=white, inner sep=1.5pt] {11: Xác nhận hoàn tất} (11.11,-7.80);
+
+    \umlactbar{5.4}{-8.40}{-9.60}
+    \draw[umlreply] (10.89,-8.55) -- node[above, fill=white, inner sep=1.5pt] {12: Tự động nạp Phiếu KQ \& Phim DICOM} (5.51,-8.55);
+    \draw[umlreply] (5.29,-9.45) -- node[above, fill=white, inner sep=1.5pt] {13: [OUT] Mở Phiếu KQ / Trình xem phim} (0,-9.45);
   \end{tikzpicture}%
   }
-  \caption{Biểu đồ tuần tự luồng chỉ định và tự động trả kết quả Cận lâm sàng}
+  \caption{Biểu đồ tuần tự luồng chỉ định và trả kết quả Cận lâm sàng}
   \label{fig:seq-cls}
 \end{figure}
 
@@ -1800,34 +2055,52 @@ Hình~\ref{fig:seq-cls} mô tả luồng xử lý khi Bác sĩ gửi chỉ đị
   \centering
   \resizebox{\textwidth}{!}{%
   \begin{tikzpicture}[every node/.style={font=\scriptsize}]
-    \umlframe{-1.8,1.1}{17.6,-8.6}{\textbf{sd} Khám lâm sàng, Chặn dị ứng thuốc và Ký số công bố bệnh án}
+    \umlframe{-1.9,1.35}{19.8,-11.5}{\textbf{sd} Khám lâm sàng, Chặn dị ứng thuốc và Ký số công bố bệnh án}
 
-    \node[actor] (D) at (0,0) {Bác sĩ};
-    \node[box, minimum width=3.3cm, font=\scriptsize\bfseries] (B) at (4.9,0) {«boundary»\\TrangKhamBenhKeDon};
-    \node[box, minimum width=3.4cm, font=\scriptsize\bfseries] (C) at (10.2,0) {«control»\\DieuKhienKhamBenh};
-    \node[box, minimum width=3.6cm, font=\scriptsize\bfseries] (E) at (15.4,0) {«entity»\\HoSoBenhAn / HoaDon};
+    \umlseqactor{D}{0,0}{Bác sĩ}
+    \node[box, minimum width=3.6cm, font=\scriptsize\bfseries] (B) at (5.6,0) {«boundary»\\:GD Khám bệnh \& Kê đơn};
+    \node[box, minimum width=3.6cm, font=\scriptsize\bfseries] (C) at (11.5,0) {«control»\\:Bộ ĐK Khám bệnh};
+    \node[box, minimum width=3.9cm, font=\scriptsize\bfseries] (E) at (17.4,0) {«entity»\\:Hồ sơ Bệnh án \& Hóa đơn};
 
-    \foreach \x in {0,4.9,10.2,15.4} {
-      \draw[dashed, thick, inkMuted] (\x,-0.48) -- (\x,-8.3);
+    \foreach \x in {0,5.6,11.5,17.4} {
+      \draw[dashed, thick, inkMuted] (\x,-0.65) -- (\x,-11.15);
     }
-    \umlactbar{4.9}{-0.95}{-7.9}
-    \umlactbar{10.2}{-1.50}{-7.6}
-    \umlactbar{15.4}{-6.30}{-7.3}
 
-    \draw[flow] (0,-1.10) -- node[above, fill=white, inner sep=1.2pt] {1. Gọi số STT tiếp theo} (4.79,-1.10);
-    \draw[dashflow] (10.09,-1.75) -- node[above, fill=white, inner sep=1.2pt] {2. Nạp sinh hiệu, dị ứng \& lịch sử} (5.01,-1.75);
-    \draw[flow] (0,-2.40) -- node[above, fill=white, inner sep=1.2pt] {3. Nhập ICD-10 \& chọn thuốc} (4.79,-2.40);
-    \draw[flow] (5.01,-3.05) -- node[above, fill=white, inner sep=1.2pt] {4. BoKiemTraDiUng.doiChieu(thuoc)} (10.09,-3.05);
+    % Phase 1: Goi so & nap du lieu
+    \umlactbar{5.6}{-1.10}{-4.05}
+    \umlactbar{11.5}{-1.55}{-3.60}
+    \umlactbar{17.4}{-2.00}{-2.85}
 
-    \draw[draw=antamBorder, thick] (-1.2,-3.45) rectangle (12.8,-5.2);
-    \node[fill=antamSoft, draw=antamBorder, font=\scriptsize\bfseries, anchor=north west] at (-1.2,-3.45) {opt};
-    \node[font=\scriptsize\itshape, anchor=west, fill=white, inner sep=1pt] at (0.2,-3.75) {[Phát hiện thuốc trùng dị nguyên mức Nặng]};
-    \draw[dashflow] (10.09,-4.65) -- node[above, fill=white, inner sep=1.2pt] {5. Chặn kê đơn \& hiện cảnh báo đỏ đổi thuốc} (0,-4.65);
+    \draw[umlsync] (0,-1.20) -- node[above, fill=white, inner sep=1.5pt] {1: [IN] Gọi bệnh nhân STT tiếp theo} (5.49,-1.20);
+    \draw[umlsync] (5.71,-1.65) -- node[above, fill=white, inner sep=1.5pt] {2: Yêu cầu nạp hồ sơ \& sinh hiệu} (11.39,-1.65);
+    \draw[umlsync] (11.61,-2.10) -- node[above, fill=white, inner sep=1.5pt] {3: Lấy sinh hiệu, dị ứng \& bệnh sử} (17.29,-2.10);
+    \draw[umlreply] (17.29,-2.75) -- node[above, fill=white, inner sep=1.5pt] {4: Dữ liệu lâm sàng bệnh nhân} (11.61,-2.75);
+    \draw[umlreply] (11.39,-3.45) -- node[above, fill=white, inner sep=1.5pt] {5: Trả hồ sơ khám chi tiết} (5.71,-3.45);
+    \draw[umlreply] (5.49,-3.95) -- node[above, fill=white, inner sep=1.5pt] {6: [OUT] Hiển thị hồ sơ \& cảnh báo dị ứng} (0,-3.95);
 
-    \draw[flow] (0,-5.75) -- node[above, fill=white, inner sep=1.2pt] {6. Bấm Ký số \& Công bố kết quả} (4.79,-5.75);
-    \draw[flow] (5.01,-6.30) -- node[above, fill=white, inner sep=1.2pt] {7. Khóa bệnh án \& tách 2 hóa đơn} (10.09,-6.30);
-    \draw[flow] (10.31,-6.90) -- node[above, fill=white, inner sep=1.2pt] {8. Ghi HoSoBenhAn, DonThuoc, HoaDon} (15.29,-6.90);
-    \draw[dashflow] (10.09,-7.65) -- node[above, fill=white, inner sep=1.2pt] {9. Gửi ThongBao kết quả tới Bệnh nhân} (0,-7.65);
+    % Phase 2: Kiem tra di ung
+    \umlactbar{5.6}{-4.55}{-7.45}
+    \umlactbar{11.5}{-5.00}{-6.95}
+
+    \draw[umlsync] (0,-4.65) -- node[above, fill=white, inner sep=1.5pt] {7: [IN] Nhập mã ICD-10 \& chọn thuốc kê} (5.49,-4.65);
+    \draw[umlsync] (5.71,-5.10) -- node[above, fill=white, inner sep=1.5pt] {8: Đối chiếu hoạt chất với tiền sử dị ứng} (11.39,-5.10);
+
+    \umlfragment{-1.4,-5.45}{14.0,-7.65}{opt}
+    \node[font=\scriptsize\itshape, anchor=west, fill=white, inner sep=1.5pt] at (0.1,-5.75) {[Phát hiện thuốc trùng dị nguyên mức Nặng]};
+    \draw[umlreply] (11.39,-6.55) -- node[above, fill=white, inner sep=1.5pt] {9: Chặn kê đơn \& trả cảnh báo đỏ} (5.71,-6.55);
+    \draw[umlreply] (5.49,-7.25) -- node[above, fill=white, inner sep=1.5pt] {10: [OUT] Hiện cảnh báo đỏ yêu cầu đổi thuốc} (0,-7.25);
+
+    % Phase 3: Ky so & Cong bo
+    \umlactbar{5.6}{-8.10}{-10.90}
+    \umlactbar{11.5}{-8.55}{-10.45}
+    \umlactbar{17.4}{-9.00}{-9.80}
+
+    \draw[umlsync] (0,-8.20) -- node[above, fill=white, inner sep=1.5pt] {11: [IN] Nhấn Ký số \& Công bố kết quả} (5.49,-8.20);
+    \draw[umlsync] (5.71,-8.65) -- node[above, fill=white, inner sep=1.5pt] {12: Yêu cầu khóa bệnh án \& tách hóa đơn} (11.39,-8.65);
+    \draw[umlsync] (11.61,-9.10) -- node[above, fill=white, inner sep=1.5pt] {13: Lưu bệnh án ký số, đơn thuốc \& 2 hóa đơn} (17.29,-9.10);
+    \draw[umlreply] (17.29,-9.70) -- node[above, fill=white, inner sep=1.5pt] {14: Xác nhận lưu \& gửi thông báo BN} (11.61,-9.70);
+    \draw[umlreply] (11.39,-10.35) -- node[above, fill=white, inner sep=1.5pt] {15: Hoàn tất công bố bệnh án} (5.71,-10.35);
+    \draw[umlreply] (5.49,-10.80) -- node[above, fill=white, inner sep=1.5pt] {16: [OUT] Hiển thị bệnh án đã ký số} (0,-10.80);
   \end{tikzpicture}%
   }
   \caption{Biểu đồ tuần tự nghiệp vụ Khám bệnh, Chặn dị ứng và Công bố kết quả}
@@ -1840,29 +2113,41 @@ Hình~\ref{fig:seq-cls} mô tả luồng xử lý khi Bác sĩ gửi chỉ đị
   \centering
   \resizebox{\textwidth}{!}{%
   \begin{tikzpicture}[every node/.style={font=\scriptsize}]
-    \umlframe{-1.8,1.1}{17.4,-8.0}{\textbf{sd} Thanh toán viện phí / đơn thuốc và Cấp phát thuốc trừ tồn kho}
+    \umlframe{-1.9,1.35}{19.6,-10.2}{\textbf{sd} Thanh toán viện phí / đơn thuốc và Cấp phát thuốc trừ tồn kho}
 
-    \node[actor] (P) at (0,0) {Bệnh nhân};
-    \node[box, minimum width=3.4cm, font=\scriptsize\bfseries] (C) at (5.3,0) {«control»\\DieuKhienThanhToan};
-    \node[box, minimum width=3.4cm, font=\scriptsize\bfseries] (E) at (10.8,0) {«entity»\\HoaDon / DonThuoc};
-    \node[actor] (N) at (15.6,0) {Điều dưỡng};
+    \umlseqactor{P}{0,0}{Bệnh nhân}
+    \node[box, minimum width=3.7cm, font=\scriptsize\bfseries] (C) at (5.8,0) {«control»\\:Bộ ĐK Thanh toán};
+    \node[box, minimum width=3.7cm, font=\scriptsize\bfseries] (E) at (11.8,0) {«entity»\\:Hóa đơn \& Đơn thuốc};
+    \umlseqactor{N}{17.4,0}{Điều dưỡng}
 
-    \foreach \x in {0,5.3,10.8,15.6} {
-      \draw[dashed, thick, inkMuted] (\x,-0.48) -- (\x,-7.7);
+    \foreach \x in {0,5.8,11.8,17.4} {
+      \draw[dashed, thick, inkMuted] (\x,-0.65) -- (\x,-9.85);
     }
-    \umlactbar{5.3}{-0.95}{-7.3}
-    \umlactbar{10.8}{-3.55}{-7.1}
 
-    \draw[flow] (0,-1.10) -- node[above, fill=white, inner sep=1.2pt] {1. Chọn hóa đơn \& phương thức thanh toán} (5.19,-1.10);
-    \draw[dashflow] (5.19,-1.85) -- node[above, fill=white, inner sep=1.2pt] {2. Hiển thị mã QR thanh toán} (0,-1.85);
+    % Phase 1: Sinh ma VietQR
+    \umlactbar{5.8}{-1.10}{-3.30}
+    \umlactbar{11.8}{-1.55}{-2.45}
+    \draw[umlsync] (0,-1.20) -- node[above, fill=white, inner sep=1.5pt] {1: [IN] Chọn hóa đơn \& thanh toán VietQR} (5.69,-1.20);
+    \draw[umlsync] (5.91,-1.65) -- node[above, fill=white, inner sep=1.5pt] {2: Lấy chi tiết hóa đơn \& mức trừ BHYT} (11.69,-1.65);
+    \draw[umlreply] (11.69,-2.35) -- node[above, fill=white, inner sep=1.5pt] {3: Thông tin số tiền cần nộp} (5.91,-2.35);
+    \draw[umlreply] (5.69,-3.15) -- node[above, fill=white, inner sep=1.5pt] {4: [OUT] Hiển thị mã VietQR thanh toán} (0,-3.15);
 
-    \draw[flow] (15.6,-2.85) -- node[above, fill=white, inner sep=1.2pt] {3. Đối soát \& Xác nhận thu tiền} (5.41,-2.85);
-    \draw[flow] (5.41,-3.75) -- node[above, fill=white, inner sep=1.2pt] {4. Khóa HoaDon, cập nhật Đã thanh toán} (10.69,-3.75);
-    \draw[flow] (5.41,-4.45) -- node[above, fill=white, inner sep=1.2pt] {5. Mở khóa DonThuoc sẵn sàng phát} (10.69,-4.45);
-    \draw[dashflow] (5.19,-5.25) -- node[above, fill=white, inner sep=1.2pt] {6a. Gửi biên lai Hóa đơn điện tử} (0,-5.25);
-    \draw[dashflow] (5.41,-5.25) -- node[above, fill=white, inner sep=1.2pt] {6b. Cho phép cấp phát thuốc} (15.6,-5.25);
-    \draw[flow] (15.6,-6.15) -- node[above, fill=white, inner sep=1.2pt] {7. Xác nhận giao thuốc cho bệnh nhân} (5.41,-6.15);
-    \draw[flow] (5.41,-6.95) -- node[above, fill=white, inner sep=1.2pt] {8. Trừ tồn kho Thuoc \& hoàn tất đơn} (10.69,-6.95);
+    % Phase 2: Doi soat thu ngan nguyen tu
+    \umlactbar{5.8}{-3.90}{-6.70}
+    \umlactbar{11.8}{-4.35}{-5.25}
+    \draw[umlsync] (17.4,-4.00) -- node[above, fill=white, inner sep=1.5pt] {5: [IN] Đối soát \& xác nhận đã thu tiền} (5.91,-4.00);
+    \draw[umlsync] (5.91,-4.45) -- node[above, fill=white, inner sep=1.5pt] {6: Cập nhật Đã thanh toán \& mở khóa đơn thuốc} (11.69,-4.45);
+    \draw[umlreply] (11.69,-5.15) -- node[above, fill=white, inner sep=1.5pt] {7: Xác nhận giao dịch thành công} (5.91,-5.15);
+    \draw[umlreply] (5.69,-5.85) -- node[above, fill=white, inner sep=1.5pt] {8a: [OUT] Gửi biên lai Hóa đơn điện tử} (0,-5.85);
+    \draw[umlreply] (5.91,-6.55) -- node[above, fill=white, inner sep=1.5pt] {8b: [OUT] Cho phép cấp phát đơn thuốc} (17.4,-6.55);
+
+    % Phase 3: Cap phat thuoc tru ton kho
+    \umlactbar{5.8}{-7.30}{-9.50}
+    \umlactbar{11.8}{-7.75}{-8.65}
+    \draw[umlsync] (17.4,-7.40) -- node[above, fill=white, inner sep=1.5pt] {9: [IN] Xác nhận giao thuốc cho bệnh nhân} (5.91,-7.40);
+    \draw[umlsync] (5.91,-7.85) -- node[above, fill=white, inner sep=1.5pt] {10: Trừ tồn kho thuốc \& đóng đơn thuốc} (11.69,-7.85);
+    \draw[umlreply] (11.69,-8.55) -- node[above, fill=white, inner sep=1.5pt] {11: Xác nhận cập nhật tồn kho} (5.91,-8.55);
+    \draw[umlreply] (5.91,-9.35) -- node[above, fill=white, inner sep=1.5pt] {12: [OUT] Thông báo hoàn tất phát thuốc} (17.4,-9.35);
   \end{tikzpicture}%
   }
   \caption{Biểu đồ tuần tự nghiệp vụ Thanh toán và Cấp phát thuốc}
@@ -2101,25 +2386,25 @@ Hệ thống áp dụng kiến trúc ba tầng tách biệt rõ ràng giữa t�
     \end{pgfonlayer}
 
     % Layer 2
-    \node[box, text width=4.3cm, right=1.8cm of c1] (a1) {Kiểm tra đăng nhập \& Phân quyền};
+    \node[box, text width=4.3cm, right=2.3cm of c1] (a1) {Kiểm tra đăng nhập \& Phân quyền};
     \node[box, text width=4.3cm, below=0.3cm of a1] (a2) {Xử lý Đặt lịch \& Cấp STT};
     \node[box, text width=4.3cm, below=0.3cm of a2] (a3) {Xử lý Khám bệnh \& Dị ứng};
     \node[box, text width=4.3cm, below=0.3cm of a3] (a4) {Xử lý Thanh toán \& Phát thuốc};
     \node[box, text width=4.3cm, below=0.3cm of a4] (a5) {Xử lý Giường bệnh \& Thống kê};
     \begin{pgfonlayer}{background}
-      \node[groupbox, fit=(a1)(a5), label={[font=\footnotesize\bfseries,color=antamNavy]above:Tầng Nghiệp vụ (Node.js + Express)}] (L2) {};
+      \node[groupbox, inner sep=12pt, fit=(a1)(a5), label={[font=\footnotesize\bfseries,color=antamNavy]above:Tầng Nghiệp vụ (Node.js + Express)}] (L2) {};
     \end{pgfonlayer}
 
     % Layer 3
-    \node[whitebox, text width=4.1cm, right=1.8cm of a2] (d1) {17 Bảng quan hệ chuẩn hóa};
+    \node[whitebox, text width=4.1cm, right=2.3cm of a2] (d1) {17 Bảng quan hệ chuẩn hóa};
     \node[whitebox, text width=4.1cm, below=0.45cm of d1] (d2) {12 Cột JSONB linh hoạt\\+ Chỉ mục tìm kiếm nhanh};
     \node[whitebox, text width=4.1cm, below=0.45cm of d2] (d3) {Khóa chống trùng STT\\\& Toàn vẹn giao dịch};
     \begin{pgfonlayer}{background}
-      \node[groupbox, fit=(d1)(d3), label={[font=\footnotesize\bfseries,color=antamNavy]above:Tầng Dữ liệu (PostgreSQL 16)}] (L3) {};
+      \node[groupbox, inner sep=12pt, fit=(d1)(d3), label={[font=\footnotesize\bfseries,color=antamNavy]above:Tầng Dữ liệu (PostgreSQL 16)}] (L3) {};
     \end{pgfonlayer}
 
-    \draw[flow] (L1.east) -- node[above,font=\scriptsize] {JSON bảo mật} (L2.west);
-    \draw[flow] (L2.east) -- node[above,font=\scriptsize] {Prisma} (L3.west);
+    \draw[flow] (L1.east) -- node[above,font=\scriptsize,fill=white,inner sep=1.5pt] {JSON bảo mật} (L2.west);
+    \draw[flow] (L2.east) -- node[above,font=\scriptsize,fill=white,inner sep=1.5pt] {Prisma} (L3.west);
   \end{tikzpicture}%
   }
   \caption{Kiến trúc 3 tầng của hệ thống Bệnh viện An Tâm}
@@ -2316,6 +2601,118 @@ Hình~\ref{fig:uml-class-design} trình bày biểu đồ lớp thiết kế 3 n
 
 \section{Thiết kế Cơ sở dữ liệu vật lý}
 
+\subsection{Mô hình dữ liệu quan hệ vật lý (ERD Crow's Foot)}
+
+Từ mô hình quan niệm (CDM) ở Chương 3, nhóm ánh xạ sang lược đồ cơ sở dữ liệu vật lý trên PostgreSQL 16 theo ký pháp \textbf{ERD Crow's Foot} (chân chim) tập trung xoay quanh các vai trò (\texttt{tai\_khoan}, \texttt{benh\_nhan}, \texttt{bac\_si}, \texttt{dieu\_duong}) và nghiệp vụ tổ chức -- khám chữa bệnh cốt lõi, thể hiện rõ khóa chính (\texttt{PK}), khóa ngoại (\texttt{FK}), kiểu dữ liệu SQL và lực lượng quan hệ (\texttt{||}, \texttt{o|}, \texttt{o<}, \texttt{|<}) tại Hình~\ref{fig:erd-cf-1}.
+
+\begin{figure}[H]
+  \centering
+  \resizebox{\textwidth}{!}{%
+  \begin{tikzpicture}
+    % Row 1: tai_khoan, chuyen_khoa, phong
+    \node[cftable] (t_tk) at (0,0) {\cftbl{tai\_khoan}{
+      \textbf{PK} id & uuid \\
+      email (UK) & varchar(120) \\
+      mat\_khau & varchar(255) \\
+      ho\_ten & varchar(120) \\
+      vai\_tro & enum \\
+      quyen\_rbac & jsonb
+    }};
+    \node[cftable] (t_ck) at (6.8,0) {\cftbl{chuyen\_khoa}{
+      \textbf{PK} id & uuid \\
+      ma\_khoa (UK) & varchar(30) \\
+      ten\_khoa & varchar(120) \\
+      vi\_tri & varchar(80) \\
+      phi\_kham & decimal(12,0)
+    }};
+    \node[cftable] (t_ph) at (13.4,0) {\cftbl{phong}{
+      \textbf{PK} id & uuid \\
+      \textit{FK} chuyen\_khoa\_id & uuid \\
+      ma\_phong (UK) & varchar(30) \\
+      ten\_phong & varchar(80) \\
+      loai\_phong & enum
+    }};
+
+    % Row 2: benh_nhan, bac_si, dieu_duong, giuong_benh
+    \node[cftable] (t_bn) at (-1.2,-4.3) {\cftbl{benh\_nhan}{
+      \textbf{PK} id & uuid \\
+      \textit{FK} user\_id (UK) & uuid \\
+      ma\_bn (UK) & varchar(30) \\
+      so\_bhyt & varchar(30) \\
+      di\_ung & jsonb \\
+      benh\_nen & jsonb
+    }};
+    \node[cftable] (t_bs) at (4.5,-4.3) {\cftbl{bac\_si}{
+      \textbf{PK} id & uuid \\
+      \textit{FK} user\_id (UK) & uuid \\
+      \textit{FK} chuyen\_khoa\_id & uuid \\
+      \textit{FK} phong\_id & uuid \\
+      ma\_bs (UK) & varchar(30) \\
+      phi\_kham & decimal(12,0)
+    }};
+    \node[cftable] (t_dd) at (9.8,-4.3) {\cftbl{dieu\_duong}{
+      \textbf{PK} id & uuid \\
+      \textit{FK} user\_id (UK) & uuid \\
+      \textit{FK} chuyen\_khoa\_id & uuid \\
+      ma\_dd (UK) & varchar(30) \\
+      ca\_truc & varchar(40)
+    }};
+    \node[cftable] (t_gb) at (14.6,-4.3) {\cftbl{giuong\_benh}{
+      \textbf{PK} id & uuid \\
+      \textit{FK} phong\_id & uuid \\
+      \textit{FK} benh\_nhan\_id & uuid \\
+      so\_giuong (UK) & varchar(20) \\
+      trang\_thai & enum \\
+      lich\_su & jsonb
+    }};
+
+    % Row 3: lich_truc_bac_si, lich_hen, ho_so_benh_an
+    \node[cftable] (t_lt) at (4.5,-8.8) {\cftbl{lich\_truc\_bac\_si}{
+      \textbf{PK} id & uuid \\
+      \textit{FK} bac\_si\_id & uuid \\
+      ngay\_truc & date \\
+      buoi & enum \\
+      so\_luot\_toi\_da & integer \\
+      stt\_cao\_nhat & integer
+    }};
+    \node[cftable] (t_lh) at (-1.2,-8.8) {\cftbl{lich\_hen}{
+      \textbf{PK} id & uuid \\
+      \textit{FK} benh\_nhan\_id & uuid \\
+      \textit{FK} bac\_si\_id & uuid \\
+      \textit{FK} lich\_truc\_id & uuid \\
+      ngay\_kham & date \\
+      so\_thu\_tu & integer \\
+      sinh\_hieu & jsonb
+    }};
+    \node[cftable] (t_hs) at (10.5,-8.8) {\cftbl{ho\_so\_benh\_an}{
+      \textbf{PK} id & uuid \\
+      \textit{FK} lich\_hen\_id (UK) & uuid \\
+      \textit{FK} benh\_nhan\_id & uuid \\
+      \textit{FK} bac\_si\_id & uuid \\
+      ma\_icd10 & varchar(20) \\
+      ket\_qua\_cls & jsonb \\
+      chu\_ky\_so & varchar(120)
+    }};
+
+    % Crow's Foot Relationships
+    \draw[cfone2one] (t_tk.south west) -- (t_bn.north);
+    \draw[cfone2one] (t_tk.south) -- (t_bs.north west);
+    \draw[cfone2one] (t_tk.south east) -- (t_dd.north west);
+    \draw[cfone2reqmany] (t_ck.east) -- (t_ph.west);
+    \draw[cfone2many] (t_ck.south west) -- (t_bs.north);
+    \draw[cfone2many] (t_ck.south east) -- (t_dd.north);
+    \draw[cfone2many] (t_ph.south) -- (t_gb.north);
+    \draw[cfone2many] (t_bs.south) -- (t_lt.north);
+    \draw[cfone2many] (t_bn.south) -- (t_lh.north);
+    \draw[cfone2many] (t_lt.west) -- (t_lh.east);
+    \draw[cfone2one] (t_lh.south east) -- ++(0,-0.45) -| (t_hs.south);
+    \draw[cfone2many] (t_bs.south east) -- (t_hs.north west);
+  \end{tikzpicture}%
+  }
+  \caption{Mô hình dữ liệu quan hệ vật lý (ERD Crow's Foot) xoay quanh các vai trò và nghiệp vụ khám chữa bệnh}
+  \label{fig:erd-cf-1}
+\end{figure}
+
 \subsection{Đặc tả tổng thể 20 bảng dữ liệu quan hệ}
 
 Lược đồ cơ sở dữ liệu trên PostgreSQL 16 gồm \textbf{20 bảng} đặt tên tiếng Việt không dấu, chuẩn hóa ở dạng chuẩn 3NF kết hợp các khóa ngoại chặt chẽ, được mô tả chi tiết tại Bảng~\ref{tab:tables}.
@@ -2463,54 +2860,57 @@ Hệ thống giao diện gồm tổng cộng \textbf{26 màn hình chức năng}
 
 \begin{figure}[H]
   \centering
-  \begin{minipage}[t]{0.48\textwidth}
-    \centering
-    \resizebox{\linewidth}{!}{%
-    \begin{tikzpicture}
-      \node[box, text width=3.0cm] (home) {Trang chủ \&\\Lịch hẹn sắp tới};
-      \node[whitebox, text width=3.8cm, right=1.0cm of home, yshift=1.8cm] (s1) {Đặt lịch 3 luồng (Buổi \& STT)};
-      \node[whitebox, text width=3.8cm, below=0.22cm of s1] (s2) {Lịch hẹn (xem STT, đổi/hủy)};
-      \node[whitebox, text width=3.8cm, below=0.22cm of s2] (s3) {Hồ sơ sức khỏe \& Dị ứng};
-      \node[whitebox, text width=3.8cm, below=0.22cm of s3] (s4) {Kết quả khám \& Đơn thuốc};
-      \node[whitebox, text width=3.8cm, below=0.22cm of s4] (s5) {Thanh toán (VietQR / HĐĐT)};
-      \node[whitebox, text width=3.8cm, below=0.22cm of s5] (s6) {Tìm bác sĩ \& Trợ giúp};
-      \foreach \n in {s1,s2,s3,s4,s5,s6} \draw[flow] (home.east) -- (\n.west);
-    \end{tikzpicture}%
-    }
-    \caption{Bản đồ điều hướng 6 màn hình Cổng Bệnh nhân}
-    \label{fig:nav-patient}
-  \end{minipage}\hfill
-  \begin{minipage}[t]{0.48\textwidth}
-    \centering
-    \vspace{0.8cm}
-    \resizebox{\linewidth}{!}{%
-    \begin{tikzpicture}
-      \node[box, text width=3.2cm] (dq) {Hàng đợi khám\\theo Buổi \& STT};
-      \node[whitebox, text width=4.1cm, right=1.0cm of dq, yshift=0.7cm] (de) {Khám bệnh \& Kê đơn\\(CLS, Chặn dị ứng, Ký số)};
-      \node[whitebox, text width=4.1cm, below=0.45cm of de] (ds) {Quản lý Lịch làm việc\\(Buổi Sáng/Chiều, Chỉ tiêu)};
-      \draw[flow] (dq.east) -- (de.west);
-      \draw[flow] (dq.east) -- (ds.west);
-    \end{tikzpicture}%
-    }
-    \caption{Bản đồ điều hướng 3 màn hình Cổng Bác sĩ}
-    \label{fig:nav-doctor}
-  \end{minipage}
+  \resizebox{0.94\textwidth}{!}{%
+  \begin{tikzpicture}[node distance=0.50cm and 0.40cm]
+    \node[box, minimum width=3.5cm, font=\scriptsize\bfseries] (p1) {Trang chủ Bệnh nhân\\(\texttt{/patient})};
+    \node[box, right=0.40cm of p1, minimum width=3.5cm, font=\scriptsize\bfseries] (p2) {Đặt lịch 3 luồng\\(\texttt{/patient/book})};
+    \node[box, right=0.40cm of p2, minimum width=3.5cm, font=\scriptsize\bfseries] (p3) {Lịch hẹn của tôi\\(\texttt{/patient/appointments})};
+    \node[terminator, minimum width=5.4cm, above=0.85cm of p2] (pportal) {Cổng Bệnh nhân \& Sức khỏe};
+    \node[box, below=0.65cm of p1, minimum width=3.5cm, font=\scriptsize\bfseries] (p4) {Hồ sơ sức khỏe\\(\texttt{/patient/profile})};
+    \node[box, below=0.65cm of p2, minimum width=3.5cm, font=\scriptsize\bfseries] (p5) {Kết quả khám \& Đơn\\(\texttt{/patient/records})};
+    \node[box, below=0.65cm of p3, minimum width=3.5cm, font=\scriptsize\bfseries] (p6) {Thanh toán VietQR\\(\texttt{/patient/billing})};
+
+    \foreach \t in {p1,p2,p3} { \draw[flow] (pportal.south) -- ++(0,-0.35) -| (\t.north); }
+    \draw[flow] (p1.south) -- (p4.north);
+    \draw[flow] (p2.south) -- (p5.north);
+    \draw[flow] (p3.south) -- (p6.north);
+  \end{tikzpicture}%
+  }
+  \caption{Bản đồ điều hướng Cổng Bệnh nhân}
+  \label{fig:nav-patient}
 \end{figure}
 
 \begin{figure}[H]
   \centering
-  \resizebox{0.92\textwidth}{!}{%
-  \begin{tikzpicture}[node distance=0.50cm and 0.45cm]
-    \node[terminator, minimum width=4.8cm] (portal) {Cổng Điều dưỡng \& Thu ngân};
-    \node[box, below left=0.75cm and 2.5cm of portal, minimum width=3.4cm, font=\scriptsize\bfseries] (n1) {Tiếp nhận \& Sinh hiệu\\(\texttt{/nurse})};
-    \node[box, right=0.25cm of n1, minimum width=3.2cm, font=\scriptsize\bfseries] (n2) {Phòng CLS \& XN\\(\texttt{/nurse/cls})};
-    \node[box, right=0.25cm of n2, minimum width=3.2cm, font=\scriptsize\bfseries] (n3) {Y lệnh điều trị\\(\texttt{/nurse/orders})};
-    \node[box, below=0.65cm of n1, xshift=1.6cm, minimum width=3.5cm, font=\scriptsize\bfseries] (n4) {Thu ngân \& Phát thuốc\\(\texttt{/nurse/cashier})};
-    \node[box, right=0.5cm of n4, minimum width=3.5cm, font=\scriptsize\bfseries] (n5) {Quản lý Giường bệnh\\(\texttt{/nurse/beds})};
+  \resizebox{0.94\textwidth}{!}{%
+  \begin{tikzpicture}[node distance=0.50cm and 0.40cm]
+    \node[box, minimum width=3.5cm, font=\scriptsize\bfseries] (d1) {Hàng đợi Khám bệnh\\(\texttt{/doctor})};
+    \node[box, right=0.40cm of d1, minimum width=3.6cm, font=\scriptsize\bfseries] (d2) {Khám bệnh \& Kê đơn\\(\texttt{/doctor/exam/:id})};
+    \node[box, right=0.40cm of d2, minimum width=3.5cm, font=\scriptsize\bfseries] (d3) {Bệnh nhân của tôi\\(\texttt{/doctor/patients})};
+    \node[terminator, minimum width=5.4cm, above=0.85cm of d2] (dportal) {Cổng Bác sĩ Lâm sàng \& CLS};
+    \node[box, below=0.65cm of $(d1.south)!0.5!(d2.south)$, minimum width=3.8cm, font=\scriptsize\bfseries] (d4) {Trạm đọc phim PACS / DICOM\\(\texttt{/doctor/pacs})};
+    \node[box, below=0.65cm of $(d2.south)!0.5!(d3.south)$, minimum width=3.8cm, font=\scriptsize\bfseries] (d5) {Quản lý Lịch làm việc\\(\texttt{/doctor/schedules})};
 
-    \foreach \t in {n1,n2,n3} { \draw[flow] (portal.south) -- ++(0,-0.35) -| (\t.north); }
-    \draw[flow] (n1.south) -- ++(0,-0.25) -| (n4.north);
-    \draw[flow] (n3.south) -- ++(0,-0.25) -| (n5.north);
+    \foreach \t in {d1,d2,d3} { \draw[flow] (dportal.south) -- ++(0,-0.35) -| (\t.north); }
+    \draw[flow] (d2.south) -- ++(0,-0.25) -| (d4.north);
+    \draw[flow] (d3.south) -- ++(0,-0.25) -| (d5.north);
+  \end{tikzpicture}%
+  }
+  \caption{Bản đồ điều hướng Cổng Bác sĩ}
+  \label{fig:nav-doctor}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \resizebox{0.94\textwidth}{!}{%
+  \begin{tikzpicture}[node distance=0.50cm and 0.45cm]
+    \node[box, minimum width=3.6cm, font=\scriptsize\bfseries] (n1) {Tiếp nhận \& Sinh hiệu\\(\texttt{/nurse})};
+    \node[box, right=0.45cm of n1, minimum width=3.5cm, font=\scriptsize\bfseries] (n2) {Y lệnh cần thực hiện\\(\texttt{/nurse/orders})};
+    \node[box, right=0.45cm of n2, minimum width=3.6cm, font=\scriptsize\bfseries] (n3) {Thu ngân \& Phát thuốc\\(\texttt{/nurse/cashier})};
+    \node[box, right=0.45cm of n3, minimum width=3.5cm, font=\scriptsize\bfseries] (n4) {Quản lý Giường bệnh\\(\texttt{/nurse/beds})};
+    \node[terminator, minimum width=5.6cm, above=0.85cm of $(n2.north)!0.5!(n3.north)$] (portal) {Cổng Điều dưỡng \& Thu ngân};
+
+    \foreach \t in {n1,n2,n3,n4} { \draw[flow] (portal.south) -- ++(0,-0.35) -| (\t.north); }
   \end{tikzpicture}%
   }
   \caption{Bản đồ điều hướng Cổng Điều dưỡng và Thu ngân}
@@ -2519,16 +2919,30 @@ Hệ thống giao diện gồm tổng cộng \textbf{26 màn hình chức năng}
 
 \begin{figure}[H]
   \centering
-  \resizebox{0.78\textwidth}{!}{%
-  \begin{tikzpicture}
-    \node[box, text width=4.2cm] (ad) {Tổng quan bệnh viện\\(KPI, Biểu đồ 7 ngày, Giường)};
-    \node[whitebox, text width=5.0cm, right=1.2cm of ad, yshift=1.0cm] (ao) {Quản lý Lịch hẹn, Bệnh nhân \& Bệnh án};
-    \node[whitebox, text width=5.0cm, below=0.28cm of ao] (ar) {Quản lý Khoa, Phòng, Nhân sự, Thuốc \& DV};
-    \node[whitebox, text width=5.0cm, below=0.28cm of ar] (ap) {Báo cáo thống kê \& Xuất file CSV};
-    \foreach \n in {ao,ar,ap} \draw[flow] (ad.east) -- (\n.west);
+  \resizebox{0.96\textwidth}{!}{%
+  \begin{tikzpicture}[node distance=0.45cm and 0.30cm]
+    \node[box, minimum width=3.1cm, font=\scriptsize\bfseries] (a1) {Tổng quan KPI\\(\texttt{/admin})};
+    \node[box, right=0.30cm of a1, minimum width=3.1cm, font=\scriptsize\bfseries] (a2) {Lịch hẹn toàn viện\\(\texttt{/admin/appointments})};
+    \node[box, right=0.30cm of a2, minimum width=3.1cm, font=\scriptsize\bfseries] (a3) {Quản lý Bệnh nhân\\(\texttt{/admin/patients})};
+    \node[box, right=0.30cm of a3, minimum width=3.1cm, font=\scriptsize\bfseries] (a4) {Bác sĩ \& Điều dưỡng\\(\texttt{/admin/staff})};
+    \node[box, right=0.30cm of a4, minimum width=3.1cm, font=\scriptsize\bfseries] (a5) {Phân quyền RBAC\\(\texttt{/admin/permissions})};
+    \node[terminator, minimum width=6.2cm, above=0.85cm of a3] (aportal) {Cổng Giám đốc Bệnh viện (10 phân hệ)};
+
+    \node[box, below=0.65cm of a1, minimum width=3.1cm, font=\scriptsize\bfseries] (a6) {Trạm PACS / DICOM\\(\texttt{/admin/pacs})};
+    \node[box, below=0.65cm of a2, minimum width=3.1cm, font=\scriptsize\bfseries] (a7) {Khoa, Phòng \& Giường\\(\texttt{/admin/facilities})};
+    \node[box, below=0.65cm of a3, minimum width=3.1cm, font=\scriptsize\bfseries] (a8) {Hồ sơ Bệnh án\\(\texttt{/admin/records})};
+    \node[box, below=0.65cm of a4, minimum width=3.1cm, font=\scriptsize\bfseries] (a9) {Thuốc \& Dịch vụ\\(\texttt{/admin/catalog})};
+    \node[box, below=0.65cm of a5, minimum width=3.1cm, font=\scriptsize\bfseries] (a10) {Báo cáo \& Doanh thu\\(\texttt{/admin/reports})};
+
+    \foreach \t in {a1,a2,a3,a4,a5} { \draw[flow] (aportal.south) -- ++(0,-0.35) -| (\t.north); }
+    \draw[flow] (a1.south) -- (a6.north);
+    \draw[flow] (a2.south) -- (a7.north);
+    \draw[flow] (a3.south) -- (a8.north);
+    \draw[flow] (a4.south) -- (a9.north);
+    \draw[flow] (a5.south) -- (a10.north);
   \end{tikzpicture}%
   }
-  \caption{Bản đồ điều hướng 8 màn hình Cổng Giám đốc Bệnh viện}
+  \caption{Bản đồ điều hướng Cổng Giám đốc Bệnh viện}
   \label{fig:nav-admin}
 \end{figure}
 
@@ -2597,7 +3011,7 @@ Hệ thống đã được hiện thực hóa hoàn chỉnh và kiểm chứng h
   \caption{Thống kê quy mô mã nguồn các phân hệ trong dự án}
   \label{tab:code-stats}
   \footnotesize
-  \begin{tabularx}{\textwidth}{@{}l l c c X@{}}
+  \begin{tabularx}{\textwidth}{@{}p{3.1cm} l c c X@{}}
     \toprule
     \textbf{Phân hệ mã nguồn} & \textbf{Đường dẫn} & \textbf{Số tệp} & \textbf{Số dòng mã} & \textbf{Thành phần bao gồm} \\
     \midrule
@@ -2616,13 +3030,13 @@ Khi khởi chạy, kịch bản dữ liệu khởi tạo (\texttt{seed.ts}) tự
 
 \section{Minh họa đầy đủ giao diện và chức năng theo từng vai trò}
 
-Dưới đây trình bày hệ thống \textbf{29 màn hình giao diện thực tế} của ứng dụng (bao gồm cụm Chẩn đoán hình ảnh Orthanc PACS, Trình xem phim DICOM đa lát cắt, Phiếu kết quả CĐHA \& Xét nghiệm chuẩn ISO 15189:2022 và Giám sát kho lưu trữ MinIO/S3), được sắp xếp theo đúng trình tự trải nghiệm của từng nhóm tác nhân trong bệnh viện.
+Dưới đây trình bày hệ thống \textbf{45 màn hình và hộp thoại giao diện thực tế} của ứng dụng; trong đó \textbf{10 màn hình trọng yếu} đại diện cho cả 4 cổng vai trò được mô tả trực tiếp bằng kỹ thuật \textbf{UX/UI Annotation} (chú thích điểm chạm hành động CTA, luồng tương tác và bố cục thông tin ngay trên ảnh giao diện) kết hợp đầy đủ các biểu mẫu CRUD, cụm Orthanc PACS Dual-View + Tiptap, Phiếu kết quả ISO 15189:2022 và Giám sát MinIO/S3.
 
 \subsection{Giao diện Xác thực và Tra cứu công khai}
 
 Nhóm giao diện đầu tiên phục vụ mọi đối tượng truy cập trước và trong khi xác thực vào hệ thống, đảm bảo trải nghiệm rõ ràng, thân thiện ngay từ điểm chạm đầu tiên.
 
-\uifigure{images/ui/clean-01-login.png}{Màn hình Đăng nhập hệ thống}{fig:ui-01-login}
+\uifigure{images/ui/ux-05-login.png}{UX/UI Annotation: Màn hình Đăng nhập hệ thống và Phân cổng vai trò}{fig:ui-01-login}
 
 \uifigure{images/ui/clean-02-register.png}{Màn hình Đăng ký tài khoản Bệnh nhân}{fig:ui-02-register}
 
@@ -2634,9 +3048,9 @@ Nhóm giao diện đầu tiên phục vụ mọi đối tượng truy cập trư
 
 Cổng Bệnh nhân gồm 6 màn hình chuyên biệt, đồng hành cùng người bệnh xuyên suốt hành trình từ lúc đặt lịch, theo dõi số thứ tự tại phòng khám, quản lý tiền sử dị ứng đến nhận kết quả bệnh án ký số và thanh toán viện phí.
 
-\uifigure{images/ui/clean-04-patient-home.png}{Trang chủ Cổng Bệnh nhân}{fig:ui-04-patient-home}
+\uifigure{images/ui/ux-01-patient-home.png}{UX/UI Annotation: Trang chủ Cổng Bệnh nhân}{fig:ui-04-patient-home}
 
-\uifigure{images/ui/clean-05-patient-book.png}{Màn hình Đặt lịch khám ngoại trú}{fig:ui-05-patient-book}
+\uifigure{images/ui/ux-06-patient-book.png}{UX/UI Annotation: Màn hình Đặt lịch khám ngoại trú 3 luồng}{fig:ui-05-patient-book}
 
 \uifigure{images/ui/clean-06-patient-appointments.png}{Màn hình Lịch hẹn của tôi}{fig:ui-06-patient-appts}
 
@@ -2644,13 +3058,17 @@ Cổng Bệnh nhân gồm 6 màn hình chuyên biệt, đồng hành cùng ngư�
 
 \uifigure{images/ui/clean-08-patient-records.png}{Màn hình Kết quả khám và Đơn thuốc}{fig:ui-08-patient-records}
 
-\uifigure{images/ui/clean-09-patient-billing.png}{Màn hình Thanh toán viện phí và đơn thuốc}{fig:ui-09-patient-billing}
+\uifigure{images/ui/clean-34-patient-prescriptions.png}{Màn hình Đơn thuốc điện tử và Lịch nhắc uống thuốc}{fig:ui-08b-patient-rx}
+
+\uifigure{images/ui/ux-07-patient-billing.png}{UX/UI Annotation: Màn hình Thanh toán viện phí VietQR và Hóa đơn điện tử}{fig:ui-09-patient-billing}
 
 \subsection{Giao diện Phân hệ Cổng Điều dưỡng và Thu ngân}
 
 Cổng Điều dưỡng tích hợp 5 màn hình vận hành tuyến đầu tại bệnh viện: từ quầy tiếp đón đo sinh hiệu, phòng thực hiện cận lâm sàng, phòng lưu theo dõi y lệnh đến quầy thu ngân – phát thuốc và điều phối giường bệnh nội trú.
 
-\uifigure{images/ui/clean-10-nurse-reception.png}{Màn hình Tiếp nhận Bệnh nhân và Đo sinh hiệu}{fig:ui-10-nurse-reception}
+\uifigure{images/ui/ux-02-nurse-reception.png}{UX/UI Annotation: Màn hình Tiếp nhận Bệnh nhân và Đo sinh hiệu}{fig:ui-10-nurse-reception}
+
+\uifigure{images/ui/clean-35-nurse-walkin-modal.png}{Hộp thoại Đăng ký khám trực tiếp vãng lai (Walk-in)}{fig:ui-10b-nurse-walkin}
 
 \uifigure{images/ui/clean-23-nurse-pacs-cls.png}{Màn hình Phòng Xét nghiệm và Chẩn đoán hình ảnh}{fig:ui-11-nurse-cls}
 
@@ -2662,7 +3080,7 @@ Cổng Điều dưỡng tích hợp 5 màn hình vận hành tuyến đầu tạ
 
 \uifigure{images/ui/clean-12-nurse-orders.png}{Màn hình Thực hiện Y lệnh điều trị}{fig:ui-12-nurse-orders}
 
-\uifigure{images/ui/clean-13-nurse-cashier.png}{Màn hình Thu ngân Viện phí và Cấp phát thuốc}{fig:ui-13-nurse-cashier}
+\uifigure{images/ui/ux-08-nurse-cashier.png}{UX/UI Annotation: Màn hình Thu ngân Viện phí và Cấp phát thuốc}{fig:ui-13-nurse-cashier}
 
 \uifigure{images/ui/clean-14-nurse-beds.png}{Màn hình Quản lý Giường bệnh nội trú}{fig:ui-14-nurse-beds}
 
@@ -2670,11 +3088,17 @@ Cổng Điều dưỡng tích hợp 5 màn hình vận hành tuyến đầu tạ
 
 Cổng Bác sĩ được thiết kế tối ưu cho thao tác lâm sàng cường độ cao, giúp bác sĩ bao quát hàng đợi STT kèm cảnh báo sinh hiệu/dị ứng, thăm khám chuẩn ICD-10, kiểm soát an toàn kê đơn và chủ động lịch trực.
 
-\uifigure{images/ui/clean-15-doctor-queue.png}{Màn hình Hàng đợi Khám bệnh theo buổi}{fig:ui-15-doctor-queue}
+\uifigure{images/ui/ux-09-doctor-queue.png}{UX/UI Annotation: Màn hình Hàng đợi Khám bệnh theo buổi}{fig:ui-15-doctor-queue}
 
 \uifigure{images/ui/clean-16-doctor-exam.png}{Màn hình Khám bệnh và Kê đơn thuốc}{fig:ui-16-doctor-exam}
 
 \uifigure{images/ui/clean-25-doctor-pacs-exam.png}{Kho phim Chẩn đoán hình ảnh trong màn hình Khám bệnh}{fig:ui-16b-doctor-pacs}
+
+\uifigure{images/ui/clean-29-doctor-my-patients.png}{Màn hình Quản lý Bệnh nhân của tôi (Cổng Bác sĩ)}{fig:ui-16c-doctor-patients}
+
+\uifigure{images/ui/ux-03-doctor-pacs-dualview.png}{UX/UI Annotation: Trạm đọc phim PACS Dual-View (1x2) và Trình soạn thảo Tiptap}{fig:ui-16d-pacs-tiptap-dual}
+
+\uifigure{images/ui/clean-44-pacs-tiptap-filled.png}{Trạm PACS Dual-View (2x1) với Mẫu kết quả Tiptap và Công cụ đo đạc DICOM}{fig:ui-16e-pacs-tiptap-filled}
 
 \uifigure{images/ui/clean-17-doctor-schedules.png}{Màn hình Quản lý Lịch làm việc của Bác sĩ}{fig:ui-17-doctor-schedules}
 
@@ -2682,15 +3106,37 @@ Cổng Bác sĩ được thiết kế tối ưu cho thao tác lâm sàng cườn
 
 Cổng Giám đốc cung cấp hệ thống quản trị toàn diện từ bảng điều khiển chỉ số thời gian thực, quản lý hạ tầng khoa/phòng/giường, đội ngũ y bác sĩ, danh mục dược/dịch vụ đến kết xuất báo cáo phân tích.
 
-\uifigure{images/ui/clean-18-admin-dashboard.png}{Màn hình Tổng quan Bệnh viện An Tâm}{fig:ui-18-admin-dashboard}
+\uifigure{images/ui/ux-04-admin-dashboard.png}{UX/UI Annotation: Màn hình Tổng quan Bệnh viện An Tâm}{fig:ui-18-admin-dashboard}
+
+\uifigure{images/ui/clean-30-admin-appointments.png}{Màn hình Quản lý Lịch hẹn toàn viện}{fig:ui-18b-admin-appointments}
+
+\uifigure{images/ui/clean-31-admin-patients.png}{Màn hình Quản lý Danh sách Bệnh nhân}{fig:ui-18c-admin-patients}
+
+\uifigure{images/ui/ux-10-admin-permissions.png}{UX/UI Annotation: Màn hình Phân quyền và Vai trò (RBAC)}{fig:ui-18d-admin-permissions}
+
+\uifigure{images/ui/clean-33-admin-records.png}{Màn hình Tra cứu Hồ sơ Bệnh án toàn viện}{fig:ui-18e-admin-records}
 
 \uifigure{images/ui/clean-19-admin-facilities.png}{Màn hình Quản lý Khoa, Phòng và Giường bệnh}{fig:ui-19-admin-facilities}
+
+\uifigure{images/ui/clean-36-crud-facility-dept.png}{Hộp thoại CRUD Thêm/Sửa Chuyên khoa}{fig:ui-19c-crud-dept}
+
+\uifigure{images/ui/clean-37-crud-facility-room.png}{Hộp thoại CRUD Thêm/Sửa Phòng khám và Phòng nội trú}{fig:ui-19d-crud-room}
+
+\uifigure{images/ui/clean-38-crud-facility-beds.png}{Màn hình Quản lý và Cập nhật Giường bệnh toàn viện}{fig:ui-19e-crud-beds}
 
 \uifigure{images/ui/clean-26-admin-pacs-minio.png}{Màn hình Giám sát hạ tầng PACS và lưu trữ tệp}{fig:ui-19b-admin-pacs}
 
 \uifigure{images/ui/clean-20-admin-staff.png}{Màn hình Quản lý Bác sĩ, Điều dưỡng và Lịch trực}{fig:ui-20-admin-staff}
 
+\uifigure{images/ui/clean-39-crud-staff-doctor.png}{Hộp thoại CRUD Thêm/Sửa Hồ sơ Bác sĩ}{fig:ui-20b-crud-doctor}
+
+\uifigure{images/ui/clean-40-crud-staff-schedule.png}{Giao diện CRUD Tạo và Quản lý Lịch trực Bác sĩ}{fig:ui-20c-crud-schedule}
+
 \uifigure{images/ui/clean-21-admin-catalog.png}{Màn hình Quản lý Danh mục Thuốc và Dịch vụ}{fig:ui-21-admin-catalog}
+
+\uifigure{images/ui/clean-41-crud-catalog-medicine.png}{Hộp thoại CRUD Thêm/Sửa Thuốc và Dị nguyên chống chỉ định}{fig:ui-21b-crud-medicine}
+
+\uifigure{images/ui/clean-42-crud-catalog-service.png}{Hộp thoại CRUD Thêm/Sửa Dịch vụ kỹ thuật và Xét nghiệm}{fig:ui-21c-crud-service}
 
 \uifigure{images/ui/clean-22-admin-reports.png}{Màn hình Báo cáo và Thống kê Doanh thu}{fig:ui-22-admin-reports}
 
@@ -2711,7 +3157,7 @@ Cổng Giám đốc cung cấp hệ thống quản trị toàn diện từ bản
 
 Bảng~\ref{tab:testcases} tổng hợp \textbf{20 nhóm kịch bản kiểm thử nghiệm thu (\texttt{TC-01} -- \texttt{TC-20})} bao phủ toàn bộ 25 Use Case của bốn vai trò, cụm chẩn đoán hình ảnh Orthanc PACS -- MinIO/S3, xử lý tương tranh và bảo mật phân quyền. Tất cả các kịch bản đều đạt kết quả mong đợi.
 
-\begin{longtable}{@{}p{1.2cm} p{1.85cm} p{2.65cm} p{3.8cm} p{3.8cm} c@{}}
+\begin{longtable}{@{}p{1.15cm} p{1.75cm} p{2.5cm} p{3.5cm} p{3.5cm} c@{}}
   \caption{Bảng tổng hợp kịch bản và kết quả kiểm thử toàn diện hệ thống An Tâm} \label{tab:testcases} \\
   \toprule
   \textbf{Mã TC} & \textbf{Phân hệ} & \textbf{Kịch bản kiểm thử} & \textbf{Thao tác \& Dữ liệu đầu vào} & \textbf{Kết quả kỳ vọng} & \textbf{Kết quả} \\
@@ -2759,7 +3205,7 @@ Bảng~\ref{tab:testcases} tổng hợp \textbf{20 nhóm kịch bản kiểm th�
   \addlinespace[2pt]
   \texttt{TC-18} & Bảo mật & Kiểm soát phân quyền RBAC 4 vai trò & Truy cập trái quyền giữa các cổng (ví dụ tài khoản Bệnh nhân gọi API Bác sĩ hoặc Quản trị). & Middleware RBAC chặn truy cập với mã HTTP 401/403 và giao diện tự điều hướng về cổng hợp lệ. & \textbf{Đạt} \\
   \addlinespace[2pt]
-  \texttt{TC-19} & CĐHA / PACS & Tự động mô phỏng KTV Hình ảnh trả phim sau 5s & Bác sĩ gửi phiếu chỉ định CT 64 lát / X-Quang / MRI qua \texttt{POST /api/doctor/appointments/:id/dispatch-cls}, chờ đồng hồ đếm ngược 5 giây và mở Trình xem DICOM. & Hệ thống tự mô phỏng KTV CĐHA hoàn tất sau 5 giây, ghi nguyên tử \texttt{ca\_chup\_pacs} + \texttt{tep\_luu\_tru} kèm ảnh chụp thực tế và tự làm mới kết quả cho Bác sĩ. & \textbf{Đạt} \\
+  \texttt{TC-19} & CĐHA / PACS & Tự động mô phỏng KTV Hình ảnh trả phim sau 5s & Bác sĩ gửi phiếu chỉ định CT 64 lát / X-Quang / MRI qua \texttt{POST /api/doctor/}\allowbreak\texttt{appointments/}\allowbreak\texttt{:id/dispatch-cls}, chờ đồng hồ đếm ngược 5 giây và mở Trình xem DICOM. & Hệ thống tự mô phỏng KTV CĐHA hoàn tất sau 5 giây, ghi nguyên tử \texttt{ca\_chup\_pacs} + \texttt{tep\_luu\_tru} kèm ảnh chụp thực tế và tự làm mới kết quả cho Bác sĩ. & \textbf{Đạt} \\
   \addlinespace[2pt]
   \texttt{TC-20} & Lưu trữ S3 & Cấp MinIO/S3 Presigned URL \& Chặn xem chéo & Yêu cầu xem chi tiết phim của bệnh nhân khác bằng tài khoản Bệnh nhân; kiểm tra chữ ký URL tải tệp. & Chặn truy cập phim của bệnh nhân khác với mã HTTP 403; sinh liên kết AWS4-HMAC-SHA256 hợp lệ với TTL 900 giây cho chủ sở hữu và bác sĩ. & \textbf{Đạt} \\
 \end{longtable}
@@ -2807,7 +3253,7 @@ Bảng~\ref{tab:testcases} tổng hợp \textbf{20 nhóm kịch bản kiểm th�
   \item Sao chép mã nguồn dự án về máy tính và di chuyển vào thư mục gốc của dự án.
   \item Khởi tạo tệp biến môi trường từ tệp mẫu đi kèm: \texttt{cp.env.example.env}.
   \item Khởi động toàn bộ cụm 5 dịch vụ bằng lệnh: \texttt{docker compose up -d --build}. Hệ thống sẽ tự động dựng cơ sở dữ liệu PostgreSQL 16 (lược đồ 20 bảng kèm dữ liệu bệnh viện mẫu), kho lưu trữ đối tượng \textbf{MinIO/S3} (API \texttt{:9000}, Console \texttt{:9001}), máy chủ ảnh y tế \textbf{Orthanc PACS} (DICOM \texttt{:4242}, DICOMweb \texttt{:8042}), dịch vụ API Backend tại cổng \texttt{4000} và giao diện web tại cổng \texttt{5173}.
-  \item Xác nhận các container đều ở trạng thái hoạt động tốt bằng lệnh \texttt{docker compose ps} (Hình~\ref{fig:docker-ps}) và kiểm tra điểm cuối sức khỏe dịch vụ tại \texttt{http://localhost:4000/api/health} (Hình~\ref{fig:api-health}).
+  \item Xác nhận các container đều ở trạng thái hoạt động tốt bằng lệnh \texttt{docker compose ps} (Hình~\ref{fig:docker-ps}) và kiểm tra điểm cuối sức khỏe dịch vụ tại \nolinkurl{http://localhost:4000/api/health} (Hình~\ref{fig:api-health}).
 \end{enumerate}
 
 \uifigure{images/setup/step-docker-ps.png}{Trạng thái các container vận hành trên Docker Compose}{fig:docker-ps}
@@ -2848,6 +3294,10 @@ Sau khi mở trình duyệt tại địa chỉ \texttt{http://localhost:5173}, n
 \chapter*{Kết luận và Hướng phát triển}
 \addcontentsline{toc}{chapter}{Kết luận và Hướng phát triển}
 
+\begingroup
+\setstretch{1.28}
+\setlist[itemize]{leftmargin=1.5em,itemsep=1pt,topsep=2pt}
+\setlist[enumerate]{leftmargin=1.5em,itemsep=1pt,topsep=2pt}
 \section*{Kết quả đạt được}
 Qua quá trình khảo sát, phân tích, thiết kế và hiện thực hóa, đề tài \textbf{Hệ thống Quản lý Bệnh viện và Cổng Sức khỏe An Tâm} đã hoàn thành toàn diện các mục tiêu đề ra:
 \begin{itemize}
@@ -2865,6 +3315,7 @@ Trong các phiên bản tiếp theo, hệ thống có thể tiếp tục nâng c
   \item \textbf{Kết nối tự động cổng thanh toán ngân hàng và Cổng giám định BHYT:} Tích hợp Webhook xác nhận biên lai VietQR tự động từ ngân hàng và tra cứu trực tuyến thông tuyến thẻ Bảo hiểm Y tế quốc gia.
   \item \textbf{Ứng dụng trợ lý gợi ý lâm sàng thông minh:} Hỗ trợ tóm tắt nhanh diễn biến bệnh sử dài hạn của bệnh nhân mạn tính và gợi ý phác đồ xét nghiệm tham khảo theo mã bệnh ICD-10.
 \end{enumerate}
+\endgroup
 
 % ==================== TAI LIEU THAM KHAO ====================
 \chapter*{Tài liệu tham khảo}
@@ -2886,6 +3337,8 @@ Trong các phiên bản tiếp theo, hệ thống có thể tiếp tục nâng c
 
 \section*{Danh mục tài liệu kỹ thuật đi kèm trong kho mã nguồn}
 \begin{itemize}
+  \item \textbf{Kho mã nguồn GitHub:} \url{https://github.com/nguyenasd132/QuanLyBenhVien} --- Chứa toàn bộ mã nguồn Frontend, Backend, lược đồ Prisma, cấu hình Docker và bộ kiểm thử tự động của dự án.
+  \item \textbf{Kho hình ảnh minh họa \& kiểm thử (Google Drive):} \url{https://drive.google.com/drive/folders/1zzu4qtM5enMDQ2sPoZcQ7yGiZKkkPC-n?usp=sharing} --- Lưu trữ đầy đủ ảnh chụp giao diện các cổng vai trò, kết quả kiểm thử và tư liệu hình ảnh của đồ án.
   \item \textbf{Tài liệu đặc tả giao tiếp API:} \nolinkurl{backend/API_CONTRACT.md} --- Quy định toàn bộ cấu trúc dữ liệu trao đổi (DTO), danh sách điểm cuối RESTful và chuẩn mã phản hồi của hệ thống.
   \item \textbf{Lược đồ cơ sở dữ liệu và kịch bản khởi tạo:} \nolinkurl{backend/prisma/schema.prisma}, tệp khởi tạo SQL Migration và kịch bản nạp dữ liệu \nolinkurl{backend/prisma/seed.ts}.
   \item \textbf{Cấu hình đóng gói triển khai:} \nolinkurl{docker-compose.yml} và tệp cấu hình mẫu \nolinkurl{.env.example}.
