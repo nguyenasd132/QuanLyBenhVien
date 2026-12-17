@@ -94,6 +94,13 @@ router.get(
 );
 
 router.get(
+  '/medical-records/:id',
+  asyncHandler(async (req: Request, res: Response) =>
+    sendSuccess(res, await adminService.getMedicalRecordDetail(getId(req)))
+  )
+);
+
+router.get(
   '/reports/export',
   validateQuery(exportReportQuerySchema),
   asyncHandler(async (req: Request, res: Response) => {

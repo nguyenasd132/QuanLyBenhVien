@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
 import {
   BedDouble,
   ChevronLeft,
@@ -45,6 +46,43 @@ export const AdminRecordsPage: React.FC = () => {
   const [status, setStatus] = useState<string>('');
   const [page, setPage] = useState<number>(1);
   const [selectedRecord, setSelectedRecord] = useState<MedicalRecordDto | null>(null);
+  const [recordLoading, setRecordLoading] = useState<boolean>(false);
+
+  // Mở thẳng chi tiết khi vào qua /admin/records/:recordId (vd. bấm từ hồ sơ bệnh nhân)
+  const { recordId } = useParams<{ recordId?: string }>();
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    if (!recordId) {
+      setSelectedRecord(null);
+      return;
+    }
+    let cancelled = false;
+    setRecordLoading(true);
+    void (async () => {
+      try {
+        const rec = await adminApi.getMedicalRecordDetail(recordId);
+        if (!cancelled) setSelectedRecord(rec);
+      } catch (err) {
+        if (cancelled) return;
+        toast.error(
+          'Không thể mở hồ sơ bệnh án',
+          err instanceof Error ? err.message : 'Hồ sơ không tồn tại hoặc đã bị xoá'
+        );
+        navigate('/admin/records', { replace: true });
+      } finally {
+        if (!cancelled) setRecordLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [recordId, navigate, toast]);
+
+  const handleCloseRecord = () => {
+    setSelectedRecord(null);
+    if (recordId) navigate('/admin/records', { replace: true });
+  };
 
   useEffect(() => {
     void (async () => {
@@ -274,8 +312,8 @@ export const AdminRecordsPage: React.FC = () => {
       )}
 
       <Modal
-        open={Boolean(selectedRecord)}
-        onClose={() => setSelectedRecord(null)}
+        open={Boolean(selectedRecord) || recordLoading}
+        onClose={handleCloseRecord}
         size="lg"
         title={
           selectedRecord ? (
@@ -291,6 +329,7 @@ export const AdminRecordsPage: React.FC = () => {
             : undefined
         }
       >
+        {recordLoading && !selectedRecord && <Spinner label="Đang tải hồ sơ bệnh án..." />}
         {selectedRecord && (
           <div className="space-y-4 text-xs sm:text-sm">
             <div className="p-3.5 rounded-xl bg-[#EDF3FB] border border-[#C7D6EA] space-y-1.5">

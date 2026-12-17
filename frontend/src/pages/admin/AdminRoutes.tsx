@@ -133,6 +133,7 @@ export const AdminRoutes: React.FC = () => {
         {canInputPacs && <Route path="pacs" element={<DoctorPacsPage />} />}
         <Route path="facilities" element={<AdminFacilitiesPage />} />
         <Route path="records" element={<AdminRecordsPage />} />
+        <Route path="records/:recordId" element={<AdminRecordsPage />} />
         {canReports && <Route path="catalog" element={<AdminCatalogPage />} />}
         {canReports && <Route path="reports" element={<AdminReportsPage />} />}
         <Route path="*" element={<Navigate to="/admin" replace />} />
