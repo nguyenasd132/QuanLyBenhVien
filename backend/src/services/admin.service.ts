@@ -1514,6 +1514,13 @@ export async function listMedicalRecords(query: ListRecordsQuery): Promise<Paged
   return { data: rows.map(toMedicalRecordDto), meta: { total, page, limit } };
 }
 
+/** Chi tiết 1 hồ sơ bệnh án theo id (GET /api/admin/medical-records/:id). */
+export async function getMedicalRecordDetail(id: string): Promise<MedicalRecordDto> {
+  const record = await prisma.medicalRecord.findUnique({ where: { id }, include: RECORD_INCLUDE });
+  if (!record) throw notFound('Không tìm thấy hồ sơ bệnh án');
+  return toMedicalRecordDto(record);
+}
+
 /* ---------- Chi tiết bệnh nhân (hồ sơ + lịch sử) ---------- */
 
 export interface PaymentDto {

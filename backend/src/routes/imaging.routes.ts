@@ -26,6 +26,35 @@ const createStudySchema = z.object({
   dicomMetadata: z.record(z.unknown()).optional()
 });
 
+const updateStudyReportSchema = z.object({
+  status: z.enum(['DRAFT', 'READ_DONE', 'APPROVED']),
+  templateScope: z.enum(['TEMPLATE', 'ORDER', 'PERSONAL']).optional(),
+  templateCode: z.string().optional(),
+  descriptionHtml: z.string(),
+  conclusion: z.string(),
+  recommendation: z.string().optional(),
+  price: z.number().min(0).optional(),
+  selectedImages: z
+    .array(
+      z.object({
+        id: z.string(),
+        url: z.string(),
+        sliceIndex: z.number().int().min(1),
+        caption: z.string(),
+        capturedAt: z.string()
+      })
+    )
+    .optional(),
+  digitalSigned: z.boolean().optional(),
+  digitalSignedAt: z.string().optional(),
+  digitalSignedBy: z.string().optional(),
+  sentToHis: z.boolean().optional(),
+  sentToHisAt: z.string().optional(),
+  actionLabel: z.string().optional(),
+  setAsPrimary: z.boolean().optional(),
+  primaryDoctorUserId: z.string().optional()
+});
+
 const registerAssetSchema = z.object({
   originalName: z.string().min(1),
   mimeType: z.string().min(3),
@@ -77,6 +106,17 @@ router.get(
   '/studies/:id',
   asyncHandler(async (req: Request, res: Response) => {
     const data = await pacsStorageService.getImagingStudyViewer(req.user!, req.params.id);
+    return sendSuccess(res, data);
+  })
+);
+
+// Cập nhật kết quả đọc phim PACS (Lưu đọc / Đọc xong / Duyệt / Ký số / Gửi HIS)
+router.patch(
+  '/studies/:id/report',
+  requireRole('NURSE', 'DOCTOR', 'ADMIN'),
+  validateBody(updateStudyReportSchema),
+  asyncHandler(async (req: Request, res: Response) => {
+    const data = await pacsStorageService.updateImagingStudyReport(req.user!, req.params.id, req.body);
     return sendSuccess(res, data);
   })
 );

@@ -29,6 +29,31 @@ export interface CreateImagingStudyInput {
   dicomMetadata?: Record<string, unknown>;
 }
 
+export interface UpdateImagingStudyReportInput {
+  status: 'DRAFT' | 'READ_DONE' | 'APPROVED';
+  templateScope?: 'TEMPLATE' | 'ORDER' | 'PERSONAL';
+  templateCode?: string;
+  descriptionHtml: string;
+  conclusion: string;
+  recommendation?: string;
+  price?: number;
+  selectedImages?: {
+    id: string;
+    url: string;
+    sliceIndex: number;
+    caption: string;
+    capturedAt: string;
+  }[];
+  digitalSigned?: boolean;
+  digitalSignedAt?: string;
+  digitalSignedBy?: string;
+  sentToHis?: boolean;
+  sentToHisAt?: string;
+  actionLabel?: string;
+  setAsPrimary?: boolean;
+  primaryDoctorUserId?: string;
+}
+
 export interface RegisterStorageAssetInput {
   originalName: string;
   mimeType: string;
@@ -406,6 +431,213 @@ export async function getImagingStudyViewer(user: JwtPayload, studyId: string) {
   };
 }
 
+export async function updateImagingStudyReport(
+  user: JwtPayload,
+  studyId: string,
+  input: UpdateImagingStudyReportInput
+) {
+  if (!['NURSE', 'DOCTOR', 'ADMIN'].includes(user.role)) {
+    throw forbidden('Chỉ nhân viên y tế mới được cập nhật kết quả đọc phim PACS');
+  }
+
+  const existing = await prisma.imagingStudy.findUnique({
+    where: { id: studyId },
+    include: {
+      patient: { select: { userId: true, patientCode: true, user: { select: { fullName: true } } } },
+      orderedByDoctor: { select: { doctorCode: true, title: true, user: { select: { fullName: true } } } },
+      storageAssets: true
+    }
+  });
+  if (!existing) {
+    throw notFound('Không tìm thấy ca chụp chẩn đoán hình ảnh trên hệ thống PACS');
+  }
+
+  const actorUser = await prisma.user.findUnique({
+    where: { id: user.userId },
+    select: {
+      fullName: true,
+      role: true,
+      doctorProfile: {
+        select: {
+          title: true,
+          specialty: true,
+          department: { select: { name: true } }
+        }
+      }
+    }
+  });
+  const actorTitle = actorUser?.doctorProfile?.title?.trim();
+  const rawName = actorUser?.fullName || user.email || user.role;
+  const actorName = actorTitle && !rawName.startsWith(actorTitle) ? `${actorTitle} ${rawName}` : rawName;
+  const actorSpecialty =
+    actorUser?.doctorProfile?.specialty ||
+    actorUser?.doctorProfile?.department?.name ||
+    (user.role === 'ADMIN' ? 'Ban Giám đốc' : 'Chẩn đoán hình ảnh');
+
+  const currentMeta =
+    existing.dicomMetadata && typeof existing.dicomMetadata === 'object' && !Array.isArray(existing.dicomMetadata)
+      ? ({ ...(existing.dicomMetadata as Record<string, unknown>) } as Record<string, unknown>)
+      : {};
+
+  const prevReport =
+    currentMeta.pacsReport && typeof currentMeta.pacsReport === 'object'
+      ? (currentMeta.pacsReport as Record<string, unknown>)
+      : {};
+  const prevHistory = Array.isArray(prevReport.history)
+    ? (prevReport.history as Record<string, unknown>[])
+    : [];
+  const prevDoctorReadings = Array.isArray(prevReport.doctorReadings)
+    ? (prevReport.doctorReadings as Record<string, unknown>[])
+    : [];
+  const prevPrimaryId =
+    typeof prevReport.primaryDoctorUserId === 'string' && prevReport.primaryDoctorUserId
+      ? prevReport.primaryDoctorUserId
+      : undefined;
+
+  const nowIso = new Date().toISOString();
+
+  // Trường hợp chỉ chọn bản đọc của một bác sĩ khác làm "Bản chính" (không ghi đè bản đọc của mình)
+  const isSelectingOtherPrimary =
+    Boolean(input.setAsPrimary) &&
+    Boolean(input.primaryDoctorUserId) &&
+    input.primaryDoctorUserId !== user.userId;
+
+  let nextDoctorReadings: Record<string, unknown>[];
+  if (isSelectingOtherPrimary) {
+    nextDoctorReadings = prevDoctorReadings;
+  } else {
+    const currentDoctorReading = {
+      doctorUserId: user.userId,
+      doctorName: actorName,
+      specialty: actorSpecialty,
+      status: input.status,
+      descriptionHtml: input.descriptionHtml,
+      conclusion: input.conclusion,
+      recommendation: input.recommendation ?? '',
+      updatedAt: nowIso
+    };
+    nextDoctorReadings = [
+      currentDoctorReading,
+      ...prevDoctorReadings.filter(
+        (item) => String(item.doctorUserId || '') !== user.userId
+      )
+    ].slice(0, 20);
+  }
+
+  // Xác định bản chính (bản đưa cho bệnh nhân xem)
+  let nextPrimaryId: string;
+  if (input.setAsPrimary) {
+    nextPrimaryId = input.primaryDoctorUserId || user.userId;
+  } else if (prevPrimaryId && nextDoctorReadings.some((r) => String(r.doctorUserId) === prevPrimaryId)) {
+    nextPrimaryId = prevPrimaryId;
+  } else {
+    nextPrimaryId = user.userId;
+  }
+
+  const primaryReading =
+    nextDoctorReadings.find((r) => String(r.doctorUserId) === nextPrimaryId) ||
+    nextDoctorReadings[0];
+
+  const primaryDescHtml =
+    typeof primaryReading?.descriptionHtml === 'string'
+      ? primaryReading.descriptionHtml
+      : input.descriptionHtml;
+  const primaryConclusion =
+    typeof primaryReading?.conclusion === 'string'
+      ? primaryReading.conclusion
+      : input.conclusion;
+  const primaryRecommendation =
+    typeof primaryReading?.recommendation === 'string'
+      ? primaryReading.recommendation
+      : (input.recommendation ?? '');
+  const primaryDoctorName =
+    typeof primaryReading?.doctorName === 'string' ? primaryReading.doctorName : actorName;
+
+  const nextHistory = [
+    {
+      action:
+        input.actionLabel ||
+        (input.setAsPrimary
+          ? `Chọn bản của ${primaryDoctorName} làm bản chính`
+          : input.status === 'APPROVED'
+            ? 'Duyệt kết quả'
+            : input.status === 'READ_DONE'
+              ? 'Đọc xong'
+              : 'Lưu nháp (đọc)'),
+      actor: actorName,
+      timestamp: nowIso,
+      conclusion: primaryConclusion
+    },
+    ...prevHistory
+  ].slice(0, 30);
+
+  const nextPacsReport = {
+    status: isSelectingOtherPrimary
+      ? ((primaryReading?.status as string) || (prevReport.status as string) || 'DRAFT')
+      : input.status,
+    templateScope: input.templateScope || (prevReport.templateScope as string) || 'TEMPLATE',
+    templateCode: input.templateCode ?? (prevReport.templateCode as string) ?? '',
+    descriptionHtml: primaryDescHtml,
+    conclusion: primaryConclusion,
+    recommendation: primaryRecommendation,
+    price: typeof input.price === 'number' && Number.isFinite(input.price) ? input.price : 0,
+    selectedImages: Array.isArray(input.selectedImages)
+      ? input.selectedImages
+      : Array.isArray(prevReport.selectedImages)
+        ? prevReport.selectedImages
+        : [],
+    digitalSigned:
+      input.digitalSigned !== undefined ? input.digitalSigned : Boolean(prevReport.digitalSigned),
+    digitalSignedAt:
+      input.digitalSignedAt ?? (prevReport.digitalSignedAt as string | undefined) ?? undefined,
+    digitalSignedBy:
+      input.digitalSignedBy ??
+      (input.digitalSigned ? actorName : (prevReport.digitalSignedBy as string | undefined)),
+    sentToHis: input.sentToHis !== undefined ? input.sentToHis : Boolean(prevReport.sentToHis),
+    sentToHisAt:
+      input.sentToHisAt ?? (input.sentToHis ? nowIso : (prevReport.sentToHisAt as string | undefined)),
+    updatedAt: nowIso,
+    updatedBy: primaryDoctorName,
+    primaryDoctorUserId: nextPrimaryId,
+    history: nextHistory,
+    doctorReadings: nextDoctorReadings
+  };
+
+  const nextMeta = {
+    ...currentMeta,
+    pacsReport: nextPacsReport
+  };
+
+  const updated = await prisma.imagingStudy.update({
+    where: { id: studyId },
+    data: {
+      radiologistNote: primaryConclusion?.trim() || existing.radiologistNote,
+      dicomMetadata: nextMeta as unknown as Prisma.InputJsonValue
+    },
+    include: {
+      patient: { select: { userId: true, patientCode: true, user: { select: { fullName: true } } } },
+      orderedByDoctor: { select: { doctorCode: true, title: true, user: { select: { fullName: true } } } },
+      storageAssets: true
+    }
+  });
+
+  return {
+    ...formatStudyDto(updated),
+    storageAssets: updated.storageAssets.map((a) => ({
+      id: a.id,
+      bucket: a.bucket,
+      objectKey: a.objectKey,
+      originalName: a.originalName,
+      mimeType: a.mimeType,
+      sizeBytes: a.sizeBytes,
+      category: a.category,
+      checksumSha256: a.checksumSha256,
+      presignedUrl: generateMinioPresignedUrl(a.bucket, a.objectKey, 900),
+      createdAt: a.createdAt.toISOString()
+    }))
+  };
+}
+
 export async function createImagingStudy(user: JwtPayload, input: CreateImagingStudyInput) {
   if (!['NURSE', 'DOCTOR', 'ADMIN'].includes(user.role)) {
     throw forbidden('Chỉ nhân viên y tế mới được tải phim lên hệ thống Orthanc PACS');
@@ -603,27 +835,32 @@ export function buildSimulatedClsTemplate(testName: string, category?: string): 
   const seq = String(Math.floor(1000 + Math.random() * 8999));
 
   if (lower.includes('ct') || lower.includes('cắt lớp')) {
+    const isBrainCt = lower.includes('não') || lower.includes('sọ');
+    const ctImageUrl = isBrainCt ? '/imaging/ct-brain.png' : '/imaging/real-chest-ct.jpg';
+    const ctBodyPart = isBrainCt ? 'Sọ não không tiêm thuốc (Brain Axial)' : 'Lồng ngực độ phân giải cao (HRCT)';
     return {
       isImaging: true,
       modality: 'CT',
-      bodyPart: 'Lồng ngực độ phân giải cao (HRCT)',
+      bodyPart: ctBodyPart,
       sliceCount: 64,
       result: 'Đã hoàn tất chụp phim CT — chờ bác sĩ khám đọc phim và nhập kết luận.',
-      normalRange: 'Nhu mô phổi sáng đều',
+      normalRange: isBrainCt ? 'Nhu mô não bình thường' : 'Nhu mô phổi sáng đều',
       notes: 'KTV CĐHA đã hoàn tất chụp CT 64 lát và chuyển phim lên hệ thống.',
-      imageUrl: '/imaging/real-chest-ct.jpg',
-      imageCaption: 'CT Lồng ngực 64 lát cắt (HRCT)',
+      imageUrl: ctImageUrl,
+      imageCaption: isBrainCt ? 'CT Sọ não 64 lát cắt (Axial)' : 'CT Lồng ngực 64 lát cắt (HRCT)',
       metrics: [
         { name: 'Trạng thái phim chụp', value: 'Đã có phim (64 lát cắt)', flag: 'NORMAL' }
       ],
       reportForm: {
         formType: 'CT',
-        formTitle: 'KẾT QUẢ CHỤP CẮT LỚP VI TÍNH (CT) LỒNG NGỰC',
+        formTitle: isBrainCt ? 'KẾT QUẢ CHỤP CẮT LỚP VI TÍNH (CT) SỌ NÃO' : 'KẾT QUẢ CHỤP CẮT LỚP VI TÍNH (CT) LỒNG NGỰC',
         departmentHeader: 'KHOA CHẨN ĐOÁN HÌNH ẢNH',
         receiptNumber: `DA${yymmdd}-${seq}`,
         confirmationCode: `CT${yymmdd}-${seq}`,
         machineOrRoom: 'Máy CT 64 dãy GE Revolution EVO — Khu C',
-        technique: 'Chụp cắt lớp vi tính lồng ngực độ phân giải cao (HRCT) 64 lát cắt, lát dày 1.25 mm, không tiêm thuốc cản quang.',
+        technique: isBrainCt
+          ? 'Chụp cắt lớp vi tính sọ não không tiêm thuốc cản quang, lát dày 1.25 mm.'
+          : 'Chụp cắt lớp vi tính lồng ngực độ phân giải cao (HRCT) 64 lát cắt, lát dày 1.25 mm, không tiêm thuốc cản quang.',
         sections: [
           { label: 'Nhu mô phổi hai bên', value: '' },
           { label: 'Cây khí – phế quản', value: '' },
@@ -636,33 +873,38 @@ export function buildSimulatedClsTemplate(testName: string, category?: string): 
         conclusion: '',
         signedByDoctor: '',
         signedAt: nowIso,
-        attachedImages: [{ url: '/imaging/real-chest-ct.jpg', caption: 'Lát cắt CT lồng ngực cửa sổ phổi (B70f)' }]
+        attachedImages: [{ url: ctImageUrl, caption: isBrainCt ? 'Lát cắt CT sọ não Axial' : 'Lát cắt CT lồng ngực cửa sổ phổi (B70f)' }]
       }
     };
   }
 
   if (lower.includes('mri') || lower.includes('cộng hưởng từ')) {
+    const isKneeMri = lower.includes('gối') || lower.includes('khớp');
+    const mriImageUrl = isKneeMri ? '/imaging/mri-knee.jpg' : '/imaging/real-brain-mri.jpg';
+    const mriBodyPart = isKneeMri ? 'Khớp gối (Sagittal PD/T2)' : 'Sọ não (Brain Axial T2-FLAIR)';
     return {
       isImaging: true,
       modality: 'MRI',
-      bodyPart: 'Sọ não (Brain Axial T2-FLAIR)',
+      bodyPart: mriBodyPart,
       sliceCount: 32,
       result: 'Đã hoàn tất chụp phim MRI — chờ bác sĩ khám đọc phim và nhập kết luận.',
-      normalRange: 'Nhu mô não bình thường',
+      normalRange: isKneeMri ? 'Sụn chêm & dây chằng bình thường' : 'Nhu mô não bình thường',
       notes: 'KTV CĐHA đã hoàn tất chụp MRI 1.5T và chuyển phim lên hệ thống.',
-      imageUrl: '/imaging/real-brain-mri.jpg',
-      imageCaption: 'MRI Sọ não 1.5 Tesla (Chuỗi xung T2 Axial)',
+      imageUrl: mriImageUrl,
+      imageCaption: isKneeMri ? 'MRI Khớp gối 1.5 Tesla (Sagittal)' : 'MRI Sọ não 1.5 Tesla (Chuỗi xung T2 Axial)',
       metrics: [
         { name: 'Trạng thái phim chụp', value: 'Đã có phim (32 lát cắt)', flag: 'NORMAL' }
       ],
       reportForm: {
         formType: 'MRI',
-        formTitle: 'KẾT QUẢ CHỤP CỘNG HƯỞNG TỪ (MRI) SỌ NÃO',
+        formTitle: isKneeMri ? 'KẾT QUẢ CHỤP CỘNG HƯỞNG TỪ (MRI) KHỚP GỐI' : 'KẾT QUẢ CHỤP CỘNG HƯỞNG TỪ (MRI) SỌ NÃO',
         departmentHeader: 'KHOA CHẨN ĐOÁN HÌNH ẢNH',
         receiptNumber: `DA${yymmdd}-${seq}`,
         confirmationCode: `MR${yymmdd}-${seq}`,
         machineOrRoom: 'Máy MRI 1.5 Tesla Philips Ingenia — Khu C',
-        technique: 'Chụp cộng hưởng từ sọ não các chuỗi xung T1W, T2W, FLAIR, DWI/ADC không tiêm thuốc đối quang từ.',
+        technique: isKneeMri
+          ? 'Chụp cộng hưởng từ khớp gối các chuỗi xung PDW FS, T1W, T2W ba bình diện.'
+          : 'Chụp cộng hưởng từ sọ não các chuỗi xung T1W, T2W, FLAIR, DWI/ADC không tiêm thuốc đối quang từ.',
         sections: [
           { label: 'Nhu mô đại não và tiểu não', value: '' },
           { label: 'Đường giữa', value: '' },
@@ -674,28 +916,49 @@ export function buildSimulatedClsTemplate(testName: string, category?: string): 
         conclusion: '',
         signedByDoctor: '',
         signedAt: nowIso,
-        attachedImages: [{ url: '/imaging/real-brain-mri.jpg', caption: 'Lát cắt MRI sọ não chuỗi xung T2W Axial' }]
+        attachedImages: isKneeMri
+          ? [{ url: '/imaging/mri-knee.jpg', caption: 'Lát cắt MRI khớp gối Sagittal' }]
+          : [
+              { url: '/imaging/real-brain-mri.jpg', caption: 'MRI sọ não T2W Axial' },
+              { url: '/imaging/mri-brain-t1.jpg', caption: 'MRI sọ não T1W Axial' },
+              { url: '/imaging/mri-brain-flair.jpg', caption: 'MRI sọ não T2-FLAIR Axial' }
+            ]
       }
     };
   }
 
   if (lower.includes('x-quang') || lower.includes('xquang') || lower.includes('x-ray')) {
+    const isKneeXray = lower.includes('gối') || lower.includes('khớp');
+    const isSpineXray = lower.includes('cột sống') || lower.includes('thắt lưng');
+    const isPneumoniaXray = lower.includes('viêm phổi');
+    const xrayUrl = isKneeXray
+      ? '/imaging/xray-knee.jpg'
+      : isSpineXray
+        ? '/imaging/xray-spine.jpg'
+        : isPneumoniaXray
+          ? '/imaging/xray-pneumonia.jpg'
+          : '/imaging/real-chest-xray.jpg';
+    const xrayBodyPart = isKneeXray
+      ? 'Khớp gối thẳng - nghiêng'
+      : isSpineXray
+        ? 'Cột sống thắt lưng thẳng - nghiêng'
+        : 'Lồng ngực thẳng (Chest PA)';
     return {
       isImaging: true,
       modality: 'XRAY',
-      bodyPart: 'Lồng ngực thẳng (Chest PA)',
+      bodyPart: xrayBodyPart,
       sliceCount: 1,
       result: 'Đã hoàn tất chụp phim X-Quang — chờ bác sĩ khám đọc phim và nhập kết luận.',
-      normalRange: 'Nhu mô phổi sáng đều',
+      normalRange: isKneeXray || isSpineXray ? 'Cấu trúc xương khớp bình thường' : 'Nhu mô phổi sáng đều',
       notes: 'KTV CĐHA đã hoàn tất chụp X-Quang số hóa 1 phim và chuyển phim lên hệ thống.',
-      imageUrl: '/imaging/real-chest-xray.jpg',
-      imageCaption: 'X-Quang tim phổi thẳng kỹ thuật số (PA)',
+      imageUrl: xrayUrl,
+      imageCaption: `X-Quang ${xrayBodyPart} kỹ thuật số`,
       metrics: [
         { name: 'Trạng thái phim chụp', value: 'Đã có phim X-Quang số hóa', flag: 'NORMAL' }
       ],
       reportForm: {
         formType: 'XRAY',
-        formTitle: 'KẾT QUẢ X-QUANG NGỰC THẲNG',
+        formTitle: isKneeXray ? 'KẾT QUẢ X-QUANG KHỚP GỐI' : isSpineXray ? 'KẾT QUẢ X-QUANG CỘT SỐNG THẮT LƯNG' : 'KẾT QUẢ X-QUANG NGỰC THẲNG',
         departmentHeader: 'KHOA CHẨN ĐOÁN HÌNH ẢNH',
         receiptNumber: `DA${yymmdd}-${seq}`,
         confirmationCode: `RA${yymmdd}-${seq}`,
@@ -714,7 +977,7 @@ export function buildSimulatedClsTemplate(testName: string, category?: string): 
         conclusion: '',
         signedByDoctor: '',
         signedAt: nowIso,
-        attachedImages: [{ url: '/imaging/real-chest-xray.jpg', caption: 'Phim X-Quang ngực thẳng số hóa (PA)' }]
+        attachedImages: [{ url: xrayUrl, caption: `Phim X-Quang ${xrayBodyPart} số hóa` }]
       }
     };
   }
@@ -748,7 +1011,8 @@ export function buildSimulatedClsTemplate(testName: string, category?: string): 
         ],
         conclusion,
         signedByDoctor: 'ThS.BS. Trần Quốc Bảo',
-        signedAt: nowIso
+        signedAt: nowIso,
+        attachedImages: [{ url: '/imaging/ecg-normal-12lead.jpg', caption: 'Băng ghi Điện tâm đồ 12 chuyển đạo chuẩn' }]
       }
     };
   }
@@ -762,8 +1026,8 @@ export function buildSimulatedClsTemplate(testName: string, category?: string): 
       result: 'Đã hoàn tất chụp hình siêu âm — chờ bác sĩ khám đọc và nhập kết luận.',
       normalRange: 'Cấu trúc tạng bình thường',
       notes: 'KTV phòng Siêu âm đã ghi nhận hình ảnh và chuyển lên hệ thống.',
-      imageUrl: '/imaging/real-ultrasound.jpg',
-      imageCaption: 'Siêu âm ổ bụng tổng quát',
+      imageUrl: lower.includes('tim') ? '/imaging/ultrasound-heart.jpg' : '/imaging/real-ultrasound.jpg',
+      imageCaption: lower.includes('tim') ? 'Siêu âm tim Doppler 4 buồng' : 'Siêu âm ổ bụng tổng quát',
       metrics: [
         { name: 'Trạng thái hình ảnh', value: 'Đã có hình siêu âm', flag: 'NORMAL' }
       ],
@@ -795,7 +1059,12 @@ export function buildSimulatedClsTemplate(testName: string, category?: string): 
         conclusion: '',
         signedByDoctor: '',
         signedAt: nowIso,
-        attachedImages: [{ url: '/imaging/real-ultrasound.jpg', caption: 'Hình ảnh siêu âm ổ bụng tổng quát' }]
+        attachedImages: lower.includes('tim')
+          ? [{ url: '/imaging/ultrasound-heart.jpg', caption: 'Hình ảnh siêu âm tim 4 buồng' }]
+          : [
+              { url: '/imaging/real-ultrasound.jpg', caption: 'Hình ảnh siêu âm ổ bụng tổng quát' },
+              { url: '/imaging/ultrasound-gallbladder.png', caption: 'Mặt cắt siêu âm đường mật - túi mật' }
+            ]
       }
     };
   }

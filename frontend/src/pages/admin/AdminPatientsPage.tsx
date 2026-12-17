@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   ChevronLeft,
   ChevronRight,
@@ -36,6 +37,7 @@ import {
 
 export const AdminPatientsPage: React.FC = () => {
   const toast = useToast();
+  const navigate = useNavigate();
 
   const [patients, setPatients] = useState<PatientSummaryDto[]>([]);
   const [meta, setMeta] = useState<PaginationMeta>({ total: 0, page: 1, limit: 15 });
@@ -333,9 +335,15 @@ export const AdminPatientsPage: React.FC = () => {
                   <p className="text-xs text-slate-600 text-center py-4">Chưa có bệnh án.</p>
                 ) : (
                   detailData.records.map((rec) => (
-                    <div
+                    <button
+                      type="button"
                       key={rec.id}
-                      className="p-3.5 rounded-xl border border-[#C7D6EA] bg-white space-y-1"
+                      title={`Xem chi tiết hồ sơ bệnh án ${rec.recordCode}`}
+                      onClick={() => {
+                        setDetailOpen(false);
+                        navigate(`/admin/records/${rec.id}`);
+                      }}
+                      className="group w-full text-left p-3.5 rounded-xl border border-[#C7D6EA] bg-white space-y-1 cursor-pointer transition-colors hover:border-[#1D5BB8] hover:bg-[#EDF3FB] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1D5BB8]"
                     >
                       <div className="flex items-center justify-between text-xs">
                         <span className="font-bold text-[#1D5BB8] flex items-center gap-1">
@@ -349,8 +357,14 @@ export const AdminPatientsPage: React.FC = () => {
                       <p className="text-sm font-bold text-slate-900">
                         {rec.diagnosis} {rec.icdCode ? `(${rec.icdCode})` : ''}
                       </p>
-                      <p className="text-xs text-slate-600">Bác sĩ: {rec.doctorName}</p>
-                    </div>
+                      <div className="flex items-center justify-between text-xs">
+                        <p className="text-slate-600">Bác sĩ: {rec.doctorName}</p>
+                        <span className="inline-flex items-center gap-0.5 font-semibold text-[#1D5BB8] opacity-70 group-hover:opacity-100">
+                          Xem chi tiết
+                          <ChevronRight className="h-3.5 w-3.5" />
+                        </span>
+                      </div>
+                    </button>
                   ))
                 )}
               </div>

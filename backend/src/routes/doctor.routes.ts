@@ -17,6 +17,7 @@ import {
   updateScheduleSchema,
   upsertScheduleSchema
 } from '../schemas/doctor.schema';
+import * as clinicalWorkflowService from '../services/clinical-workflow.service';
 import * as recordService from '../services/record.service';
 import { sendSuccess } from '../utils/response';
 
@@ -72,6 +73,14 @@ router.post(
   validateBody(dispatchClsSchema),
   asyncHandler(async (req: Request, res: Response) => {
     const data = await recordService.dispatchClsOrders(userId(req), paramId(req), req.body);
+    return sendSuccess(res, data);
+  })
+);
+
+router.get(
+  '/my-patients',
+  asyncHandler(async (req: Request, res: Response) => {
+    const data = await recordService.listMyPatients(userId(req));
     return sendSuccess(res, data);
   })
 );
@@ -134,6 +143,14 @@ router.post(
   '/records/:id/publish',
   asyncHandler(async (req: Request, res: Response) => {
     const data = await recordService.publishRecord(userId(req), paramId(req));
+    return sendSuccess(res, data);
+  })
+);
+
+router.post(
+  '/records/:id/simulate-cls-results',
+  asyncHandler(async (req: Request, res: Response) => {
+    const data = await clinicalWorkflowService.receiveSimulatedClsResults(userId(req), paramId(req));
     return sendSuccess(res, data);
   })
 );

@@ -260,6 +260,19 @@ describe('Admin API (/api/admin)', () => {
       const drafts = await request(app).get('/api/admin/medical-records?status=DRAFT&limit=20').set(admin());
       expect(drafts.body.data.every((r: any) => r.status === 'DRAFT')).toBe(true);
     });
+
+    it('GET /medical-records/:id: trả đúng bệnh án; id không tồn tại -> 404, sai định dạng -> 400', async () => {
+      const list = await request(app).get('/api/admin/medical-records?limit=1').set(admin());
+      const first = list.body.data[0];
+      if (first) {
+        const res = await request(app).get(`/api/admin/medical-records/${first.id}`).set(admin());
+        expect(res.status).toBe(200);
+        expect(res.body.data.id).toBe(first.id);
+        expect(res.body.data.recordCode).toBe(first.recordCode);
+      }
+      expect((await request(app).get(`/api/admin/medical-records/${MISSING_UUID}`).set(admin())).status).toBe(404);
+      expect((await request(app).get('/api/admin/medical-records/abc').set(admin())).status).toBe(400);
+    });
   });
 
   describe('cơ sở vật chất: khoa -> phòng -> giường', () => {

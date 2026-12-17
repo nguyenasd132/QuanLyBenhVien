@@ -427,56 +427,19 @@ test.describe('Kịch bản 12: Toàn trình Khám chữa bệnh Ngoại trú 4 
           'Gửi phiếu chỉ định sang phòng Xét nghiệm & CĐHA -> Chờ kết quả CLS'
         );
         await expect(page.getByText('Chờ kết quả CLS').first()).toBeVisible();
-        await demo.pause(1500, 'Phiếu CLS đã được gửi tự động tới bộ phận Cận lâm sàng');
+        await demo.pause(1500, 'Phiếu CLS đã được gửi tự động tới Khoa Xét nghiệm & CĐHA (LIS/PACS)');
 
-        // Điều dưỡng / KTV CLS nhập kết quả & tải phim X-Quang
+        // Mô phỏng hệ thống LIS/PACS (KTV Xét nghiệm & BS CĐHA) trả kết quả về màn hình Bác sĩ
         await demo.setHud({
-          role: 'KTV / Điều dưỡng CLS',
-          roleBg: '#0d9488',
           step: 'Bước 8/16',
-          action: 'KTV Cận lâm sàng đăng nhập trả kết quả Xét nghiệm & Phim X-Quang...'
+          action: 'Khoa Xét nghiệm & CĐHA (LIS/PACS) hoàn tất và trả kết quả CLS về bệnh án...'
         });
-        await clearSession(page, demo);
         await demo.click(
-          page.getByRole('button', { name: /Phạm Thị Mai/i }),
-          'Đăng nhập nhanh phân hệ Điều dưỡng / KTV CLS'
+          page.getByRole('button', { name: 'Nhận kết quả CLS (LIS/PACS)' }),
+          'Nhận kết quả Công thức máu (WBC 12.8 G/L) & Phim X-Quang ngực thẳng từ LIS/PACS'
         );
-        await demo.click(
-          page.getByRole('link', { name: /Phòng CLS/i }),
-          'Mở bàn làm việc Phòng Cận lâm sàng (/nurse/cls)'
-        );
-        await expect(page).toHaveURL(/\/nurse\/cls$/);
-
-        await demo.type(
-          page.getByPlaceholder(/Tìm tên BN, mã HS/i),
-          appointmentCode,
-          `Tìm phiếu chỉ định CLS của hồ sơ ${appointmentCode}`
-        );
-        await expect(page.getByText(appointmentCode).first()).toBeVisible();
-
-        for (let i = 0; i < 2; i++) {
-          const btn = page.getByRole('button', { name: 'Nhập kết quả CLS' }).first();
-          await expect(btn).toBeVisible();
-          await demo.click(btn, `Mở hộp nhập kết quả phiếu CLS #${i + 1}`);
-          const modalDesc = await page.getByRole('dialog').locator('p').first().innerText();
-          if (modalDesc.toLowerCase().includes('x-quang')) {
-            await demo.click(
-              page.getByRole('button', { name: /Mẫu X-Quang ngực thẳng/i }),
-              'Tải lên phim Chụp X-Quang ngực thẳng & kết luận hình ảnh'
-            );
-          } else {
-            await demo.click(
-              page.getByRole('button', { name: /Mẫu Công thức máu/i }),
-              'Nhập chỉ số Bạch cầu (WBC 12.8 G/L - Tăng)'
-            );
-          }
-          await demo.pause(1200);
-          await demo.click(
-            page.getByRole('button', { name: 'Trả kết quả & Thông báo Bác sĩ' }),
-            'Lưu kết quả CLS & gửi thông báo tới màn hình BS. Lê Hoàng Nam'
-          );
-          await expect(page.getByRole('dialog')).toBeHidden();
-        }
+        await expect(page.getByText('Đã có kết quả CLS').first()).toBeVisible();
+        await demo.pause(1600, 'Trạng thái cập nhật: Đã có kết quả CLS (Công thức máu + X-Quang)');
       }
     );
 
@@ -491,13 +454,10 @@ test.describe('Kịch bản 12: Toàn trình Khám chữa bệnh Ngoại trú 4 
           role: 'Bác sĩ',
           roleBg: '#4f46e5',
           step: 'Bước 9/16',
-          action: 'Bác sĩ quay lại bệnh án nhận thông báo Đã có kết quả CLS...'
+          action: 'Bác sĩ xem phim X-Quang & chỉ số bạch cầu ngay trên bệnh án...'
         });
-        await loginWithEmail(page, 'nam.doctor@antam.vn', '123456', demo, 'Đăng nhập lại cổng Bác sĩ');
-        await demo.goto(`/doctor/exam/${appointmentId}`, 'Mở lại bệnh án xem kết quả CLS vừa trả');
 
         await expect(page.getByText('Đã có kết quả CLS').first()).toBeVisible();
-        await demo.pause(1400, 'Trạng thái cập nhật: Đã có kết quả CLS (Công thức máu + X-Quang)');
 
         await demo.click(
           page.getByRole('button', { name: 'Xem phim X-quang' }).first(),

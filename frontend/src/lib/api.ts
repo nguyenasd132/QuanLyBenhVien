@@ -431,6 +431,44 @@ export const doctorApi = {
       clinicalNotes?: string;
     }
   ) => apiClient.post<MedicalRecordDto>(`/doctor/appointments/${appointmentId}/dispatch-cls`, payload),
+  getMyPatients: () =>
+    apiClient.get<{
+      items: Array<{
+        id: string;
+        recordId: string | null;
+        recordCode: string | null;
+        recordStatus: 'DRAFT' | 'PUBLISHED' | null;
+        appointmentId: string | null;
+        appointmentCode: string | null;
+        appointmentDate: string;
+        appointmentStatus: string | null;
+        patientId: string;
+        patientCode: string;
+        patientName: string;
+        patientPhone: string | null;
+        patientGender: string | null;
+        patientDob: string | null;
+        diagnosis: string | null;
+        icdCode: string | null;
+        symptoms: string | null;
+        treatmentPlan: string | null;
+        followUpDate: string | null;
+        clsTotal: number;
+        clsCompleted: number;
+        nursingTotal: number;
+        nursingPending: number;
+        imagingCount: number;
+        prescriptionItemsCount: number;
+        inpatientBed: { bedNumber: string; roomName: string; departmentName: string } | null;
+        careStage: 'IN_TREATMENT' | 'COMPLETED';
+        updatedAt: string;
+      }>;
+      counts: {
+        total: number;
+        inTreatment: number;
+        completed: number;
+      };
+    }>('/doctor/my-patients'),
   getPatientHistory: (patientId: string) =>
     apiClient.get<{
       patient: PatientSummaryDto;
@@ -451,6 +489,10 @@ export const doctorApi = {
     apiClient.patch<MedicalRecordDto>(`/doctor/records/${id}/admission`, payload),
   publishRecord: (id: string) =>
     apiClient.post<SaveRecordResponse>(`/doctor/records/${id}/publish`),
+  simulateClsResults: (recordId: string) =>
+    apiClient.post<{ recordId: string; labOrders: LabOrderItem[]; clinicalStage: string }>(
+      `/doctor/records/${recordId}/simulate-cls-results`
+    ),
   bookFollowUp: (payload: {
     patientId: string;
     date: string;
@@ -659,6 +701,8 @@ export const adminApi = {
     page?: number;
     limit?: number;
   }) => apiClient.getWithMeta<MedicalRecordDto[]>('/admin/medical-records', params),
+  getMedicalRecordDetail: (id: string) =>
+    apiClient.get<MedicalRecordDto>(`/admin/medical-records/${id}`),
   getDepartments: () => apiClient.get<DepartmentDto[]>('/admin/departments'),
   createDepartment: (payload: {
     code: string;
@@ -834,6 +878,33 @@ export const imagingApi = {
   }) => apiClient.get<ImagingStudyDto[]>('/imaging/studies', params),
   getStudyViewer: (studyId: string) =>
     apiClient.get<ImagingStudyDto>(`/imaging/studies/${studyId}`),
+  updateStudyReport: (
+    studyId: string,
+    payload: {
+      status: 'DRAFT' | 'READ_DONE' | 'APPROVED';
+      templateScope?: 'TEMPLATE' | 'ORDER' | 'PERSONAL';
+      templateCode?: string;
+      descriptionHtml: string;
+      conclusion: string;
+      recommendation?: string;
+      price?: number;
+      selectedImages?: {
+        id: string;
+        url: string;
+        sliceIndex: number;
+        caption: string;
+        capturedAt: string;
+      }[];
+      digitalSigned?: boolean;
+      digitalSignedAt?: string;
+      digitalSignedBy?: string;
+      sentToHis?: boolean;
+      sentToHisAt?: string;
+      actionLabel?: string;
+      setAsPrimary?: boolean;
+      primaryDoctorUserId?: string;
+    }
+  ) => apiClient.patch<ImagingStudyDto>(`/imaging/studies/${studyId}/report`, payload),
   createStudy: (payload: {
     patientId: string;
     medicalRecordId?: string;

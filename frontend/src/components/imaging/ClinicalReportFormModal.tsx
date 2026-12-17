@@ -57,6 +57,20 @@ function formatSignTimeVN(iso?: string): string {
   return `${hh}:${mm}, ${dd}/${mo}/${yyyy}`;
 }
 
+function stripHtmlToPlainText(html: string): string {
+  return html
+    .replace(/<\/(p|li|div|h[1-6])>/gi, '\n')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<li[^>]*>/gi, '• ')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 /**
  * Fallback builder: ensures ANY completed LabOrderItem or ImagingStudyDto renders
  * as a complete, official hospital report form even when loaded from older records.
@@ -65,6 +79,96 @@ function resolveReportForm(
   order?: LabOrderItem | null,
   study?: ImagingStudyDto | null
 ): ClinicalReportFormData {
+  // Prefer finalized PACS report entered by BS CLS / BS Chuyên khoa / BS Lâm sàng from DICOM workstation
+  const rawMeta = study?.dicomMetadata as Record<string, unknown> | undefined;
+  const pacsReport =
+    rawMeta && typeof rawMeta === 'object' && rawMeta.pacsReport && typeof rawMeta.pacsReport === 'object'
+      ? (rawMeta.pacsReport as {
+          descriptionHtml?: string;
+          conclusion?: string;
+          recommendation?: string;
+          selectedImages?: { url: string; caption?: string }[];
+          digitalSignedBy?: string;
+          digitalSignedAt?: string;
+          updatedBy?: string;
+          updatedAt?: string;
+          primaryDoctorUserId?: string;
+          doctorReadings?: Array<{
+            doctorUserId: string;
+            doctorName: string;
+            descriptionHtml?: string;
+            conclusion?: string;
+            recommendation?: string;
+            updatedAt?: string;
+          }>;
+        })
+      : null;
+
+  const primaryReading =
+    pacsReport?.primaryDoctorUserId && Array.isArray(pacsReport.doctorReadings)
+      ? pacsReport.doctorReadings.find((r) => r.doctorUserId === pacsReport.primaryDoctorUserId)
+      : Array.isArray(pacsReport?.doctorReadings) && pacsReport.doctorReadings.length > 0
+        ? pacsReport.doctorReadings[0]
+        : null;
+
+  const effectiveDescHtml = primaryReading?.descriptionHtml || pacsReport?.descriptionHtml || '';
+  const effectiveConclusion = primaryReading?.conclusion || pacsReport?.conclusion || '';
+  const effectiveRecommendation =
+    primaryReading?.recommendation || pacsReport?.recommendation || '';
+  const effectiveSigner =
+    pacsReport?.digitalSignedBy ||
+    primaryReading?.doctorName ||
+    pacsReport?.updatedBy ||
+    study?.doctorName ||
+    'Bác sĩ CĐHA';
+  const effectiveSignedAt =
+    pacsReport?.digitalSignedAt ||
+    primaryReading?.updatedAt ||
+    pacsReport?.updatedAt ||
+    study?.capturedAt ||
+    new Date().toISOString();
+
+  if (study && pacsReport && (effectiveDescHtml || effectiveConclusion)) {
+    const plainDesc = effectiveDescHtml ? stripHtmlToPlainText(effectiveDescHtml) : '';
+    const sections: ClinicalReportSectionItem[] = [];
+    if (plainDesc) {
+      sections.push({ label: 'Mô tả hình ảnh (PACS / DICOM)', value: plainDesc });
+    }
+    if (effectiveRecommendation && stripHtmlToPlainText(effectiveRecommendation)) {
+      sections.push({
+        label: 'Khuyến nghị',
+        value: stripHtmlToPlainText(effectiveRecommendation),
+      });
+    }
+    const formType =
+      study.modality === 'CT'
+        ? 'CT'
+        : study.modality === 'MRI'
+          ? 'MRI'
+          : study.modality === 'ULTRASOUND'
+            ? 'ULTRASOUND'
+            : 'XRAY';
+
+    return {
+      formType,
+      formTitle: `KẾT QUẢ ${study.title.toUpperCase()}`,
+      departmentHeader: 'KHOA CHẨN ĐOÁN HÌNH ẢNH — HỆ THỐNG PACS',
+      receiptNumber: study.studyCode,
+      confirmationCode: study.studyCode,
+      machineOrRoom: `Orthanc PACS • ${study.bodyPart}`,
+      sections,
+      conclusion: effectiveConclusion
+        ? stripHtmlToPlainText(effectiveConclusion)
+        : study.radiologistNote || '',
+      signedByDoctor: effectiveSigner,
+      signedAt: effectiveSignedAt,
+      attachedImages:
+        pacsReport.selectedImages && pacsReport.selectedImages.length > 0
+          ? pacsReport.selectedImages.map((img) => ({ url: img.url, caption: img.caption }))
+          : [{ url: study.previewUrl, caption: study.title }],
+    };
+  }
+
   if (order?.reportForm) {
     return order.reportForm;
   }
