@@ -9,6 +9,7 @@
  */
 import crypto from 'crypto';
 import { AppointmentStatus, Prisma } from '@prisma/client';
+import { authorizeOrThrow, AuthzContext, SubjectAttributes } from '../authz';
 import { prisma } from '../config/prisma';
 import { scheduleSimulatedClsCompletion } from './pacs-storage.service';
 import {
@@ -86,6 +87,20 @@ function emptyToNull(value: string | null | undefined): string | null | undefine
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+/** Tạo SubjectAttributes (ABAC) từ hồ sơ bác sĩ đã xác thực. */
+function buildDoctorSubject(
+  userId: string,
+  doctor: { id: string; departmentId: string }
+): SubjectAttributes {
+  return {
+    userId,
+    role: 'DOCTOR',
+    isActive: true,
+    doctorId: doctor.id,
+    departmentId: doctor.departmentId
+  };
+}
 
 /** Lấy hồ sơ bác sĩ từ userId trong JWT. */
 export async function getDoctorByUserId(userId: string) {
@@ -274,7 +289,14 @@ export async function updateAppointmentStatus(
 
     const apt = await tx.appointment.findUnique({ where: { id: appointmentId } });
     if (!apt) throw notFound('Không tìm thấy lượt khám');
-    if (apt.doctorId !== doctor.id) throw forbidden('Lượt khám không thuộc bác sĩ này');
+    await authorizeOrThrow(buildDoctorSubject(doctorUserId, doctor), 'appointment:update_status', {
+      type: 'APPOINTMENT',
+      id: apt.id,
+      patientId: apt.patientId,
+      doctorId: apt.doctorId,
+      departmentId: apt.departmentId,
+      status: apt.status
+    });
     if (!transition.from.includes(apt.status)) {
       throw conflict(`Không thể chuyển lượt khám từ trạng thái ${apt.status} sang ${transition.to}`);
     }
@@ -522,7 +544,11 @@ export async function listMyPatients(doctorUserId: string) {
  * điều dưỡng đo) và bệnh án cũ. Bác sĩ chỉ xem được bệnh nhân đã/đang khám với mình;
  * bệnh án nháp của bác sĩ khác bị ẩn.
  */
-export async function getPatientHistory(doctorUserId: string, patientId: string) {
+export async function getPatientHistory(
+  doctorUserId: string,
+  patientId: string,
+  authzContext?: AuthzContext
+) {
   const doctor = await getDoctorByUserId(doctorUserId);
 
   const patient = await prisma.patient.findUnique({
@@ -532,7 +558,17 @@ export async function getPatientHistory(doctorUserId: string, patientId: string)
   if (!patient) throw notFound('Không tìm thấy bệnh nhân');
 
   const linked = await prisma.appointment.count({ where: { patientId, doctorId: doctor.id } });
-  if (linked === 0) throw forbidden('Bệnh nhân không có lượt khám với bác sĩ này');
+  await authorizeOrThrow(
+    buildDoctorSubject(doctorUserId, doctor),
+    'patient_history:read',
+    {
+      type: 'PATIENT_HISTORY',
+      id: patientId,
+      patientId,
+      hasCareRelationship: linked > 0
+    },
+    { context: authzContext }
+  );
 
   const [appointments, records] = await Promise.all([
     prisma.appointment.findMany({
@@ -886,9 +922,13 @@ export async function getRecordById(doctorUserId: string, recordId: string) {
     include: RECORD_INCLUDE
   });
   if (!record) throw notFound('Không tìm thấy hồ sơ khám');
-  if (record.doctorId !== doctor.id && record.status !== 'PUBLISHED') {
-    throw forbidden('Bạn không có quyền xem bệnh án nháp của bác sĩ khác');
-  }
+  await authorizeOrThrow(buildDoctorSubject(doctorUserId, doctor), 'medical_record:read', {
+    type: 'MEDICAL_RECORD',
+    id: record.id,
+    patientId: record.patientId,
+    doctorId: record.doctorId,
+    status: record.status
+  });
   return formatMedicalRecord(record);
 }
 
@@ -908,7 +948,14 @@ export async function createRecord(doctorUserId: string, input: CreateRecordInpu
       }
     });
     if (!apt) throw notFound('Không tìm thấy lượt khám');
-    if (apt.doctorId !== doctor.id) throw forbidden('Lượt khám không thuộc bác sĩ này');
+    await authorizeOrThrow(buildDoctorSubject(doctorUserId, doctor), 'medical_record:create', {
+      type: 'MEDICAL_RECORD',
+      id: apt.id,
+      patientId: apt.patientId,
+      doctorId: apt.doctorId,
+      departmentId: apt.departmentId,
+      status: apt.status
+    });
     if (apt.status === 'CANCELLED' || apt.status === 'NO_SHOW') {
       throw conflict(`Không thể lập bệnh án cho lượt khám ở trạng thái ${apt.status}`);
     }
@@ -987,7 +1034,13 @@ export async function updateRecord(doctorUserId: string, recordId: string, input
       }
     });
     if (!record) throw notFound('Không tìm thấy hồ sơ khám');
-    if (record.doctorId !== doctor.id) throw forbidden('Bệnh án không thuộc bác sĩ này');
+    await authorizeOrThrow(buildDoctorSubject(doctorUserId, doctor), 'medical_record:update', {
+      type: 'MEDICAL_RECORD',
+      id: record.id,
+      patientId: record.patientId,
+      doctorId: record.doctorId,
+      status: record.status
+    });
     if (record.status === 'PUBLISHED') throw conflict('Bệnh án đã công bố, không thể chỉnh sửa');
     if (input.appointmentId && input.appointmentId !== record.appointmentId) {
       throw badRequest('appointmentId không khớp với bệnh án');
@@ -1239,7 +1292,13 @@ async function publishInTx(tx: Tx, doctor: DoctorProfile, recordId: string): Pro
     }
   });
   if (!record) throw notFound('Không tìm thấy hồ sơ khám');
-  if (record.doctorId !== doctor.id) throw forbidden('Bệnh án không thuộc bác sĩ này');
+  await authorizeOrThrow(buildDoctorSubject(doctor.userId, doctor), 'medical_record:publish', {
+    type: 'MEDICAL_RECORD',
+    id: record.id,
+    patientId: record.patientId,
+    doctorId: record.doctorId,
+    status: record.status
+  });
   if (record.status === 'PUBLISHED') {
     throw conflict('Bệnh án đã được công bố trước đó', { medicalRecordId: record.id }, 'ALREADY_PUBLISHED');
   }
@@ -1479,7 +1538,13 @@ export async function updateRecordAdmission(
       }
     });
     if (!record) throw notFound('Không tìm thấy hồ sơ khám');
-    if (record.doctorId !== doctor.id) throw forbidden('Bệnh án không thuộc bác sĩ này');
+    await authorizeOrThrow(buildDoctorSubject(doctorUserId, doctor), 'medical_record:update', {
+      type: 'MEDICAL_RECORD',
+      id: record.id,
+      patientId: record.patientId,
+      doctorId: record.doctorId,
+      status: record.status
+    });
 
     const currentSpecialty = parseSpecialtyResults(record.specialtyResults);
     const resolvedAdmission = await resolveAdmissionOrder(
@@ -1723,7 +1788,11 @@ export async function updateSchedule(
   return prisma.$transaction(async (tx) => {
     const schedule = await tx.doctorSchedule.findUnique({ where: { id: scheduleId } });
     if (!schedule) throw notFound('Không tìm thấy buổi trực');
-    if (schedule.doctorId !== doctor.id) throw forbidden('Buổi trực không thuộc bác sĩ này');
+    await authorizeOrThrow(buildDoctorSubject(doctorUserId, doctor), 'doctor_schedule:manage', {
+      type: 'DOCTOR_SCHEDULE',
+      id: schedule.id,
+      doctorId: schedule.doctorId
+    });
     if (formatDateOnly(schedule.scheduleDate) < getTodayDateString()) {
       throw badRequest('Không thể chỉnh sửa buổi trực đã qua');
     }

@@ -1,5 +1,5 @@
 import { Request, Response, Router } from 'express';
-import { authenticate, requireRole } from '../middleware/auth';
+import { authenticate, requirePermission, requireRole } from '../middleware/auth';
 import { asyncHandler } from '../middleware/errorHandler';
 import { validateBody, validateQuery } from '../middleware/validate';
 import {
@@ -447,6 +447,25 @@ router.patch(
   asyncHandler(async (req: Request, res: Response) =>
     sendSuccess(res, await adminService.updateSchedule(getId(req), req.body))
   )
+);
+
+const listAuditLogsQuerySchema = z.object({
+  action: z.string().trim().optional(),
+  entityType: z.string().trim().optional(),
+  userId: z.string().trim().optional(),
+  page: z.coerce.number().int().min(1).optional(),
+  limit: z.coerce.number().int().min(1).max(100).optional()
+});
+
+/* Nhật ký kiểm toán phân quyền (RBAC + ABAC + Break-the-glass) */
+router.get(
+  '/audit-logs',
+  requirePermission('audit_log:read'),
+  validateQuery(listAuditLogsQuerySchema),
+  asyncHandler(async (req: Request, res: Response) => {
+    const { data, meta } = await adminService.listAuditLogs(req.query as never);
+    return sendSuccess(res, data, 200, meta);
+  })
 );
 
 

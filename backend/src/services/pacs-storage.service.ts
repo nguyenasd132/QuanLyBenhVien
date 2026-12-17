@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import type { ImagingModality, Prisma, StorageAssetCategory } from '@prisma/client';
+import { authorizeOrThrow } from '../authz';
 import { env } from '../config/env';
 import { prisma } from '../config/prisma';
 import type {
@@ -410,9 +411,16 @@ export async function getImagingStudyViewer(user: JwtPayload, studyId: string) {
   });
   if (!study) throw notFound('Không tìm thấy ca chụp chẩn đoán hình ảnh trên hệ thống PACS');
 
-  if (user.role === 'PATIENT' && study.patient.userId !== user.userId) {
-    throw forbidden('Bạn không có quyền truy cập phim chụp chẩn đoán của bệnh nhân khác');
-  }
+  await authorizeOrThrow(
+    { userId: user.userId, role: user.role, email: user.email, isActive: true },
+    'imaging_study:read',
+    {
+      type: 'IMAGING_STUDY',
+      id: study.id,
+      patientId: study.patientId,
+      ownerUserId: study.patient.userId
+    }
+  );
 
   return {
     ...formatStudyDto(study),
@@ -436,9 +444,14 @@ export async function updateImagingStudyReport(
   studyId: string,
   input: UpdateImagingStudyReportInput
 ) {
-  if (!['NURSE', 'DOCTOR', 'ADMIN'].includes(user.role)) {
-    throw forbidden('Chỉ nhân viên y tế mới được cập nhật kết quả đọc phim PACS');
-  }
+  await authorizeOrThrow(
+    { userId: user.userId, role: user.role, email: user.email, isActive: true },
+    'imaging_study:update_report',
+    {
+      type: 'IMAGING_STUDY',
+      id: studyId
+    }
+  );
 
   const existing = await prisma.imagingStudy.findUnique({
     where: { id: studyId },
@@ -639,9 +652,14 @@ export async function updateImagingStudyReport(
 }
 
 export async function createImagingStudy(user: JwtPayload, input: CreateImagingStudyInput) {
-  if (!['NURSE', 'DOCTOR', 'ADMIN'].includes(user.role)) {
-    throw forbidden('Chỉ nhân viên y tế mới được tải phim lên hệ thống Orthanc PACS');
-  }
+  await authorizeOrThrow(
+    { userId: user.userId, role: user.role, email: user.email, isActive: true },
+    'imaging_study:create',
+    {
+      type: 'IMAGING_STUDY',
+      patientId: input.patientId
+    }
+  );
 
   const patient = await prisma.patient.findUnique({
     where: { id: input.patientId },

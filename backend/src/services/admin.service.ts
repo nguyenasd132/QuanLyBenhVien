@@ -2161,3 +2161,67 @@ export async function updateSchedule(id: string, input: UpdateScheduleInput): Pr
   const row = await prisma.doctorSchedule.update({ where: { id }, data, include: SCHEDULE_INCLUDE });
   return toScheduleDto(row);
 }
+
+/* ---------- Nhật ký kiểm toán phân quyền & thao tác nhạy cảm (Audit Logs) ---------- */
+
+export interface AuditLogDto {
+  id: string;
+  userId: string | null;
+  userFullName: string | null;
+  userEmail: string | null;
+  userRole: string | null;
+  action: string;
+  entityType: string;
+  entityId: string | null;
+  details: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface ListAuditLogsQuery {
+  action?: string;
+  entityType?: string;
+  userId?: string;
+  page?: number;
+  limit?: number;
+}
+
+export async function listAuditLogs(query: ListAuditLogsQuery = {}): Promise<Paged<AuditLogDto>> {
+  const { page, limit, skip } = pageParams(query.page, query.limit);
+
+  const where: Prisma.AuditLogWhereInput = {};
+  if (query.action) where.action = { contains: query.action, mode: 'insensitive' };
+  if (query.entityType) where.entityType = { contains: query.entityType, mode: 'insensitive' };
+  if (query.userId) where.actorUserId = query.userId;
+
+  const [total, rows] = await Promise.all([
+    prisma.auditLog.count({ where }),
+    prisma.auditLog.findMany({
+      where,
+      include: {
+        actor: { select: { id: true, fullName: true, email: true, role: true } }
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+      skip,
+      take: limit
+    })
+  ]);
+
+  return {
+    data: rows.map((r) => ({
+      id: r.id,
+      userId: r.actorUserId,
+      userFullName: r.actor?.fullName ?? null,
+      userEmail: r.actor?.email ?? null,
+      userRole: r.actor?.role ?? null,
+      action: r.action,
+      entityType: r.entityType,
+      entityId: r.entityId,
+      details:
+        r.metadata && typeof r.metadata === 'object' && !Array.isArray(r.metadata)
+          ? (r.metadata as Record<string, unknown>)
+          : {},
+      createdAt: r.createdAt.toISOString()
+    })),
+    meta: { total, page, limit }
+  };
+}

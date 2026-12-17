@@ -1,5 +1,5 @@
 import { Request, Response, Router } from 'express';
-import { authenticate, requireRole } from '../middleware/auth';
+import { authenticate, extractAuthzContext, requireRole } from '../middleware/auth';
 import { asyncHandler } from '../middleware/errorHandler';
 import { validateBody, validateQuery } from '../middleware/validate';
 import {
@@ -88,7 +88,11 @@ router.get(
 router.get(
   '/patients/:id',
   asyncHandler(async (req: Request, res: Response) => {
-    const data = await recordService.getPatientHistory(userId(req), paramId(req));
+    const data = await recordService.getPatientHistory(
+      userId(req),
+      paramId(req),
+      extractAuthzContext(req)
+    );
     return sendSuccess(res, data);
   })
 );
