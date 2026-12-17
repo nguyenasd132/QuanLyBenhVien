@@ -701,6 +701,8 @@ export const adminApi = {
     page?: number;
     limit?: number;
   }) => apiClient.getWithMeta<MedicalRecordDto[]>('/admin/medical-records', params),
+  getMedicalRecordDetail: (id: string) =>
+    apiClient.get<MedicalRecordDto>(`/admin/medical-records/${id}`),
   getDepartments: () => apiClient.get<DepartmentDto[]>('/admin/departments'),
   createDepartment: (payload: {
     code: string;
