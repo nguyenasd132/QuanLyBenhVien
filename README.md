@@ -1,165 +1,149 @@
-# Hệ thống Quản lý Bệnh viện & Cổng Sức Khỏe An Tâm
+# An Tâm — Hệ thống Quản lý Bệnh viện & Cổng Sức Khỏe
 
-Hệ thống quản lý khám chữa bệnh đa khoa và cổng sức khỏe trực tuyến với 4 vai trò: **Bệnh nhân (`PATIENT`)**, **Bác sĩ (`DOCTOR`)**, **Điều dưỡng (`NURSE`)**, **Quản trị (`ADMIN`)**.
+**An Tâm Hospital & Health Portal** là ứng dụng web quản lý khám chữa bệnh đa khoa, kèm cổng sức khỏe trực tuyến cho người bệnh. Hệ thống phục vụ trọn quy trình ngoại trú: đặt lịch → tiếp nhận → khám & kê đơn → thanh toán → phát thuốc, cùng quản lý giường bệnh nội trú và báo cáo điều hành.
+
+![Trang chủ bệnh nhân](docs/images/patient/trang-chu.png)
 
 ## Mục lục
 
-1. [Tổng quan](#1-tổng-quan)
-2. [Công cụ cần cài](#2-công-cụ-cần-cài)
-3. [Chạy dự án](#3-chạy-dự-án)
-4. [Quy trình Git](#4-quy-trình-git)
+1. [Tính năng](#1-tính-năng)
+2. [Công nghệ & cấu trúc](#2-công-nghệ--cấu-trúc)
+3. [Cài đặt & chạy thử](#3-cài-đặt--chạy-thử)
+4. [Tài khoản demo](#4-tài-khoản-demo)
+5. [Chạy ở chế độ phát triển](#5-chạy-ở-chế-độ-phát-triển)
+6. [Kiểm thử](#6-kiểm-thử)
+7. [Tài liệu & nhóm thực hiện](#7-tài-liệu--nhóm-thực-hiện)
 
-## 1. Tổng quan
+## 1. Tính năng
 
-**Công nghệ**
-- **Frontend (`frontend/`):** React 18, TypeScript, Vite, Tailwind CSS, React Router, Recharts.
-- **Backend (`backend/`):** Node.js 22, Express, TypeScript, Zod, JWT, bcryptjs.
-- **Database:** PostgreSQL 16 + Prisma ORM (17 bảng, cột `JSONB`, chỉ mục `GIN`, Partial Unique Index chống trùng STT).
-- **Hạ tầng & test:** Docker Compose, Vitest, Supertest.
+Hệ thống có 4 cổng theo vai trò:
 
-**Hiện trạng nhánh `main`**
-- Đã có: toàn bộ giao diện 4 vai trò, schema + migration + seed, Docker Compose, middleware JWT/RBAC/Zod, cấu trúc router, `GET /api/health`, và Auth (`/api/auth/login|register|me|profile`, 11 test).
-- Cần làm tiếp: các service nghiệp vụ trong `backend/src/services/` và 6 router (`public`, `notification`, `patient`, `doctor`, `nurse`, `admin`) đang trả `501 NOT_IMPLEMENTED` kèm `TODO`; bổ sung test trong `backend/tests/`.
+| Vai trò | Chức năng chính |
+| :--- | :--- |
+| **Bệnh nhân** (`PATIENT`) | Đăng ký/đăng nhập (kể cả OTP), đặt lịch theo chuyên khoa / bác sĩ / ngày và nhận số thứ tự kèm mã QR check-in; đổi hoặc hủy lịch; hồ sơ sức khỏe (dị ứng, bệnh nền, BHYT); xem kết quả khám, đơn thuốc; thanh toán QR; nhận thông báo; đánh giá lượt khám |
+| **Bác sĩ** (`DOCTOR`) | Hàng đợi khám theo buổi, ghi bệnh án, chỉ định cận lâm sàng, xem kết quả xét nghiệm/chẩn đoán hình ảnh, kê đơn có **cảnh báo dị ứng tự động**, công bố kết quả cho bệnh nhân |
+| **Điều dưỡng** (`NURSE`) | Tiếp nhận & check-in (quét QR), đo sinh hiệu/phân luồng, thu ngân (QR, tiền mặt) và đối soát thanh toán, phát thuốc (trừ kho), quản lý giường bệnh (nhập/chuyển/xuất viện, bảo trì) |
+| **Quản trị** (`ADMIN`) | Dashboard KPI, so sánh 7 ngày, công suất giường, quản lý danh mục & nhân sự, tra cứu toàn viện, xuất báo cáo CSV |
+
+Điểm nổi bật: chống trùng số thứ tự bằng ràng buộc cơ sở dữ liệu, tính BHYT trên hóa đơn, lưu trữ ảnh DICOM (PACS) và tệp y tế, phân quyền theo vai trò (RBAC).
 
 **Giao diện Cổng Bệnh nhân**
 
-| Trang chủ | Tìm bác sĩ |
+| Tìm bác sĩ | Hồ sơ sức khỏe điện tử |
 | :---: | :---: |
-| ![Trang chủ bệnh nhân](docs/images/patient/trang-chu.png) | ![Tìm bác sĩ](docs/images/patient/tim-bac-si.png) |
-| **Phiếu khám & STT (QR check-in)** | **Hồ sơ sức khỏe điện tử** |
-| ![Phiếu khám](docs/images/patient/phieu-kham.png) | ![Hồ sơ sức khỏe](docs/images/patient/ho-so-suc-khoe.png) |
+| ![Tìm bác sĩ](docs/images/patient/tim-bac-si.png) | ![Hồ sơ sức khỏe](docs/images/patient/ho-so-suc-khoe.png) |
+| **Phiếu khám & STT (QR check-in)** | |
+| ![Phiếu khám](docs/images/patient/phieu-kham.png) | |
 
-**Tài liệu liên quan**
+## 2. Công nghệ & cấu trúc
 
-| Tài liệu | Nội dung |
-| :--- | :--- |
-| [backend/API_CONTRACT.md](backend/API_CONTRACT.md) | Hợp đồng API: DTO, endpoint, response, tài khoản demo |
-| [backend/prisma/schema.prisma](backend/prisma/schema.prisma) | Lược đồ CSDL |
-| [backend/prisma/seed.ts](backend/prisma/seed.ts) | Dữ liệu mẫu tiếng Việt |
-| [backend/src/services/README.md](backend/src/services/README.md) | Phân công file service |
-| [backend/tests/README.md](backend/tests/README.md) | Hướng dẫn kiểm thử |
-| [docs/BAO_CAO_CNPM_AN_TAM.md](docs/BAO_CAO_CNPM_AN_TAM.md) | Báo cáo đồ án CNPM |
+- **Frontend:** React 18, TypeScript, Vite, Tailwind CSS, React Router, Recharts
+- **Backend:** Node.js 22, Express, TypeScript, Zod, JWT, bcryptjs
+- **Cơ sở dữ liệu:** PostgreSQL 16 + Prisma ORM (cột `JSONB`, chỉ mục `GIN`, Partial Unique Index)
+- **Lưu trữ & PACS:** MinIO (S3), Orthanc (DICOM)
+- **Hạ tầng & kiểm thử:** Docker Compose, Vitest + Supertest, Playwright
 
-## 2. Công cụ cần cài
+```
+.
+├── backend/      API Express (src/routes, src/services, prisma/ schema + migration + seed, tests/)
+├── frontend/     Ứng dụng React (4 cổng theo vai trò)
+├── e2e/          Kiểm thử giao diện Playwright
+├── docs/         Hình ảnh minh họa
+└── docker-compose.yml
+```
 
-### 2.1. Git
-- Tải: https://git-scm.com/downloads — kiểm tra: `git --version`
+## 3. Cài đặt & chạy thử
 
-![Git](docs/images/setup/git-download.png)
-
-### 2.2. Docker Desktop
-- Tải: https://www.docker.com/products/docker-desktop/
-- Windows: bật Virtualization trong BIOS, chạy `wsl --install` (Admin), dùng WSL 2 engine.
-- Kiểm tra: `docker --version`, `docker compose version`
+**Yêu cầu:** [Git](https://git-scm.com/downloads), [Docker Desktop](https://www.docker.com/products/docker-desktop/) (Windows: bật Virtualization trong BIOS và cài WSL 2 bằng `wsl --install`). PostgreSQL đã có sẵn trong Docker nên không cần cài riêng.
 
 ![Docker Desktop](docs/images/setup/docker-download.png)
 
-### 2.3. Node.js 22 LTS (≥ 20)
-- Tải: https://nodejs.org/en/download — kiểm tra: `node -v`, `npm -v`
-
-![Node.js](docs/images/setup/nodejs-download.png)
-
-### 2.4. PostgreSQL 16 (tùy chọn)
-- Tải: https://www.postgresql.org/download/
-- **Không bắt buộc** vì đã có trong Docker Compose. Nếu máy đã cài sẵn, hãy đặt `POSTGRES_PORT=5433` để tránh xung đột cổng `5432`.
-
-![PostgreSQL](docs/images/setup/postgres-download.png)
-
-### 2.5. VS Code
-- Tải: https://code.visualstudio.com/download
-- Extension gợi ý: Prisma, ESLint, Tailwind CSS IntelliSense, Prettier, Docker.
-
-![VS Code](docs/images/setup/vscode-download.png)
-
-
-## 3. Chạy dự án
-
-### Bước 1: Clone
+**1. Tải mã nguồn**
 ```bash
 git clone https://github.com/nguyenasd132/QuanLyBenhVien.git
 cd QuanLyBenhVien
 ```
 
-### Bước 2: Tạo `.env`
+**2. Tạo file môi trường**
 ```powershell
-Copy-Item .env.example .env          # Windows
-# cp .env.example .env               # macOS / Linux
-Copy-Item .env backend\.env          # Prisma CLI chỉ đọc backend/.env
+Copy-Item .env.example .env      # Windows
+# cp .env.example .env           # macOS / Linux
 ```
 > Nếu máy đã có PostgreSQL chiếm cổng `5432`: đặt `POSTGRES_PORT=5433` và đổi cổng trong `DATABASE_URL` thành `5433`.
-> `.env` và `backend/.env` đã nằm trong `.gitignore`.
 
-### Bước 3: Chạy bằng Docker Compose
-Mở Docker Desktop rồi chạy:
+**3. Khởi chạy** (mở Docker Desktop trước)
 ```bash
 docker compose up --build -d
 ```
-Khởi động 3 container: `antam-postgres` (DB), `antam-backend` (migrate + seed + API cổng `4000`), `antam-frontend` (Vite cổng `5173`).
+Lệnh này dựng toàn bộ hệ thống: PostgreSQL, MinIO, Orthanc, backend (tự migrate + nạp dữ liệu mẫu) và frontend. Kiểm tra bằng `docker ps`:
 
-Kiểm tra container: `docker ps`
+![Các container Docker Compose](docs/images/setup/step-docker-ps.png)
 
-![3 container Docker Compose](docs/images/setup/step-docker-ps.png)
+**4. Truy cập**
 
-- Tắt: `docker compose down`
-- Xóa DB để seed lại: `docker compose down -v && docker compose up --build -d`
+| Địa chỉ | Mô tả |
+| :--- | :--- |
+| http://localhost:5173/login | Giao diện web |
+| http://localhost:5173/help | Trung tâm trợ giúp |
+| http://localhost:4000/api | Backend API |
+| http://localhost:9001 | MinIO Console |
 
-### Bước 4: Kiểm tra
-- Web: http://localhost:5173/login
+![Đăng nhập](docs/images/setup/app-login.png)
 
-  ![Đăng nhập](docs/images/setup/app-login.png)
+Tắt hệ thống: `docker compose down`. Xóa dữ liệu để nạp lại từ đầu: `docker compose down -v && docker compose up --build -d`.
 
-- Trợ giúp: http://localhost:5173/help
+## 4. Tài khoản demo
 
-  ![Trợ giúp](docs/images/setup/app-help.png)
-
-**Tài khoản demo** (mật khẩu chung `123456`):
+Mật khẩu chung: `123456`. Trang đăng nhập có sẵn các thẻ **Đăng nhập nhanh** cho từng tài khoản.
 
 | Vai trò | Họ tên | Email |
 | :--- | :--- | :--- |
-| `PATIENT` | Lê Minh Anh | `minhanh.patient@antam.vn` |
-| `DOCTOR` | BS. Hoàng Minh Long | `long.doctor@antam.vn` |
-| `DOCTOR` | BS. Trần Thảo Nguyên | `nguyen.doctor@antam.vn` |
-| `DOCTOR` | BS. Nguyễn Quốc Huy | `huy.doctor@antam.vn` |
-| `NURSE` | ĐD. Phạm Thị Mai | `mai.nurse@antam.vn` |
-| `ADMIN` | Minh Anh (Giám đốc) | `admin@antam.vn` |
+| `PATIENT` | Dương Vũ Khánh Duy | `khanhduy.patient@antam.vn` |
+| `DOCTOR` | BS. Phạm Trần Quốc Thịnh | `quocthinh.doctor@antam.vn` |
+| `NURSE` | ĐD. Nguyễn Văn Tuấn | `vantuan.nurse@antam.vn` |
+| `ADMIN` | Dương Trung Nguyên | `trungnguyen.admin@antam.vn` |
+| `ADMIN` | Châu Kiến Lâm | `kienlam.admin@antam.vn` |
 
-### Bước 5: Chế độ Hybrid khi code (hot reload)
-Giữ PostgreSQL trong Docker, chạy backend/frontend trên máy:
+Dữ liệu mẫu (lịch hẹn, bệnh án, hóa đơn, giường bệnh, lịch sử 2 tuần) được dựng theo **ngày chạy seed**, nên luôn có hàng đợi và số liệu của "hôm nay".
+
+## 5. Chạy ở chế độ phát triển
+
+Giữ PostgreSQL trong Docker, chạy backend/frontend trực tiếp trên máy để có hot reload (cần [Node.js](https://nodejs.org/en/download) 22 LTS):
+
 ```bash
+cp .env.example .env && cp .env backend/.env     # Prisma CLI đọc backend/.env
 docker compose stop backend frontend
 docker compose up -d postgres
 
-# Terminal 1
+# Terminal 1 — Backend
 cd backend
 npm install
 npx prisma generate
 npx prisma migrate deploy
-npx prisma db seed        # chỉ cần lần đầu
+npx prisma db seed        # lần đầu
 npm run dev
 
-# Terminal 2
+# Terminal 2 — Frontend
 cd frontend
 npm install
 npm run dev
 ```
-Vite tự proxy `/api` về `http://localhost:4000`.
+Vite tự proxy `/api` về `http://localhost:4000`. Xem dữ liệu trực quan bằng `npx prisma studio` (http://localhost:5555).
 
-![Chế độ Hybrid](docs/images/setup/step-hybrid-dev.png)
+![Chế độ phát triển](docs/images/setup/step-hybrid-dev.png)
 
-**Lệnh hữu ích**
-- Backend (`backend/`): `npx tsc --noEmit`, `npm run build`, `npm test` (cần Postgres chạy), `npx prisma validate`, `npx prisma studio` (http://localhost:5555).
-- Frontend (`frontend/`): `npm run typecheck`, `npm run build`.
-
-## 4. Quy trình Git
-
-Chi tiết công việc: [services/README.md](backend/src/services/README.md), [tests/README.md](backend/tests/README.md) và các comment `TODO` trong `backend/src/routes/*.routes.ts`.
+## 6. Kiểm thử
 
 ```bash
-git checkout main && git pull origin main
-git checkout -b feat/tv2-patient
-# code, rồi kiểm tra:
-cd backend && npx tsc --noEmit && npm run build
-git add <file> && git commit -m "feat(tv2): ..."
-git push -u origin feat/tv2-patient
+cd backend  && npm test            # Vitest + Supertest (cần PostgreSQL đang chạy)
+cd frontend && npm run typecheck   # kiểm tra kiểu TypeScript
+cd e2e      && npm test            # Playwright (cần hệ thống đang chạy)
 ```
-Sau đó tạo Pull Request vào `main` và nhờ TV1 review.
+
+## 7. Tài liệu & nhóm thực hiện
+
+- [backend/API_CONTRACT.md](backend/API_CONTRACT.md) — hợp đồng API: endpoint, DTO, định dạng phản hồi
+- [backend/prisma/schema.prisma](backend/prisma/schema.prisma) — lược đồ cơ sở dữ liệu
+- [backend/tests/README.md](backend/tests/README.md) — hướng dẫn kiểm thử backend
+
+**Nhóm thực hiện:** Dương Trung Nguyên (nhóm trưởng), Dương Vũ Khánh Duy, Phạm Trần Quốc Thịnh, Nguyễn Văn Tuấn, Châu Kiến Lâm.
