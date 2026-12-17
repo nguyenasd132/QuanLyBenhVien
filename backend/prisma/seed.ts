@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { PrismaClient, Role, SessionType } from '@prisma/client';
 import bcrypt from 'bcryptjs';
+import { seedTeam } from './seed-team';
 
 const prisma = new PrismaClient();
 
@@ -37,6 +38,7 @@ async function main() {
   });
   if (existingAdmin) {
     console.log('Seed data already exists — skipping seed.');
+    await seedTeam(prisma, process.env.SEED_ANCHOR_DATE || getTodayVn());
     return;
   }
 
@@ -3480,6 +3482,9 @@ async function main() {
 
   // Note: Unused variables check
   void svcBlood;
+
+  // 15. Tài khoản thành viên nhóm + dữ liệu demo
+  await seedTeam(prisma, today);
 
   console.log(
     'Seed completed successfully! (20 tables: 200 beds, 7 doctors, 2 nurses, PACS X-ray/CT/MRI studies & MinIO/S3 assets ready)'

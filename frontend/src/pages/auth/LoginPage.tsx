@@ -225,7 +225,7 @@ export const LoginPage: React.FC = () => {
                     Đăng nhập nhanh tài khoản Demo
                   </h2>
                   <p className="text-xs text-slate-600">
-                    Chọn 1 chạm để trải nghiệm từng vai trò (mật khẩu mặc định:{' '}
+                    Chọn 1 chạm để trải nghiệm theo từng thành viên nhóm (mật khẩu mặc định:{' '}
                     <code className="px-1.5 py-0.5 rounded bg-[#E8F0FA] border border-[#C7D6EA] text-[#15458E] font-bold">
                       123456
                     </code>
@@ -235,7 +235,7 @@ export const LoginPage: React.FC = () => {
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {DEMO_ACCOUNTS.map((acc) => {
+                {DEMO_ACCOUNTS.map((acc, idx) => {
                   const isBusy = demoLoadingEmail === acc.email;
                   return (
                     <button
@@ -243,7 +243,7 @@ export const LoginPage: React.FC = () => {
                       type="button"
                       disabled={loading}
                       onClick={() => void handleDemoLogin(acc.email, acc.password)}
-                      className="text-left p-3 rounded-2xl border border-[#C7D6EA] bg-[#EDF3FB] hover:bg-[#DCEAFB] hover:border-[#7B99BE] transition-all group disabled:opacity-60"
+                      className={`text-left p-3 rounded-2xl ${idx === DEMO_ACCOUNTS.length - 1 && DEMO_ACCOUNTS.length % 2 === 1 ? 'sm:col-span-2' : ''} border border-[#C7D6EA] bg-[#EDF3FB] hover:bg-[#DCEAFB] hover:border-[#7B99BE] transition-all group disabled:opacity-60`}
                     >
                       <div className="flex items-center justify-between gap-2 mb-1.5">
                         <span
