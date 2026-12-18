@@ -1,4 +1,3 @@
--- Chuẩn hóa tên 20 bảng vật lý sang tiếng Việt không dấu đồng bộ với mô hình thực thể (<<entity>>)
 ALTER TABLE "users" RENAME TO "tai_khoan";
 ALTER TABLE "departments" RENAME TO "chuyen_khoa";
 ALTER TABLE "rooms" RENAME TO "phong";
