@@ -4,10 +4,14 @@ import helmet from 'helmet';
 import { env } from './config/env';
 import { errorHandler } from './middleware/errorHandler';
 import adminRoutes from './routes/admin.routes';
+import directorRoutes from './routes/director.routes';
 import authRoutes from './routes/auth.routes';
+import bhytRoutes from './routes/bhyt.routes';
+import cashierRoutes from './routes/cashier.routes';
 import doctorRoutes from './routes/doctor.routes';
 import healthRoutes from './routes/health.routes';
 import imagingRoutes from './routes/imaging.routes';
+import inpatientRoutes from './routes/inpatient.routes';
 import notificationRoutes from './routes/notification.routes';
 import nurseRoutes from './routes/nurse.routes';
 import patientRoutes from './routes/patient.routes';
@@ -51,7 +55,11 @@ export function createApp() {
   app.use('/api/patient', patientRoutes);
   app.use('/api/doctor', doctorRoutes);
   app.use('/api/nurse', nurseRoutes);
+  app.use('/api/cashier', cashierRoutes);
   app.use('/api/admin', adminRoutes);
+  app.use('/api/director', directorRoutes);
+  app.use('/api/bhyt', bhytRoutes);
+  app.use('/api/inpatient', inpatientRoutes);
 
   app.use((_req, res) => {
     return sendError(res, 404, 'NOT_FOUND', 'Không tìm thấy đường dẫn API');

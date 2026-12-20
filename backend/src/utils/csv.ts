@@ -66,7 +66,10 @@ export const INVOICE_STATUS_VI: Record<string, string> = {
 
 export const INVOICE_TYPE_VI: Record<string, string> = {
   HOSPITAL_FEE: 'Viện phí',
-  PRESCRIPTION: 'Tiền thuốc'
+  PRESCRIPTION: 'Tiền thuốc',
+  CLS_SERVICE: 'Dịch vụ CLS',
+  INPATIENT_DEPOSIT: 'Tạm ứng nội trú',
+  INPATIENT_SETTLEMENT: 'Quyết toán ra viện'
 };
 
 export const BED_STATUS_VI: Record<string, string> = {

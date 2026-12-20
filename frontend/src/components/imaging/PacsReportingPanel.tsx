@@ -28,6 +28,7 @@ import {
   X,
 } from 'lucide-react';
 import { imagingApi } from '@/lib/api';
+import { stripHtmlPlain } from '@/lib/text';
 import { formatDateTimeVN } from '@/lib/format';
 import { useAuth } from '@/contexts/AuthContext';
 import type {
@@ -96,14 +97,6 @@ function toHtmlContent(value?: string | null): string {
   if (!trimmed) return '';
   if (/<[a-z][\s\S]*>/i.test(trimmed)) return trimmed;
   return `<p>${trimmed.replace(/\n/g, '<br/>')}</p>`;
-}
-
-function stripHtmlText(html: string): string {
-  return html
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
 }
 
 function printPacsReportWindow(
@@ -185,7 +178,7 @@ function printPacsReportWindow(
     <div class="section-title">II. Kết luận</div>
     <div class="box">${report.conclusion || '—'}</div>
     ${
-      stripHtmlText(report.recommendation)
+      stripHtmlPlain(report.recommendation)
         ? `<div class="section-title">III. Khuyến nghị</div><div class="box">${report.recommendation}</div>`
         : ''
     }
@@ -491,7 +484,7 @@ export const PacsReportingPanel: React.FC<PacsReportingPanelProps> = ({
     const curDesc = descEditor?.getHTML() ?? descriptionHtml;
     const curConc = conclusionEditor?.getHTML() ?? conclusionHtml;
     const curRec = recommendationEditor?.getHTML() ?? recommendationHtml;
-    if (!stripHtmlText(curConc) && !stripHtmlText(curDesc)) {
+    if (!stripHtmlPlain(curConc) && !stripHtmlPlain(curDesc)) {
       showToastBanner('error', 'Vui lòng nhập nội dung mô tả hoặc kết luận trước khi lưu mẫu.');
       return;
     }
@@ -589,7 +582,7 @@ export const PacsReportingPanel: React.FC<PacsReportingPanelProps> = ({
 
     const curDesc = descEditor?.getHTML() ?? descriptionHtml;
     const curConc = conclusionEditor?.getHTML() ?? conclusionHtml;
-    if (!stripHtmlText(curConc) && !stripHtmlText(curDesc)) {
+    if (!stripHtmlPlain(curConc) && !stripHtmlPlain(curDesc)) {
       showToastBanner('error', 'Vui lòng nhập Mô tả hoặc Kết luận trước khi chọn làm bản chính.');
       return;
     }
@@ -1306,7 +1299,7 @@ export const PacsReportingPanel: React.FC<PacsReportingPanelProps> = ({
               disabled={saving}
               onClick={() => {
                 const curConc = conclusionEditor?.getHTML() ?? conclusionHtml;
-                if (!stripHtmlText(curConc)) {
+                if (!stripHtmlPlain(curConc)) {
                   showToastBanner('error', 'Vui lòng nhập Kết luận trước khi Duyệt.');
                   return;
                 }

@@ -19,12 +19,9 @@ import {
 } from '../types';
 import { parseAllergies, parseChronicConditions } from '../utils/allergy';
 import { formatDateOnly } from '../utils/date';
+import { isRecord } from '../utils/json';
 
 const toIso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 // ---------------------------------------------------------------------------
 // Includes chuẩn

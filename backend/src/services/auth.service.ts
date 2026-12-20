@@ -2,7 +2,9 @@ import crypto from 'crypto';
 import { Prisma, Role } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
+import { env } from '../config/env';
 import { prisma } from '../config/prisma';
+import { recordAuditEvent } from '../authz/audit';
 import { signAuthToken } from '../middleware/auth';
 import {
   AllergyItem,
@@ -12,6 +14,13 @@ import {
 } from '../types';
 import { generateHospitalCode } from '../utils/codes';
 import { formatDateOnly, toDateOnly } from '../utils/date';
+import { assertPhoneAvailable, normalizePhone } from '../utils/phone';
+import {
+  loginFailureByAccount,
+  loginFailureByIp,
+  otpFailureByPhone,
+  otpRequestByPhone
+} from '../utils/attempt-limiter';
 import {
   badRequest,
   conflict,
@@ -19,8 +28,9 @@ import {
   notFound,
   unauthorized
 } from '../utils/errors';
+import { asJsonArray } from '../utils/json';
+import { BCRYPT_SALT_ROUNDS } from '../config/security';
 
-const BCRYPT_SALT_ROUNDS = 10;
 
 const AUTH_USER_INCLUDE = {
   patientProfile: true,
@@ -92,16 +102,11 @@ const optionalTrimmedString = (maxLength: number) =>
     .or(z.literal(''))
     .transform((val) => (val ? val : undefined));
 
-export function normalizePhone(raw: string): string {
-  const digits = raw.replace(/[^\d+]/g, '');
-  if (digits.startsWith('+84')) return `0${digits.slice(3).replace(/\D/g, '')}`;
-  if (digits.startsWith('84') && digits.length >= 10) return `0${digits.slice(2).replace(/\D/g, '')}`;
-  return digits.replace(/\D/g, '');
-}
+export { normalizePhone };
 
 export const requestOtpSchema = z.object({
   phone: z
-    .string({ required_error: 'Vui lòng nhập số điện thoại' })
+    .string({ error: 'Vui lòng nhập số điện thoại' })
     .trim()
     .min(9, 'Số điện thoại không hợp lệ')
     .max(20, 'Số điện thoại tối đa 20 ký tự')
@@ -109,39 +114,39 @@ export const requestOtpSchema = z.object({
 
 export const verifyOtpSchema = z.object({
   phone: z
-    .string({ required_error: 'Vui lòng nhập số điện thoại' })
+    .string({ error: 'Vui lòng nhập số điện thoại' })
     .trim()
     .min(9, 'Số điện thoại không hợp lệ')
     .max(20, 'Số điện thoại tối đa 20 ký tự'),
   otp: z
-    .string({ required_error: 'Vui lòng nhập mã OTP' })
+    .string({ error: 'Vui lòng nhập mã OTP' })
     .trim()
     .regex(/^\d{6}$/, 'Mã OTP phải gồm đúng 6 chữ số')
 });
 
 export const loginSchema = z.object({
   email: z
-    .string({ required_error: 'Vui lòng nhập email' })
+    .string({ error: 'Vui lòng nhập email' })
     .trim()
     .email('Định dạng email không hợp lệ')
     .transform((v) => v.toLowerCase()),
   password: z
-    .string({ required_error: 'Vui lòng nhập mật khẩu' })
+    .string({ error: 'Vui lòng nhập mật khẩu' })
     .min(1, 'Vui lòng nhập mật khẩu')
 });
 
 export const registerSchema = z.object({
   email: z
-    .string({ required_error: 'Vui lòng nhập email' })
+    .string({ error: 'Vui lòng nhập email' })
     .trim()
     .email('Định dạng email không hợp lệ')
     .transform((v) => v.toLowerCase()),
   password: z
-    .string({ required_error: 'Vui lòng nhập mật khẩu' })
+    .string({ error: 'Vui lòng nhập mật khẩu' })
     .min(6, 'Mật khẩu phải có ít nhất 6 ký tự')
     .max(128, 'Mật khẩu tối đa 128 ký tự'),
   fullName: z
-    .string({ required_error: 'Vui lòng nhập họ và tên' })
+    .string({ error: 'Vui lòng nhập họ và tên' })
     .trim()
     .min(2, 'Họ và tên phải có ít nhất 2 ký tự')
     .max(120, 'Họ và tên tối đa 120 ký tự'),
@@ -176,9 +181,18 @@ export type VerifyOtpInput = z.infer<typeof verifyOtpSchema>;
 export type RegisterInput = z.infer<typeof registerSchema>;
 export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
 
+/** Băm OTP bằng HMAC-SHA256 với khóa bí mật của server: lộ DB cũng không dò ngược được mã 6 số. */
 function hashOtp(phone: string, otp: string): string {
-  return crypto.createHash('sha256').update(`${phone}:${otp}`).digest('hex');
+  return crypto.createHmac('sha256', env.OTP_HMAC_SECRET).update(`${phone}:${otp}`).digest('hex');
 }
+
+function otpHashMatches(expected: string, actual: string): boolean {
+  const a = Buffer.from(expected, 'hex');
+  const b = Buffer.from(actual, 'hex');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+const OTP_MAX_ATTEMPTS = 5;
 
 function maskFullName(fullName: string): string {
   const parts = fullName.trim().split(/\s+/);
@@ -189,15 +203,11 @@ function maskFullName(fullName: string): string {
 async function findUserByPhone(phone: string): Promise<UserWithProfiles | null> {
   const normalized = normalizePhone(phone);
   if (normalized.length < 9) return null;
-  const tail = normalized.slice(-8);
-  const candidates = await prisma.user.findMany({
-    where: {
-      phone: { contains: tail }
-    },
-    include: AUTH_USER_INCLUDE,
-    orderBy: { createdAt: 'asc' }
+  // phone_normalized do trigger DB tính và có unique index: mỗi SĐT tối đa một tài khoản
+  return prisma.user.findUnique({
+    where: { phoneNormalized: normalized },
+    include: AUTH_USER_INCLUDE
   });
-  return candidates.find((u) => u.phone && normalizePhone(u.phone) === normalized) ?? null;
 }
 
 function parseDateOfBirth(raw?: string): Date | null {
@@ -213,9 +223,6 @@ function parseDateOfBirth(raw?: string): Date | null {
   return parsed;
 }
 
-function asJsonArray<T>(value: Prisma.JsonValue | null | undefined): T[] {
-  return Array.isArray(value) ? (value as unknown as T[]) : [];
-}
 
 /**
  * Chuẩn hóa bản ghi User + hồ sơ vai trò sang DTO chuẩn theo API_CONTRACT.md.
@@ -280,31 +287,71 @@ function issueTokenForUser(user: UserWithProfiles): string {
   return signAuthToken({
     userId: user.id,
     email: user.email,
-    role: user.role
+    role: user.role,
+    tv: user.tokenVersion
   });
+}
+
+export interface AuthRequestContext {
+  ipAddress?: string;
 }
 
 /**
  * Xác thực đăng nhập bằng email + mật khẩu và cấp JWT token.
  */
-export async function login(input: LoginInput): Promise<{ token: string; user: AuthUserDto }> {
-  const user = await prisma.user.findFirst({
-    where: {
-      email: {
-        equals: input.email,
-        mode: 'insensitive'
-      }
-    },
+export async function login(
+  input: LoginInput,
+  ctx: AuthRequestContext = {}
+): Promise<{ token: string; user: AuthUserDto }> {
+  const accountKey = input.email.trim().toLowerCase();
+  const ipKey = ctx.ipAddress || 'unknown';
+  loginFailureByIp.assertNotLocked(ipKey);
+  loginFailureByAccount.assertNotLocked(accountKey);
+
+  // Email luôn được lưu chữ thường (trigger DB), so khớp chính xác để dùng unique index
+  const user = await prisma.user.findUnique({
+    where: { email: accountKey },
     include: AUTH_USER_INCLUDE
   });
 
   if (!user || !(await bcrypt.compare(input.password, user.passwordHash))) {
+    loginFailureByIp.hit(ipKey);
+    const lockedNow = loginFailureByAccount.hit(accountKey);
+    if (user) {
+      await prisma.auditLog
+        .create({
+          data: {
+            actorUserId: user.id,
+            action: lockedNow ? 'LOGIN_LOCKED' : 'LOGIN_FAILED',
+            entityType: 'AUTH',
+            entityId: user.id,
+            metadata: { ipAddress: ctx.ipAddress ?? null } as Prisma.InputJsonValue
+          }
+        })
+        .catch(() => undefined);
+    }
     throw unauthorized('Email hoặc mật khẩu không chính xác');
   }
 
   if (!user.isActive) {
+    await recordAuditEvent({
+      userId: user.id,
+      action: 'LOGIN_BLOCKED_INACTIVE',
+      entityType: 'AUTH',
+      entityId: user.id,
+      details: { ipAddress: ctx.ipAddress ?? null }
+    });
     throw forbidden('Tài khoản đã bị tạm khóa, vui lòng liên hệ quản trị viên');
   }
+
+  loginFailureByAccount.reset(accountKey);
+  await recordAuditEvent({
+    userId: user.id,
+    action: 'LOGIN_SUCCESS',
+    entityType: 'AUTH',
+    entityId: user.id,
+    details: { ipAddress: ctx.ipAddress ?? null, role: user.role }
+  });
 
   return {
     token: issueTokenForUser(user),
@@ -327,6 +374,9 @@ export async function requestPhoneOtp(input: RequestOtpInput): Promise<{
     throw badRequest('Số điện thoại không hợp lệ');
   }
 
+  otpRequestByPhone.assertNotLocked(normalized);
+  otpRequestByPhone.hit(normalized);
+
   const user = await findUserByPhone(normalized);
   if (!user) {
     throw notFound('Không tìm thấy tài khoản nào đăng ký số điện thoại này');
@@ -339,20 +389,30 @@ export async function requestPhoneOtp(input: RequestOtpInput): Promise<{
   const expiresInSeconds = 300;
   const expiresAt = new Date(Date.now() + expiresInSeconds * 1000).toISOString();
 
-  await prisma.auditLog.create({
-    data: {
-      actorUserId: user.id,
-      action: 'OTP_REQUESTED',
-      entityType: 'AUTH_OTP',
-      entityId: normalized,
-      metadata: {
+  await prisma.$transaction([
+    // Mã mới thay thế mọi mã cũ chưa dùng của SĐT này
+    prisma.otpChallenge.updateMany({
+      where: { phone: normalized, consumedAt: null },
+      data: { consumedAt: new Date() }
+    }),
+    prisma.otpChallenge.create({
+      data: {
+        userId: user.id,
+        phone: normalized,
         codeHash: hashOtp(normalized, otp),
-        expiresAt,
-        attempts: 0,
-        consumedAt: null
-      } as Prisma.InputJsonValue
-    }
-  });
+        expiresAt: new Date(expiresAt)
+      }
+    }),
+    prisma.auditLog.create({
+      data: {
+        actorUserId: user.id,
+        action: 'OTP_REQUESTED',
+        entityType: 'AUTH_OTP',
+        entityId: normalized,
+        metadata: { expiresAt } as Prisma.InputJsonValue
+      }
+    })
+  ]);
 
   return {
     phone: normalized,
@@ -374,65 +434,57 @@ export async function verifyPhoneOtp(
     throw badRequest('Số điện thoại không hợp lệ');
   }
 
+  otpFailureByPhone.assertNotLocked(normalized);
+
   const user = await findUserByPhone(normalized);
   if (!user) {
+    otpFailureByPhone.hit(normalized);
     throw unauthorized('Số điện thoại hoặc mã OTP không chính xác');
   }
   if (!user.isActive) {
     throw forbidden('Tài khoản đã bị tạm khóa, vui lòng liên hệ quản trị viên');
   }
 
-  const latestOtpLog = await prisma.auditLog.findFirst({
-    where: {
-      entityType: 'AUTH_OTP',
-      entityId: normalized,
-      action: 'OTP_REQUESTED'
-    },
+  const challenge = await prisma.otpChallenge.findFirst({
+    where: { phone: normalized, userId: user.id },
     orderBy: { createdAt: 'desc' }
   });
 
-  if (!latestOtpLog || !latestOtpLog.metadata || typeof latestOtpLog.metadata !== 'object') {
+  if (!challenge) {
     throw unauthorized('Chưa có mã OTP hiệu lực. Vui lòng yêu cầu gửi lại mã.');
   }
-
-  const meta = latestOtpLog.metadata as Record<string, unknown>;
-  const expiresAt = typeof meta.expiresAt === 'string' ? new Date(meta.expiresAt) : null;
-  const consumedAt = typeof meta.consumedAt === 'string' ? meta.consumedAt : null;
-  const attempts = typeof meta.attempts === 'number' ? meta.attempts : 0;
-  const codeHash = typeof meta.codeHash === 'string' ? meta.codeHash : '';
-
-  if (consumedAt) {
+  if (challenge.consumedAt) {
     throw unauthorized('Mã OTP này đã được sử dụng. Vui lòng yêu cầu mã mới.');
   }
-  if (!expiresAt || expiresAt.getTime() < Date.now()) {
+  if (challenge.expiresAt.getTime() < Date.now()) {
     throw unauthorized('Mã OTP đã hết hạn. Vui lòng yêu cầu gửi lại mã.');
   }
-  if (attempts >= 5) {
+
+  // Giữ chỗ một lượt thử TRƯỚC khi so mã (UPDATE có điều kiện, nguyên tử):
+  // gửi song song nhiều mã cũng không vượt quá 5 lượt cho một mã OTP.
+  const reserved = await prisma.otpChallenge.updateMany({
+    where: { id: challenge.id, consumedAt: null, attempts: { lt: OTP_MAX_ATTEMPTS } },
+    data: { attempts: { increment: 1 } }
+  });
+  if (reserved.count === 0) {
     throw unauthorized('Bạn đã nhập sai OTP quá 5 lần. Vui lòng yêu cầu mã mới.');
   }
 
-  if (hashOtp(normalized, input.otp.trim()) !== codeHash) {
-    await prisma.auditLog.update({
-      where: { id: latestOtpLog.id },
-      data: {
-        metadata: {
-          ...meta,
-          attempts: attempts + 1
-        } as Prisma.InputJsonValue
-      }
-    });
+  if (!otpHashMatches(challenge.codeHash, hashOtp(normalized, input.otp.trim()))) {
+    otpFailureByPhone.hit(normalized);
     throw unauthorized('Mã OTP không chính xác');
   }
 
-  await prisma.auditLog.update({
-    where: { id: latestOtpLog.id },
-    data: {
-      metadata: {
-        ...meta,
-        consumedAt: new Date().toISOString()
-      } as Prisma.InputJsonValue
-    }
+  // Đánh dấu đã dùng; nếu hai yêu cầu đúng mã đến cùng lúc thì chỉ một yêu cầu thành công
+  const consumed = await prisma.otpChallenge.updateMany({
+    where: { id: challenge.id, consumedAt: null },
+    data: { consumedAt: new Date() }
   });
+  if (consumed.count === 0) {
+    throw unauthorized('Mã OTP này đã được sử dụng. Vui lòng yêu cầu mã mới.');
+  }
+
+  otpFailureByPhone.reset(normalized);
 
   return {
     token: issueTokenForUser(user),
@@ -457,6 +509,8 @@ export async function register(input: RegisterInput): Promise<{ token: string; u
   if (existingUser) {
     throw conflict('Email này đã được đăng ký trong hệ thống');
   }
+
+  await assertPhoneAvailable(input.phone);
 
   const parsedDob = parseDateOfBirth(input.dateOfBirth);
   const passwordHash = await bcrypt.hash(input.password, BCRYPT_SALT_ROUNDS);
@@ -516,7 +570,7 @@ export async function getMe(userId: string): Promise<AuthUserDto> {
 export async function updateProfile(
   userId: string,
   input: UpdateProfileInput
-): Promise<AuthUserDto> {
+): Promise<{ user: AuthUserDto; token?: string }> {
   const existing = await prisma.user.findUnique({
     where: { id: userId }
   });
@@ -535,6 +589,7 @@ export async function updateProfile(
     updateData.fullName = input.fullName;
   }
   if (input.phone !== undefined) {
+    await assertPhoneAvailable(input.phone, userId);
     updateData.phone = input.phone ? input.phone : null;
   }
   if (input.avatarUrl !== undefined) {
@@ -551,6 +606,8 @@ export async function updateProfile(
       throw badRequest('Mật khẩu hiện tại không chính xác');
     }
     updateData.passwordHash = await bcrypt.hash(input.newPassword, BCRYPT_SALT_ROUNDS);
+    // Đổi mật khẩu → thu hồi mọi phiên cũ; trả token mới cho phiên hiện tại
+    updateData.tokenVersion = { increment: 1 };
   }
 
   const updatedUser = await prisma.user.update({
@@ -559,5 +616,19 @@ export async function updateProfile(
     include: AUTH_USER_INCLUDE
   });
 
-  return mapUserToAuthDto(updatedUser);
+  return {
+    user: mapUserToAuthDto(updatedUser),
+    token: input.newPassword !== undefined ? issueTokenForUser(updatedUser) : undefined
+  };
+}
+
+/**
+ * Đăng xuất: tăng tokenVersion để mọi token đã cấp cho tài khoản (trên mọi thiết bị) hết hiệu lực.
+ */
+export async function logout(userId: string): Promise<void> {
+  await prisma.user.updateMany({
+    where: { id: userId },
+    data: { tokenVersion: { increment: 1 } }
+  });
+  await recordAuditEvent({ userId, action: 'LOGOUT', entityType: 'AUTH', entityId: userId });
 }

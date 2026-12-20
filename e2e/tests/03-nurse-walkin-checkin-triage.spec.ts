@@ -55,6 +55,8 @@ test.describe('Kịch bản 03: Điều dưỡng Tiếp nhận Walk-in & Đo sin
     await visualStep(page, testInfo, 'Bước 1: Đăng nhập Điều dưỡng và chọn ngày khám 2099-09-15', '03-nurse-reception-home', async () => {
       await loginWithDemoCard(page, 'Phạm Thị Mai');
       await expect(page).toHaveURL(/\/nurse/);
+      // Chọn nơi trực trước khi danh sách tiếp nhận hiện ra
+      await page.getByRole('button', { name: /Tất cả phòng/ }).click();
       await page.locator('input[type="date"]').first().fill(WALKIN_DATE);
     });
 

@@ -26,6 +26,45 @@ const CATEGORY_LABELS: Record<ServiceCategory, string> = {
   PROCEDURE: 'Thủ thuật',
 };
 
+/** Cột BHYT trong bảng danh mục. */
+const BhytCell: React.FC<{ covered?: boolean; price?: number | null }> = ({ covered, price }) =>
+  covered ? (
+    <span className="text-xs font-semibold text-emerald-700">
+      Trong danh mục{price != null ? ` • giá BHYT ${formatCurrencyVND(price)}` : ''}
+    </span>
+  ) : (
+    <span className="text-xs font-semibold text-amber-700">Ngoài danh mục</span>
+  );
+
+/** Cờ "thuộc danh mục BHYT" + giá BHYT thanh toán (để trống = theo đơn giá). */
+const BhytFields: React.FC<{
+  covered: boolean;
+  price: string;
+  onChange: (covered: boolean, price: string) => void;
+}> = ({ covered, price, onChange }) => (
+  <>
+    <label className="flex items-center gap-2 text-sm font-semibold text-slate-700 sm:mt-7">
+      <input
+        type="checkbox"
+        checked={covered}
+        onChange={(e) => onChange(e.target.checked, price)}
+        className="h-4 w-4 rounded border-slate-300"
+      />
+      Thuộc danh mục BHYT chi trả
+    </label>
+    <Input
+      label="Giá BHYT thanh toán (VNĐ)"
+      type="number"
+      min={0}
+      disabled={!covered}
+      placeholder="Để trống = theo đơn giá"
+      value={price}
+      onChange={(e) => onChange(covered, e.target.value)}
+      hint="Phần đơn giá vượt giá BHYT bệnh nhân tự trả"
+    />
+  </>
+);
+
 export const AdminCatalogPage: React.FC = () => {
   const toast = useToast();
 
@@ -53,6 +92,8 @@ export const AdminCatalogPage: React.FC = () => {
     allergensText: '',
     conditionsText: '',
     warningText: '',
+    bhytCovered: true,
+    bhytPrice: '' as string,
     isActive: true,
   });
 
@@ -66,6 +107,8 @@ export const AdminCatalogPage: React.FC = () => {
     departmentId: '',
     unitPrice: 120000,
     description: '',
+    bhytCovered: true,
+    bhytPrice: '' as string,
     isActive: true,
   });
 
@@ -117,6 +160,8 @@ export const AdminCatalogPage: React.FC = () => {
       allergensText: '',
       conditionsText: '',
       warningText: '',
+      bhytCovered: true,
+      bhytPrice: '',
       isActive: true,
     });
     setMedModalOpen(true);
@@ -136,6 +181,8 @@ export const AdminCatalogPage: React.FC = () => {
       allergensText: m.contraindications?.allergens?.join(', ') || '',
       conditionsText: m.contraindications?.conditions?.join(', ') || '',
       warningText: m.contraindications?.warningText || '',
+      bhytCovered: m.bhytCovered ?? false,
+      bhytPrice: m.bhytPrice != null ? String(m.bhytPrice) : '',
       isActive: m.isActive,
     });
     setMedModalOpen(true);
@@ -170,6 +217,8 @@ export const AdminCatalogPage: React.FC = () => {
           dosageForm: medForm.dosageForm || null,
           manufacturer: medForm.manufacturer || null,
           contraindications,
+          bhytCovered: medForm.bhytCovered,
+          bhytPrice: medForm.bhytCovered && medForm.bhytPrice ? Number(medForm.bhytPrice) : null,
           isActive: medForm.isActive,
         });
         toast.success(`Đã cập nhật thuốc ${medForm.name}`);
@@ -184,6 +233,8 @@ export const AdminCatalogPage: React.FC = () => {
           dosageForm: medForm.dosageForm || undefined,
           manufacturer: medForm.manufacturer || undefined,
           contraindications,
+          bhytCovered: medForm.bhytCovered,
+          bhytPrice: medForm.bhytCovered && medForm.bhytPrice ? Number(medForm.bhytPrice) : null,
         });
         toast.success(`Đã thêm thuốc ${medForm.name}`);
       }
@@ -221,6 +272,8 @@ export const AdminCatalogPage: React.FC = () => {
       departmentId: '',
       unitPrice: 120000,
       description: '',
+      bhytCovered: true,
+      bhytPrice: '',
       isActive: true,
     });
     setSvcModalOpen(true);
@@ -235,6 +288,8 @@ export const AdminCatalogPage: React.FC = () => {
       departmentId: s.departmentId || '',
       unitPrice: Number(s.unitPrice),
       description: s.description || '',
+      bhytCovered: s.bhytCovered ?? false,
+      bhytPrice: s.bhytPrice != null ? String(s.bhytPrice) : '',
       isActive: s.isActive,
     });
     setSvcModalOpen(true);
@@ -251,6 +306,8 @@ export const AdminCatalogPage: React.FC = () => {
           departmentId: svcForm.departmentId || null,
           unitPrice: Number(svcForm.unitPrice),
           description: svcForm.description || null,
+          bhytCovered: svcForm.bhytCovered,
+          bhytPrice: svcForm.bhytCovered && svcForm.bhytPrice ? Number(svcForm.bhytPrice) : null,
           isActive: svcForm.isActive,
         });
         toast.success(`Đã cập nhật dịch vụ ${svcForm.name}`);
@@ -262,6 +319,8 @@ export const AdminCatalogPage: React.FC = () => {
           departmentId: svcForm.departmentId || null,
           unitPrice: Number(svcForm.unitPrice),
           description: svcForm.description || undefined,
+          bhytCovered: svcForm.bhytCovered,
+          bhytPrice: svcForm.bhytCovered && svcForm.bhytPrice ? Number(svcForm.bhytPrice) : null,
         });
         toast.success(`Đã thêm dịch vụ ${svcForm.name}`);
       }
@@ -403,6 +462,11 @@ export const AdminCatalogPage: React.FC = () => {
               ),
             },
             {
+              key: 'bhyt',
+              header: 'BHYT',
+              render: (m) => <BhytCell covered={m.bhytCovered} price={m.bhytPrice} />,
+            },
+            {
               key: 'stock',
               header: 'Tồn kho',
               render: (m) => (
@@ -490,6 +554,11 @@ export const AdminCatalogPage: React.FC = () => {
               ),
             },
             {
+              key: 'bhyt',
+              header: 'BHYT',
+              render: (s) => <BhytCell covered={s.bhytCovered} price={s.bhytPrice} />,
+            },
+            {
               key: 'action',
               header: '',
               render: (s) => (
@@ -546,6 +615,11 @@ export const AdminCatalogPage: React.FC = () => {
               min={0}
               value={medForm.unitPrice}
               onChange={(e) => setMedForm((f) => ({ ...f, unitPrice: Number(e.target.value) }))}
+            />
+            <BhytFields
+              covered={medForm.bhytCovered}
+              price={medForm.bhytPrice}
+              onChange={(covered, price) => setMedForm((f) => ({ ...f, bhytCovered: covered, bhytPrice: price }))}
             />
             <Input
               label="Số lượng tồn kho"
@@ -645,6 +719,13 @@ export const AdminCatalogPage: React.FC = () => {
             value={svcForm.unitPrice}
             onChange={(e) => setSvcForm((f) => ({ ...f, unitPrice: Number(e.target.value) }))}
           />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <BhytFields
+              covered={svcForm.bhytCovered}
+              price={svcForm.bhytPrice}
+              onChange={(covered, price) => setSvcForm((f) => ({ ...f, bhytCovered: covered, bhytPrice: price }))}
+            />
+          </div>
           <Textarea
             label="Mô tả dịch vụ"
             value={svcForm.description}

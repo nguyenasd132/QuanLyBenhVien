@@ -53,6 +53,10 @@ export const HealthProfilePage: React.FC = () => {
   const [bloodType, setBloodType] = useState('');
   const [nationalId, setNationalId] = useState('');
   const [insuranceNumber, setInsuranceNumber] = useState('');
+  const [insuranceValidFrom, setInsuranceValidFrom] = useState('');
+  const [insuranceValidTo, setInsuranceValidTo] = useState('');
+  const [registeredFacilityCode, setRegisteredFacilityCode] = useState('');
+  const [registeredFacilityName, setRegisteredFacilityName] = useState('');
   const [address, setAddress] = useState('');
 
   const [allergies, setAllergies] = useState<AllergyItem[]>([]);
@@ -96,6 +100,10 @@ export const HealthProfilePage: React.FC = () => {
         setBloodType(prof.bloodType || '');
         setNationalId(prof.nationalId || '');
         setInsuranceNumber(prof.insuranceNumber || '');
+        setInsuranceValidFrom(prof.insuranceValidFrom || '');
+        setInsuranceValidTo(prof.insuranceValidTo || '');
+        setRegisteredFacilityCode(prof.registeredFacilityCode || '');
+        setRegisteredFacilityName(prof.registeredFacilityName || '');
         setAddress(prof.address || '');
         setAllergies(prof.allergies || []);
         setChronicConditions(prof.chronicConditions || []);
@@ -151,6 +159,10 @@ export const HealthProfilePage: React.FC = () => {
         bloodType: bloodType || null,
         nationalId: nationalId.trim() || null,
         insuranceNumber: insuranceNumber.trim() || null,
+        insuranceValidFrom: insuranceValidFrom || null,
+        insuranceValidTo: insuranceValidTo || null,
+        registeredFacilityCode: registeredFacilityCode.trim() || null,
+        registeredFacilityName: registeredFacilityName.trim() || null,
         address: address.trim() || null,
         allergies,
         chronicConditions,
@@ -244,6 +256,36 @@ export const HealthProfilePage: React.FC = () => {
               placeholder="Ví dụ: GD4791234567890"
               value={insuranceNumber}
               onChange={(e) => setInsuranceNumber(e.target.value)}
+            />
+            <Input
+              type="date"
+              label="Thẻ BHYT có giá trị từ"
+              value={insuranceValidFrom}
+              onChange={(e) => setInsuranceValidFrom(e.target.value)}
+            />
+            <Input
+              type="date"
+              label="Thẻ BHYT có giá trị đến"
+              value={insuranceValidTo}
+              onChange={(e) => setInsuranceValidTo(e.target.value)}
+              hint={
+                insuranceValidTo && insuranceValidTo < new Date().toISOString().slice(0, 10)
+                  ? 'Thẻ đã hết hạn — lượt khám sẽ tính giá dịch vụ'
+                  : 'Ghi đúng hạn in trên thẻ để được hưởng BHYT'
+              }
+            />
+            <Input
+              label="Mã nơi đăng ký KCB ban đầu"
+              placeholder="5 số in trên thẻ, VD: 79024"
+              value={registeredFacilityCode}
+              onChange={(e) => setRegisteredFacilityCode(e.target.value.replace(/[^0-9]/g, '').slice(0, 5))}
+              hint="Đăng ký tại An Tâm thì khám BHYT được hưởng đủ mức thẻ"
+            />
+            <Input
+              label="Tên nơi đăng ký KCB ban đầu"
+              placeholder="VD: Trạm y tế phường 5"
+              value={registeredFacilityName}
+              onChange={(e) => setRegisteredFacilityName(e.target.value)}
             />
             <div className="sm:col-span-2">
               <Input

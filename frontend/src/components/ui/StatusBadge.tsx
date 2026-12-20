@@ -12,7 +12,7 @@ const appointmentStatusMap: Record<string, { label: string; variant: BadgeVarian
 
 const invoiceStatusMap: Record<string, { label: string; variant: BadgeVariant; dot?: boolean }> = {
   UNPAID: { label: 'Chưa thanh toán', variant: 'amber', dot: true },
-  PENDING_VERIFICATION: { label: 'Chờ điều dưỡng xác nhận', variant: 'blue', dot: true },
+  PENDING_VERIFICATION: { label: 'Chờ thu ngân xác nhận', variant: 'blue', dot: true },
   PAID: { label: 'Đã thanh toán', variant: 'emerald' },
   CANCELLED: { label: 'Đã hủy', variant: 'slate' },
 };

@@ -12,6 +12,16 @@ export function formatNumberVN(num: number | null | undefined): string {
   return new Intl.NumberFormat('vi-VN').format(num ?? 0);
 }
 
+/** Số tiền làm tròn đến đồng, có dấu chấm ngăn cách (không kèm ký hiệu ₫) — dùng cho ô nhập tiền. */
+export function formatMoneyVN(amount: number): string {
+  return formatNumberVN(Math.round(amount));
+}
+
+/** Đọc số tiền từ ô nhập (bỏ mọi ký tự không phải chữ số); rỗng hoặc không hợp lệ trả về 0. */
+export function parseMoneyInput(raw: string): number {
+  return Number(raw.replace(/[^\d]/g, '')) || 0;
+}
+
 export function formatDateVN(dateStr: string | Date | null | undefined): string {
   if (!dateStr) return '—';
   const d = typeof dateStr === 'string' ? new Date(dateStr.includes('T') ? dateStr : `${dateStr}T00:00:00`) : dateStr;
@@ -61,4 +71,29 @@ export function getSessionShortLabel(session: string | undefined): string {
   if (session === 'MORNING') return 'Buổi Sáng';
   if (session === 'AFTERNOON') return 'Buổi Chiều';
   return session || '—';
+}
+
+export type InvoiceTypeKey =
+  | 'HOSPITAL_FEE'
+  | 'PRESCRIPTION'
+  | 'CLS_SERVICE'
+  | 'INPATIENT_DEPOSIT'
+  | 'INPATIENT_SETTLEMENT'
+  | 'SERVICE_FEE';
+
+/** Nhãn & màu hiển thị cho từng loại hóa đơn. */
+export const INVOICE_TYPE_META: Record<
+  InvoiceTypeKey,
+  { label: string; variant: 'blue' | 'violet' | 'amber' | 'emerald' | 'rose' }
+> = {
+  HOSPITAL_FEE: { label: 'Viện phí', variant: 'blue' },
+  PRESCRIPTION: { label: 'Đơn thuốc', variant: 'violet' },
+  CLS_SERVICE: { label: 'Dịch vụ CLS (thu trước)', variant: 'amber' },
+  INPATIENT_DEPOSIT: { label: 'Tạm ứng nội trú', variant: 'emerald' },
+  INPATIENT_SETTLEMENT: { label: 'Quyết toán ra viện', variant: 'rose' },
+  SERVICE_FEE: { label: 'Dịch vụ thu tại quầy', variant: 'blue' },
+};
+
+export function invoiceTypeLabel(type: string): string {
+  return INVOICE_TYPE_META[type as InvoiceTypeKey]?.label ?? type;
 }

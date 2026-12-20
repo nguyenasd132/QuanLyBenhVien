@@ -11,3 +11,4 @@ export * from './StatusBadge';
 export * from './QrCodeBox';
 export * from './TiptapEditor';
 export * from './DatePickerCalendar';
+export * from './SearchCombobox';

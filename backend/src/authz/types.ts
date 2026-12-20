@@ -21,7 +21,9 @@ export type AuthzAction =
   | 'storage_asset:create'
   | 'bed:manage'
   | 'payment:confirm'
+  | 'inpatient_billing:manage'
   | 'audit_log:read'
+  | 'report:read'
   | 'admin:manage';
 
 /**
@@ -37,6 +39,7 @@ export type AuthzResourceType =
   | 'BED'
   | 'PAYMENT'
   | 'AUDIT_LOG'
+  | 'REPORT'
   | 'ADMIN_RESOURCE';
 
 /**

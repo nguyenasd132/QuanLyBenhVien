@@ -1,4 +1,4 @@
-import { Prisma, SessionType } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../config/prisma';
 import {
@@ -13,6 +13,13 @@ import {
 import { computeEstimatedTime, formatDateOnly, getTodayDateString, toDateOnly } from '../utils/date';
 import { badRequest, conflict, notFound } from '../utils/errors';
 import { parseSpecialtyResults, parseTriageData } from './record.formatter';
+import {
+  assertClsOrdersPaid,
+  ClsPaymentState,
+  clsPaymentState,
+  getClsBillingMap,
+  lookupClsBilling
+} from './billing.service';
 
 export const clinicsLoadQuerySchema = z.object({
   date: z
@@ -367,6 +374,9 @@ export async function routeAppointmentInTx(
 }
 
 export interface ClsOrderTicketDto {
+  /** Trạng thái thu tiền CLS: PAID / UNPAID (chưa được thực hiện) / INPATIENT_ACCOUNT / NOT_BILLED */
+  paymentStatus: ClsPaymentState;
+  invoiceCode: string | null;
   recordId: string;
   recordCode: string;
   orderKey: string;
@@ -419,6 +429,10 @@ export async function listClsOrders(
   const categoryFilter = query.category || 'ALL';
   const q = query.search?.trim().toLowerCase() || '';
 
+  const billing = await getClsBillingMap(
+    prisma,
+    records.map((r) => r.appointmentId)
+  );
   const tickets: ClsOrderTicketDto[] = [];
   for (const rec of records) {
     const spec = parseSpecialtyResults(rec.specialtyResults);
@@ -449,7 +463,10 @@ export async function listClsOrders(
         if (!hay.includes(q)) return;
       }
 
+      const bill = lookupClsBilling(billing, rec.appointmentId, order.id);
       tickets.push({
+        paymentStatus: clsPaymentState(bill),
+        invoiceCode: bill?.invoiceCode ?? null,
         recordId: rec.id,
         recordCode: rec.recordCode,
         orderKey: order.id || String(index),
@@ -538,6 +555,9 @@ export async function submitClsResult(
 
     const nowIso = new Date().toISOString();
     const prev = labOrders[targetIndex];
+    if (prev.status !== 'COMPLETED') {
+      await assertClsOrdersPaid(tx, record.appointmentId, [prev]);
+    }
     const nextItem: LabOrderItem = {
       ...prev,
       id: prev.id || `${record.id}-cls-${targetIndex + 1}`,
@@ -591,7 +611,14 @@ export async function submitClsResult(
       });
     }
 
+    const ticketBilling = lookupClsBilling(
+      await getClsBillingMap(tx, [record.appointmentId]),
+      record.appointmentId,
+      nextItem.id
+    );
     const ticket: ClsOrderTicketDto = {
+      paymentStatus: clsPaymentState(ticketBilling),
+      invoiceCode: ticketBilling?.invoiceCode ?? null,
       recordId: record.id,
       recordCode: record.recordCode,
       orderKey: nextItem.id || String(targetIndex),
@@ -662,6 +689,12 @@ export async function receiveSimulatedClsResults(
     if (labOrders.length === 0) {
       throw badRequest('Hồ sơ chưa có chỉ định cận lâm sàng nào để nhận kết quả');
     }
+
+    await assertClsOrdersPaid(
+      tx,
+      record.appointment.id,
+      labOrders.filter((o) => o.status !== 'COMPLETED')
+    );
 
     const nowIso = new Date().toISOString();
     const updatedOrders: LabOrderItem[] = labOrders.map((order, idx) => {

@@ -2,6 +2,7 @@ import { NextFunction, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import { AuthzAction, AuthzContext, hasRolePermission, recordAuditEvent } from '../authz';
 import { env } from '../config/env';
+import { prisma } from '../config/prisma';
 import { JwtPayload, Role } from '../types';
 import { forbidden, unauthorized } from '../utils/errors';
 
@@ -19,6 +20,10 @@ export function signAuthToken(payload: JwtPayload): string {
   });
 }
 
+/**
+ * Xác thực JWT. Token do hệ thống cấp luôn mang `tv` (tokenVersion): nếu tài khoản đã đăng xuất,
+ * đổi mật khẩu hoặc bị khóa sau khi token được cấp thì token bị từ chối ngay, không đợi hết hạn.
+ */
 export function authenticate(req: Request, _res: Response, next: NextFunction) {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
@@ -30,16 +35,38 @@ export function authenticate(req: Request, _res: Response, next: NextFunction) {
     return next(unauthorized('Token xác thực không hợp lệ'));
   }
 
+  let decoded: JwtPayload;
   try {
-    const decoded = jwt.verify(token, env.JWT_SECRET) as JwtPayload;
-    if (!decoded || !decoded.userId || !decoded.role) {
-      return next(unauthorized('Token xác thực không hợp lệ'));
-    }
-    req.user = decoded;
-    return next();
+    decoded = jwt.verify(token, env.JWT_SECRET) as JwtPayload;
   } catch {
     return next(unauthorized('Phiên đăng nhập đã hết hạn hoặc không hợp lệ'));
   }
+  if (!decoded || !decoded.userId || !decoded.role) {
+    return next(unauthorized('Token xác thực không hợp lệ'));
+  }
+
+  if (typeof decoded.tv !== 'number') {
+    // Token không có tokenVersion chỉ được chấp nhận ngoài môi trường production (script/test nội bộ).
+    if (env.NODE_ENV === 'production') {
+      return next(unauthorized('Phiên đăng nhập không hợp lệ, vui lòng đăng nhập lại'));
+    }
+    req.user = decoded;
+    return next();
+  }
+
+  prisma.user
+    .findUnique({ where: { id: decoded.userId }, select: { tokenVersion: true, isActive: true } })
+    .then((account) => {
+      if (!account || account.tokenVersion !== decoded.tv) {
+        return next(unauthorized('Phiên đăng nhập đã bị thu hồi, vui lòng đăng nhập lại'));
+      }
+      if (!account.isActive) {
+        return next(unauthorized('Tài khoản đã bị tạm khóa'));
+      }
+      req.user = decoded;
+      return next();
+    })
+    .catch(next);
 }
 
 export function requireRole(...allowedRoles: Role[]) {

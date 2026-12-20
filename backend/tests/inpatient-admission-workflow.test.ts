@@ -169,6 +169,7 @@ describe('Inpatient Floor Plan, Vietnamese Fuzzy Search & Cross-Role Admission W
 
         await prisma.payment.deleteMany({ where: { patientId } });
         await prisma.invoice.deleteMany({ where: { patientId } });
+        await prisma.inpatientStay.deleteMany({ where: { patientId } });
         await prisma.prescription.deleteMany({ where: { patientId } });
         await prisma.medicalRecord.deleteMany({ where: { patientId } });
         await prisma.appointment.deleteMany({ where: { patientId } });
@@ -197,22 +198,16 @@ describe('Inpatient Floor Plan, Vietnamese Fuzzy Search & Cross-Role Admission W
       expect(noi.available).toBeGreaterThan(0);
     });
 
-    it('supports Vietnamese fuzzy patient search for Nurse and Admin', async () => {
+    it('supports Vietnamese fuzzy patient search for Nurse', async () => {
       const queries = ['8251', 'hoang nma', 'phn'];
       for (const q of queries) {
-        const [nurseRes, nurseAvailRes, adminRes, adminAvailRes] = await Promise.all([
+        const [nurseRes, nurseAvailRes] = await Promise.all([
           request(app)
             .get(`/api/nurse/patients?search=${encodeURIComponent(q)}`)
             .set('Authorization', `Bearer ${nurseToken}`),
           request(app)
             .get(`/api/nurse/patients?search=${encodeURIComponent(q)}&excludeAdmitted=true`)
-            .set('Authorization', `Bearer ${nurseToken}`),
-          request(app)
-            .get(`/api/admin/beds/patients?search=${encodeURIComponent(q)}`)
-            .set('Authorization', `Bearer ${adminToken}`),
-          request(app)
-            .get(`/api/admin/beds/patients?search=${encodeURIComponent(q)}&excludeAdmitted=true`)
-            .set('Authorization', `Bearer ${adminToken}`)
+            .set('Authorization', `Bearer ${nurseToken}`)
         ]);
 
         expect(nurseRes.status).toBe(200);
@@ -222,12 +217,6 @@ describe('Inpatient Floor Plan, Vietnamese Fuzzy Search & Cross-Role Admission W
         expect(nurseAvailRes.status).toBe(200);
         expect(nurseAvailRes.body.data[0].patientCode).toBe('BN-08251');
 
-        expect(adminRes.status).toBe(200);
-        expect(adminRes.body.data.some((p: { patientCode: string }) => p.patientCode === 'BN-08251')).toBe(
-          true
-        );
-        expect(adminAvailRes.status).toBe(200);
-        expect(adminAvailRes.body.data[0].patientCode).toBe('BN-08251');
       }
 
       const byUnaccented = await request(app)
@@ -265,19 +254,16 @@ describe('Inpatient Floor Plan, Vietnamese Fuzzy Search & Cross-Role Admission W
         priority: 'URGENT'
       });
 
-      // 2. Both Nurse and Admin see the pending admission request
-      const [nurseQueue, adminQueue] = await Promise.all([
-        request(app)
-          .get('/api/nurse/admission-requests?status=PENDING')
-          .set('Authorization', `Bearer ${nurseToken}`),
-        request(app)
-          .get('/api/admin/admission-requests?status=PENDING')
-          .set('Authorization', `Bearer ${adminToken}`)
-      ]);
+      // 2. Nurse sees the pending admission request (Quản trị hệ thống không còn xếp giường)
+      const nurseQueue = await request(app)
+        .get('/api/nurse/admission-requests?status=PENDING')
+        .set('Authorization', `Bearer ${nurseToken}`);
       expect(nurseQueue.status).toBe(200);
-      expect(adminQueue.status).toBe(200);
       expect(nurseQueue.body.data.some((r: { recordId: string }) => r.recordId === record1Id)).toBe(true);
-      expect(adminQueue.body.data.some((r: { recordId: string }) => r.recordId === record1Id)).toBe(true);
+      const adminQueue = await request(app)
+        .get('/api/admin/admission-requests?status=PENDING')
+        .set('Authorization', `Bearer ${adminToken}`);
+      expect(adminQueue.status).toBe(404);
 
       // 3. Nurse auto-assigns (must pick an AVAILABLE bed in noiDeptId)
       const assignRes = await request(app)
@@ -306,10 +292,10 @@ describe('Inpatient Floor Plan, Vietnamese Fuzzy Search & Cross-Role Admission W
         .send({ reason: 'Thử hủy sau khi đã xếp giường' });
       expect(cancelBlocked.status).toBe(409);
 
-      // 5. Admin inspects bed overview, finds another free bed, transfers patient & discharges
+      // 5. Nurse inspects bed overview, finds another free bed, transfers patient & discharges
       const overviewRes = await request(app)
-        .get('/api/admin/beds/overview?status=AVAILABLE')
-        .set('Authorization', `Bearer ${adminToken}`);
+        .get('/api/nurse/beds?status=AVAILABLE')
+        .set('Authorization', `Bearer ${nurseToken}`);
       expect(overviewRes.status).toBe(200);
       expect(overviewRes.body.data.summary.total).toBeGreaterThanOrEqual(200);
 
@@ -321,27 +307,33 @@ describe('Inpatient Floor Plan, Vietnamese Fuzzy Search & Cross-Role Admission W
       touchedBedIds.add(secondFreeBed.id);
 
       const transferRes = await request(app)
-        .post(`/api/admin/beds/${assignedBed.id}/transfer`)
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({ targetBedId: secondFreeBed.id, notes: 'Giám đốc điều phối chuyển phòng' });
+        .post(`/api/nurse/beds/${assignedBed.id}/transfer`)
+        .set('Authorization', `Bearer ${nurseToken}`)
+        .send({ targetBedId: secondFreeBed.id, notes: 'Điều dưỡng điều phối chuyển phòng' });
       expect(transferRes.status).toBe(200);
       expect(transferRes.body.data.id).toBe(secondFreeBed.id);
       expect(transferRes.body.data.currentPatient.id).toBe(patientId);
 
       const dischargeRes = await request(app)
-        .post(`/api/admin/beds/${secondFreeBed.id}/discharge`)
-        .set('Authorization', `Bearer ${adminToken}`)
+        .post(`/api/nurse/beds/${secondFreeBed.id}/discharge`)
+        .set('Authorization', `Bearer ${nurseToken}`)
         .send({ notes: 'Xuất viện hoàn tất' });
       expect(dischargeRes.status).toBe(200);
       expect(dischargeRes.body.data.status).toBe('AVAILABLE');
       expect(dischargeRes.body.data.currentPatient).toBeNull();
     });
 
-    it('allows Admin direct auto-admit and Doctor post-publish admission order + Nurse cancel', async () => {
-      // 1. Admin direct auto-admit
-      const autoRes = await request(app)
+    it('allows Nurse direct auto-admit and Doctor post-publish admission order + Nurse cancel', async () => {
+      // 1. Nurse direct auto-admit (Quản trị hệ thống không còn route này)
+      const adminAuto = await request(app)
         .post('/api/admin/beds/auto-admit')
         .set('Authorization', `Bearer ${adminToken}`)
+        .send({ patientId, departmentId: noiDeptId });
+      expect(adminAuto.status).toBe(404);
+
+      const autoRes = await request(app)
+        .post('/api/nurse/beds/auto-admit')
+        .set('Authorization', `Bearer ${nurseToken}`)
         .send({
           patientId,
           departmentId: noiDeptId,
@@ -352,11 +344,11 @@ describe('Inpatient Floor Plan, Vietnamese Fuzzy Search & Cross-Role Admission W
       expect(autoRes.body.data.status).toBe('OCCUPIED');
       touchedBedIds.add(autoRes.body.data.id);
 
-      const adminDisRes = await request(app)
-        .post(`/api/admin/beds/${autoRes.body.data.id}/discharge`)
-        .set('Authorization', `Bearer ${adminToken}`)
+      const nurseDisRes = await request(app)
+        .post(`/api/nurse/beds/${autoRes.body.data.id}/discharge`)
+        .set('Authorization', `Bearer ${nurseToken}`)
         .send({});
-      expect(adminDisRes.status).toBe(200);
+      expect(nurseDisRes.status).toBe(200);
 
       // 2. Doctor publishes record without admission, then adds admission via PATCH /records/:id/admission
       const pubRes = await request(app)

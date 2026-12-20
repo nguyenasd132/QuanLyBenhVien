@@ -206,17 +206,15 @@ test.describe('Kịch bản 11: Sơ đồ phòng bệnh 2 cấp, Tìm kiếm m�
     await visualStep(
       page,
       testInfo,
-      'Bước 3: Giám đốc BV mở Sơ đồ tầng, tìm kiếm mờ, chuyển giường & xuất viện',
-      '11-03-admin-floorplan-transfer-discharge',
+      'Bước 3: Điều dưỡng mở Sơ đồ tầng, tìm kiếm mờ, chuyển giường & xuất viện',
+      '11-03-nurse-floorplan-transfer-discharge',
       async () => {
         await page.context().clearCookies();
         await page.evaluate(() => window.localStorage.clear());
-        await loginWithDemoCard(page, 'Giám đốc BV');
-        await expect(page).toHaveURL(/\/admin$/);
+        await loginWithDemoCard(page, 'Phạm Thị Mai');
+        await expect(page).toHaveURL(/\/nurse/);
 
-        await page.getByRole('link', { name: 'Khoa & Phòng' }).click();
-        await page.getByRole('button', { name: /Giường bệnh/i }).click();
-        await expect(page.getByRole('button', { name: 'Thêm Giường' })).toBeVisible();
+        await page.getByRole('link', { name: 'Quản lý Giường bệnh' }).click();
         await expect(page.getByTestId('ward-floor-plan')).toBeVisible();
 
         // Tìm kiếm mờ bằng mã bệnh nhân không dấu gạch nối

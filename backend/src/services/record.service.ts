@@ -12,6 +12,7 @@ import { AppointmentStatus, Prisma } from '@prisma/client';
 import { authorizeOrThrow, AuthzContext, SubjectAttributes } from '../authz';
 import { prisma } from '../config/prisma';
 import { scheduleSimulatedClsCompletion } from './pacs-storage.service';
+import { billPendingClsOrders, getClsBillingMap, lookupClsBilling } from './billing.service';
 import {
   AdmissionOrderInput,
   AppointmentStatusInput,
@@ -52,8 +53,8 @@ import { badRequest, conflict, forbidden, notFound } from '../utils/errors';
 import { createAppointmentForPatient } from './appointment.service';
 import {
   buildHospitalFeeItems,
+  buildInvoiceTotalsWithBhyt,
   buildPrescriptionInvoiceItems,
-  computeInvoiceTotals,
   formatInvoice,
   INVOICE_INCLUDE,
   InvoiceDto
@@ -1138,7 +1139,9 @@ export async function dispatchClsOrders(
       where: { id: appointmentId },
       include: {
         medicalRecord: true,
-        patient: { select: { id: true, patientCode: true, user: { select: { fullName: true } } } }
+        patient: {
+          select: { id: true, userId: true, patientCode: true, user: { select: { fullName: true } } }
+        }
       }
     });
     if (!apt) throw notFound('Không tìm thấy lượt khám');
@@ -1200,6 +1203,25 @@ export async function dispatchClsOrders(
       });
       recordId = createdRec.id;
       recordCode = createdRec.recordCode;
+    }
+
+    // Thu tiền CLS trước khi thực hiện: lập hóa đơn dịch vụ cho các chỉ định mới
+    const clsInvoice = await billPendingClsOrders(tx, {
+      appointmentId: apt.id,
+      patientId: apt.patientId,
+      labOrders: mergedSpecialty.labOrders,
+      bhytCoverageRate: apt.bhytApplied ? apt.bhytCoverageRate : 0
+    });
+    if (clsInvoice && clsInvoice.status === 'UNPAID') {
+      await tx.notification.create({
+        data: {
+          userId: apt.patient.userId,
+          type: 'PAYMENT',
+          title: `Thanh toán chỉ định cận lâm sàng • ${clsInvoice.invoiceCode}`,
+          message: `Vui lòng thanh toán ${clsInvoice.totalAmount.toLocaleString('vi-VN')}đ tại quầy thu ngân hoặc qua VietQR trước khi làm xét nghiệm/chẩn đoán hình ảnh.`,
+          payload: { invoiceId: clsInvoice.id, invoiceCode: clsInvoice.invoiceCode, appointmentId: apt.id }
+        }
+      });
     }
 
     const allClsCompleted = mergedSpecialty.labOrders.every((o) => o.status === 'COMPLETED');
@@ -1265,8 +1287,8 @@ type DoctorProfile = Awaited<ReturnType<typeof getDoctorByUserId>>;
 /**
  * Công bố bệnh án trong transaction đang mở (dùng chung cho /publish và `publish: true`):
  * 1. Khóa dòng bệnh án (FOR UPDATE), chặn kê đơn nếu có cảnh báo dị ứng HIGH
- * 2. Hóa đơn HOSPITAL_FEE: phí khám bác sĩ + dịch vụ CLS (tự động khấu trừ BHYT nếu áp dụng)
- * 3. Hóa đơn PRESCRIPTION (nếu có đơn thuốc) — tách biệt, tự động khấu trừ BHYT nếu áp dụng
+ * 2. Hóa đơn HOSPITAL_FEE: phí khám bác sĩ + dịch vụ CLS chưa thu trước (BHYT trừ theo từng dòng trong danh mục)
+ * 3. Hóa đơn PRESCRIPTION (nếu có đơn thuốc) — tách biệt, BHYT chỉ trả thuốc thuộc danh mục
  * 4. Bệnh án → PUBLISHED kèm chữ ký số, lượt khám → COMPLETED hoặc WAITING_PAYMENT_ORDERS nếu có y lệnh điều dưỡng
  */
 async function publishInTx(tx: Tx, doctor: DoctorProfile, recordId: string): Promise<InvoiceDto[]> {
@@ -1346,14 +1368,18 @@ async function publishInTx(tx: Tx, doctor: DoctorProfile, recordId: string): Pro
   if (existingFee) {
     invoiceIds.push(existingFee.id);
   } else {
-    const labOrders = parsedSpecialty.labOrders ?? [];
+    // Chỉ định CLS đã lập hóa đơn thu trước (CLS_SERVICE) không tính lại vào viện phí
+    const clsBilling = await getClsBillingMap(tx, [record.appointmentId]);
+    const labOrders = (parsedSpecialty.labOrders ?? []).filter(
+      (o) => !lookupClsBilling(clsBilling, record.appointmentId, o.id)
+    );
     const serviceIds = [
       ...new Set(labOrders.map((o) => o.serviceId).filter((id): id is string => Boolean(id)))
     ];
     const services = serviceIds.length
       ? await tx.service.findMany({
           where: { id: { in: serviceIds } },
-          select: { id: true, name: true, unitPrice: true }
+          select: { id: true, name: true, unitPrice: true, bhytCovered: true, bhytPrice: true }
         })
       : [];
     const byId = new Map(services.map((sv) => [sv.id, sv]));
@@ -1364,16 +1390,17 @@ async function publishInTx(tx: Tx, doctor: DoctorProfile, recordId: string): Pro
       },
       serviceIds.map((id) => byId.get(id)).filter((sv): sv is NonNullable<typeof sv> => Boolean(sv))
     );
-    const feeSubtotal = items.reduce((s, it) => s + it.lineTotal, 0);
-    const feeDiscount = bhytRate > 0 ? Math.round((feeSubtotal * bhytRate) / 100) : 0;
+    const feeTotals = buildInvoiceTotalsWithBhyt(items, bhytRate);
     const fee = await tx.invoice.create({
       data: {
         invoiceCode: generateHospitalCode('HD'),
         patientId: record.patientId,
         appointmentId: record.appointmentId,
         invoiceType: 'HOSPITAL_FEE',
-        items: items as unknown as Prisma.InputJsonValue,
-        ...computeInvoiceTotals(items, feeDiscount)
+        items: feeTotals.items as unknown as Prisma.InputJsonValue,
+        subtotal: feeTotals.subtotal,
+        insuranceDiscount: feeTotals.insuranceDiscount,
+        totalAmount: feeTotals.totalAmount
       }
     });
     invoiceIds.push(fee.id);
@@ -1388,9 +1415,15 @@ async function publishInTx(tx: Tx, doctor: DoctorProfile, recordId: string): Pro
     if (existingRxInvoice) {
       invoiceIds.push(existingRxInvoice.id);
     } else {
-      const items = buildPrescriptionInvoiceItems(rxItems);
-      const rxSubtotal = items.reduce((s, it) => s + it.lineTotal, 0);
-      const rxDiscount = bhytRate > 0 ? Math.round((rxSubtotal * bhytRate) / 100) : 0;
+      const medBhyt = await tx.medicine.findMany({
+        where: { id: { in: rxItems.map((i) => i.medicineId) } },
+        select: { id: true, bhytCovered: true, bhytPrice: true }
+      });
+      const items = buildPrescriptionInvoiceItems(
+        rxItems,
+        new Map(medBhyt.map((m) => [m.id, { bhytCovered: m.bhytCovered, bhytPrice: m.bhytPrice }]))
+      );
+      const rxTotals = buildInvoiceTotalsWithBhyt(items, bhytRate);
       const rxInvoice = await tx.invoice.create({
         data: {
           invoiceCode: generateHospitalCode('HD'),
@@ -1398,8 +1431,10 @@ async function publishInTx(tx: Tx, doctor: DoctorProfile, recordId: string): Pro
           appointmentId: record.appointmentId,
           prescriptionId: rx.id,
           invoiceType: 'PRESCRIPTION',
-          items: items as unknown as Prisma.InputJsonValue,
-          ...computeInvoiceTotals(items, rxDiscount)
+          items: rxTotals.items as unknown as Prisma.InputJsonValue,
+          subtotal: rxTotals.subtotal,
+          insuranceDiscount: rxTotals.insuranceDiscount,
+          totalAmount: rxTotals.totalAmount
         }
       });
       invoiceIds.push(rxInvoice.id);
@@ -1665,6 +1700,8 @@ export async function bookFollowUp(doctorUserId: string, input: FollowUpInput) {
       date: input.date,
       session: input.session,
       bookingFlow: 'FOLLOW_UP',
+      timeSlot: undefined,
+      insuranceNumber: undefined,
       chiefComplaint: emptyToNull(input.chiefComplaint) ?? defaultComplaint
     },
     { bookingType: 'FOLLOW_UP', bookingFlow: 'FOLLOW_UP' }

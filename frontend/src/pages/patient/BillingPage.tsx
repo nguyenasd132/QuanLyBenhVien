@@ -13,7 +13,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { ApiError, patientApi } from '@/lib/api';
-import { formatCurrencyVND, formatDateTimeVN } from '@/lib/format';
+import { formatCurrencyVND, formatDateTimeVN, INVOICE_TYPE_META } from '@/lib/format';
 import { buildEInvoiceHtml, downloadTextFile } from '@/lib/medicationSchedule';
 import type { EInvoiceDto, InvoiceDto, PaymentDto, QrInfoDto } from '@/types';
 import {
@@ -31,7 +31,7 @@ import {
   useToast,
 } from '@/components/ui';
 
-type BillingTab = 'ALL' | 'HOSPITAL_FEE' | 'PRESCRIPTION' | 'RECEIPTS';
+type BillingTab = 'ALL' | 'HOSPITAL_FEE' | 'PRESCRIPTION' | 'INPATIENT' | 'RECEIPTS';
 
 export const BillingPage: React.FC = () => {
   const toast = useToast();
@@ -86,7 +86,10 @@ export const BillingPage: React.FC = () => {
   }, [invoices]);
 
   const filteredInvoices = useMemo(() => {
-    if (tab === 'HOSPITAL_FEE') return invoices.filter((i) => i.invoiceType === 'HOSPITAL_FEE');
+    if (tab === 'HOSPITAL_FEE')
+      return invoices.filter((i) => i.invoiceType === 'HOSPITAL_FEE' || i.invoiceType === 'CLS_SERVICE');
+    if (tab === 'INPATIENT')
+      return invoices.filter((i) => i.invoiceType.startsWith('INPATIENT_'));
     if (tab === 'PRESCRIPTION') return invoices.filter((i) => i.invoiceType === 'PRESCRIPTION');
     return invoices;
   }, [invoices, tab]);
@@ -110,7 +113,7 @@ export const BillingPage: React.FC = () => {
       setQrModal({ invoice: res.invoice, qrInfo });
       toast.info(
         'Đã tạo mã QR chuyển khoản',
-        'Hóa đơn đã chuyển sang trạng thái Chờ điều dưỡng xác nhận.'
+        'Hóa đơn đã chuyển sang trạng thái Chờ thu ngân xác nhận.'
       );
       await loadBilling();
     } catch (err) {
@@ -226,7 +229,7 @@ export const BillingPage: React.FC = () => {
           </p>
         </Card>
         <Card padding="md">
-          <p className="text-xs font-bold text-slate-600 uppercase">Chờ điều dưỡng xác nhận</p>
+          <p className="text-xs font-bold text-slate-600 uppercase">Chờ thu ngân xác nhận</p>
           <p className="text-2xl font-extrabold text-[#1D5BB8] mt-1">
             {formatCurrencyVND(summary.pending)}
           </p>
@@ -248,8 +251,20 @@ export const BillingPage: React.FC = () => {
             id: 'HOSPITAL_FEE',
             label: 'Viện phí',
             icon: <Building className="h-4 w-4" />,
-            count: invoices.filter((i) => i.invoiceType === 'HOSPITAL_FEE').length,
+            count: invoices.filter(
+              (i) => i.invoiceType === 'HOSPITAL_FEE' || i.invoiceType === 'CLS_SERVICE'
+            ).length,
           },
+          ...(invoices.some((i) => i.invoiceType.startsWith('INPATIENT_'))
+            ? [
+                {
+                  id: 'INPATIENT',
+                  label: 'Nội trú',
+                  icon: <Building className="h-4 w-4" />,
+                  count: invoices.filter((i) => i.invoiceType.startsWith('INPATIENT_')).length,
+                },
+              ]
+            : []),
           {
             id: 'PRESCRIPTION',
             label: 'Đơn thuốc',
@@ -347,8 +362,8 @@ export const BillingPage: React.FC = () => {
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-sm font-extrabold text-slate-900">{inv.invoiceCode}</span>
-                    <Badge variant={inv.invoiceType === 'HOSPITAL_FEE' ? 'blue' : 'violet'}>
-                      {inv.invoiceType === 'HOSPITAL_FEE' ? 'Viện phí khám' : 'Đơn thuốc'}
+                    <Badge variant={INVOICE_TYPE_META[inv.invoiceType].variant}>
+                      {INVOICE_TYPE_META[inv.invoiceType].label}
                     </Badge>
                     <InvoiceStatusBadge status={inv.status} />
                   </div>
@@ -379,6 +394,17 @@ export const BillingPage: React.FC = () => {
                       <span className="text-slate-600 ml-2">
                         (x{item.quantity} • {formatCurrencyVND(item.unitPrice)})
                       </span>
+                      {inv.insuranceDiscount > 0 && (
+                        <span
+                          className={`ml-2 text-[11px] font-semibold ${
+                            item.bhytCovered ? 'text-emerald-700' : 'text-amber-700'
+                          }`}
+                        >
+                          {item.bhytCovered
+                            ? `BHYT trả ${formatCurrencyVND(item.bhytPayAmount ?? 0)}`
+                            : 'Ngoài danh mục BHYT'}
+                        </span>
+                      )}
                     </div>
                     <span className="font-bold text-slate-900">
                       {formatCurrencyVND(item.lineTotal)}
@@ -387,8 +413,14 @@ export const BillingPage: React.FC = () => {
                 ))}
                 {inv.insuranceDiscount > 0 && (
                   <div className="px-3.5 py-2 flex items-center justify-between text-xs text-emerald-800 font-semibold bg-emerald-100/70">
-                    <span>Khấu trừ BHYT</span>
+                    <span>Khấu trừ BHYT (dòng trong danh mục)</span>
                     <span>-{formatCurrencyVND(inv.insuranceDiscount)}</span>
+                  </div>
+                )}
+                {(inv.depositApplied ?? 0) > 0 && (
+                  <div className="px-3.5 py-2 flex items-center justify-between text-xs text-[#15458E] font-semibold bg-[#DCEAFB]/70">
+                    <span>Cấn trừ tạm ứng đã nộp</span>
+                    <span>-{formatCurrencyVND(inv.depositApplied ?? 0)}</span>
                   </div>
                 )}
               </div>
@@ -399,7 +431,7 @@ export const BillingPage: React.FC = () => {
                   {inv.paidAt
                     ? `Đã thanh toán lúc ${formatDateTimeVN(inv.paidAt)}`
                     : inv.status === 'PENDING_VERIFICATION'
-                    ? 'Đang chờ Điều dưỡng quầy thu ngân xác nhận giao dịch'
+                    ? 'Đang chờ quầy thu ngân xác nhận giao dịch'
                     : 'Chọn phương thức thanh toán bên phải'}
                 </span>
 
@@ -464,12 +496,12 @@ export const BillingPage: React.FC = () => {
         open={Boolean(qrModal)}
         onClose={() => setQrModal(null)}
         title="Chuyển khoản VietQR An Tâm (Mô phỏng)"
-        description="Quét mã QR hoặc chuyển khoản đúng nội dung bên dưới. Có thể bấm xác nhận VietQR ngay hoặc chờ điều dưỡng xác nhận."
+        description="Quét mã QR hoặc chuyển khoản đúng nội dung bên dưới. Có thể bấm xác nhận VietQR ngay hoặc chờ thu ngân xác nhận."
         footer={
           qrModal && (
             <div className="flex flex-wrap items-center justify-end gap-2 w-full">
               <Button variant="outline" onClick={() => setQrModal(null)}>
-                Đã hiểu, chờ điều dưỡng xác nhận
+                Đã hiểu, chờ thu ngân xác nhận
               </Button>
               <Button
                 variant="success"

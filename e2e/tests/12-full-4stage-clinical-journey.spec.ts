@@ -90,7 +90,7 @@ async function loginWithEmail(
     await page.getByPlaceholder('Nhập mật khẩu').fill(password);
     await page.getByRole('button', { name: 'Đăng nhập vào hệ thống' }).click();
   }
-  await expect(page).toHaveURL(/\/(patient|doctor|nurse|admin)$/);
+  await expect(page).toHaveURL(/\/(patient|doctor|nurse|admin|director)$/);
   if (demo) await demo.pause(600);
 }
 
@@ -292,6 +292,10 @@ test.describe('Kịch bản 12: Toàn trình Khám chữa bệnh Ngoại trú 4 
           'Đăng nhập nhanh tài khoản Điều dưỡng tiếp đón'
         );
         await expect(page).toHaveURL(/\/nurse$/);
+        await demo.click(
+          page.getByRole('button', { name: /Tất cả phòng/ }),
+          'Chọn nơi trực: bàn sàng lọc chung (tất cả phòng)'
+        );
 
         await expect(page.getByText('Bảng tải Phòng khám trực tiếp')).toBeVisible();
         await demo.pause(1500, 'Xem Bảng tải Phòng khám trực tiếp theo thời gian thực');
@@ -428,6 +432,24 @@ test.describe('Kịch bản 12: Toàn trình Khám chữa bệnh Ngoại trú 4 
         );
         await expect(page.getByText('Chờ kết quả CLS').first()).toBeVisible();
         await demo.pause(1500, 'Phiếu CLS đã được gửi tự động tới Khoa Xét nghiệm & CĐHA (LIS/PACS)');
+
+        // Quy trình mới: CLS phải thu tiền trước khi thực hiện. Bệnh nhân thanh toán VietQR
+        // hóa đơn dịch vụ CLS (CLS_SERVICE) ngay sau khi bác sĩ gửi phiếu chỉ định.
+        {
+          const api = await request.newContext();
+          const pt = await apiLogin(api, PATIENT_EMAIL, PATIENT_PASSWORD);
+          const listRes = await api.get(`${API_URL}/patient/invoices`, { headers: bearer(pt.token) });
+          expect(listRes.ok()).toBeTruthy();
+          const invoices = (await listRes.json()).data as Array<{ id: string; type: string; status: string }>;
+          const clsInvoice = invoices.find((inv) => inv.type === 'CLS_SERVICE' && inv.status === 'UNPAID');
+          expect(clsInvoice).toBeTruthy();
+          const payRes = await api.post(`${API_URL}/patient/invoices/${clsInvoice!.id}/confirm-vietqr`, {
+            headers: bearer(pt.token)
+          });
+          expect(payRes.ok()).toBeTruthy();
+          await api.dispose();
+          await demo.pause(1200, 'Bệnh nhân đã thanh toán trước phí CLS qua VietQR -> phòng Xét nghiệm & CĐHA được thực hiện');
+        }
 
         // Mô phỏng hệ thống LIS/PACS (KTV Xét nghiệm & BS CĐHA) trả kết quả về màn hình Bác sĩ
         await demo.setHud({
@@ -606,11 +628,16 @@ test.describe('Kịch bản 12: Toàn trình Khám chữa bệnh Ngoại trú 4 
           appointmentCode,
           `Tìm y lệnh của bệnh nhân ${appointmentCode}`
         );
+        await page.keyboard.press('Escape'); // đóng gợi ý thả xuống
         await demo.click(
           page.getByRole('button', { name: 'Thực hiện y lệnh & Đo lại' }).first(),
           'Mở phiếu cấp thuốc hạ sốt & theo dõi sau 30 phút'
         );
 
+        // Kiểm tra 5 đúng trước khi thực hiện y lệnh dùng thuốc
+        for (const right of [/Đúng người bệnh/, /Đúng thuốc/, /Đúng liều/, /Đúng đường dùng/, /Đúng thời gian/]) {
+          await page.getByRole('checkbox', { name: right }).check();
+        }
         await demo.type(
           page.getByLabel('Nhiệt độ đo lại (°C)'),
           '37.4',

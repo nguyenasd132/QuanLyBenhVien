@@ -2,6 +2,10 @@ import request from 'supertest';
 import { afterAll, describe, expect, it } from 'vitest';
 import { app } from '../src/app';
 import { prisma } from '../src/config/prisma';
+import { uniquePhone } from './helpers/unique-phone';
+
+const PHONE_0909888777 = uniquePhone();
+const PHONE_0911222333 = uniquePhone();
 
 const TEST_EMAIL = `test.auth.${Date.now()}@antam.vn`;
 const TEST_PASSWORD = 'Password123!';
@@ -25,7 +29,8 @@ describe('Auth API (/api/auth)', () => {
         { email: 'minhanh.patient@antam.vn', role: 'PATIENT', profileKey: 'patientProfile' },
         { email: 'long.doctor@antam.vn', role: 'DOCTOR', profileKey: 'doctorProfile' },
         { email: 'mai.nurse@antam.vn', role: 'NURSE', profileKey: 'nurseProfile' },
-        { email: 'admin@antam.vn', role: 'ADMIN', profileKey: null }
+        { email: 'admin@antam.vn', role: 'ADMIN', profileKey: null },
+        { email: 'director@antam.vn', role: 'DIRECTOR', profileKey: null }
       ] as const;
 
       for (const item of cases) {
@@ -81,7 +86,7 @@ describe('Auth API (/api/auth)', () => {
           email: `  ${TEST_EMAIL.toUpperCase()}  `,
           password: TEST_PASSWORD,
           fullName: 'Nguyễn Kiểm Thử',
-          phone: '0909888777',
+          phone: PHONE_0909888777,
           dateOfBirth: '1998-05-15',
           gender: 'MALE',
           address: 'Quận 1, TP.HCM',
@@ -173,14 +178,14 @@ describe('Auth API (/api/auth)', () => {
         .set('Authorization', `Bearer ${registeredToken}`)
         .send({
           fullName: 'Nguyễn Kiểm Thử Đã Sửa',
-          phone: '0911222333',
+          phone: PHONE_0911222333,
           currentPassword: TEST_PASSWORD,
           newPassword: NEW_PASSWORD
         });
 
       expect(patchRes.status).toBe(200);
       expect(patchRes.body.data.user.fullName).toBe('Nguyễn Kiểm Thử Đã Sửa');
-      expect(patchRes.body.data.user.phone).toBe('0911222333');
+      expect(patchRes.body.data.user.phone).toBe(PHONE_0911222333);
 
       const oldLogin = await request(app)
         .post('/api/auth/login')

@@ -1,4 +1,4 @@
-export type Role = 'PATIENT' | 'DOCTOR' | 'NURSE' | 'ADMIN';
+export type Role = 'PATIENT' | 'DOCTOR' | 'NURSE' | 'ADMIN' | 'CASHIER' | 'DIRECTOR';
 export type Gender = 'MALE' | 'FEMALE' | 'OTHER';
 export type SessionType = 'MORNING' | 'AFTERNOON';
 export type BookingType = 'ONLINE' | 'WALK_IN' | 'FOLLOW_UP';
@@ -15,7 +15,13 @@ export type BedStatus = 'AVAILABLE' | 'OCCUPIED' | 'MAINTENANCE';
 export type RecordStatus = 'DRAFT' | 'PUBLISHED';
 export type ServiceCategory = 'CONSULTATION' | 'LAB_TEST' | 'IMAGING' | 'PROCEDURE';
 export type PrescriptionStatus = 'PENDING_PAYMENT' | 'PAID' | 'DISPENSED' | 'CANCELLED';
-export type InvoiceType = 'HOSPITAL_FEE' | 'PRESCRIPTION';
+export type InvoiceType =
+  | 'HOSPITAL_FEE'
+  | 'PRESCRIPTION'
+  | 'CLS_SERVICE'
+  | 'INPATIENT_DEPOSIT'
+  | 'INPATIENT_SETTLEMENT'
+  | 'SERVICE_FEE';
 export type InvoiceStatus = 'UNPAID' | 'PENDING_VERIFICATION' | 'PAID' | 'CANCELLED';
 export type PaymentMethod = 'QR_TRANSFER' | 'COUNTER_CASH' | 'CARD';
 export type PaymentStatus = 'PENDING' | 'CONFIRMED' | 'FAILED' | 'REJECTED';
@@ -203,8 +209,9 @@ export interface BhytVerificationDto {
   coverageRate: number;
   benefitGroup: string;
   registeredFacility: string;
-  validFrom: string;
-  validTo: string;
+  validFrom: string | null;
+  validTo: string | null;
+  expiryUnknown?: boolean;
   message: string;
 }
 
@@ -228,7 +235,12 @@ export interface ClinicLoadDto {
   loadStatus: 'LOW' | 'MEDIUM' | 'HIGH';
 }
 
+export type ClsPaymentState = 'PAID' | 'UNPAID' | 'INPATIENT_ACCOUNT' | 'NOT_BILLED' | 'CANCELLED';
+
 export interface ClsOrderTicketDto {
+  /** Trạng thái thu tiền CLS — UNPAID: chưa được thực hiện */
+  paymentStatus?: ClsPaymentState;
+  invoiceCode?: string | null;
   recordId: string;
   recordCode: string;
   orderKey: string;
@@ -403,6 +415,10 @@ export interface RoomDto {
   floor: string | null;
   departmentId: string;
   departmentName?: string;
+  /** Đơn giá ngày giường (phòng nội trú) */
+  bedDailyRate?: number;
+  /** Giá ngày giường BHYT; null = không thuộc danh mục */
+  bhytBedDailyRate?: number | null;
   isActive: boolean;
 }
 
@@ -506,6 +522,11 @@ export interface PatientSummaryDto {
   address: string | null;
   nationalId: string | null;
   insuranceNumber: string | null;
+  insuranceValidFrom?: string | null;
+  insuranceValidTo?: string | null;
+  /** Nơi đăng ký KCB ban đầu ghi trên thẻ BHYT */
+  registeredFacilityCode?: string | null;
+  registeredFacilityName?: string | null;
   bloodType: string | null;
   allergies: AllergyItem[];
   chronicConditions: ChronicConditionItem[];
@@ -591,6 +612,10 @@ export interface MedicineDto {
   dosageForm: string | null;
   contraindications: MedicineContraindications;
   manufacturer: string | null;
+  /** Thuộc danh mục thuốc BHYT */
+  bhytCovered?: boolean;
+  /** Giá BHYT thanh toán; null = theo đơn giá */
+  bhytPrice?: number | null;
   isActive: boolean;
 }
 
@@ -603,6 +628,8 @@ export interface ServiceDto {
   departmentName?: string | null;
   unitPrice: number;
   description: string | null;
+  bhytCovered?: boolean;
+  bhytPrice?: number | null;
   isActive: boolean;
 }
 
@@ -687,6 +714,11 @@ export interface InvoiceItemDto {
   quantity: number;
   unitPrice: number;
   lineTotal: number;
+  bhytCovered?: boolean;
+  bhytUnitPrice?: number | null;
+  /** Phần quỹ BHYT chi trả cho dòng này */
+  bhytPayAmount?: number;
+  labOrderId?: string | null;
 }
 
 export interface PaymentDto {
@@ -720,12 +752,117 @@ export interface InvoiceDto {
   invoiceType: InvoiceType;
   subtotal: number;
   insuranceDiscount: number;
+  /** Tạm ứng đã cấn trừ (hóa đơn quyết toán ra viện) */
+  depositApplied?: number;
+  inpatientStayId?: string | null;
   totalAmount: number;
   status: InvoiceStatus;
   paidAt: string | null;
   createdAt: string;
   items: InvoiceItemDto[];
   payments: PaymentDto[];
+  notes?: string | null;
+  cancelledAt?: string | null;
+  cancelReason?: string | null;
+  cancelledByUserId?: string | null;
+  approvedBy?: string | null;
+  refundAmount?: number;
+  refundMethod?: PaymentMethod | null;
+  refundedAt?: string | null;
+}
+
+/** Người bệnh tra cứu tại quầy thu ngân */
+export interface CashierPatientDto {
+  id: string;
+  patientCode: string;
+  fullName: string;
+  phone: string | null;
+  dateOfBirth: string | null;
+  insuranceNumber: string | null;
+  bhytValid: boolean;
+  bhytCoverageRate: number;
+  bhytMessage: string | null;
+  activeStay: { id: string; stayCode: string; departmentName: string } | null;
+  unpaidInvoiceCount: number;
+}
+
+/** Dịch vụ trong danh mục để lập phiếu thu tại quầy */
+export interface CashierServiceDto {
+  id: string;
+  code: string;
+  name: string;
+  category: ServiceCategory;
+  departmentName: string | null;
+  unitPrice: number;
+  bhytCovered: boolean;
+  bhytPrice: number | null;
+}
+
+export type CounterInvoicePayload =
+  | {
+      kind: 'SERVICE';
+      patientId: string;
+      items: Array<{ serviceId: string; quantity: number }>;
+      applyBhyt?: boolean;
+      notes?: string;
+    }
+  | { kind: 'DEPOSIT'; patientId: string; amount: number; notes?: string };
+
+export type InpatientStayStatus = 'ACTIVE' | 'DISCHARGED' | 'SETTLED';
+export type RefundStatus = 'NONE' | 'PENDING' | 'REFUNDED';
+
+export interface BedSegmentDto {
+  bedId: string;
+  bedNumber: string;
+  roomName: string;
+  dailyRate: number;
+  bhytDailyRate: number | null;
+  from: string;
+  to: string | null;
+  days: number;
+}
+
+export interface InpatientStayDto {
+  id: string;
+  stayCode: string;
+  status: InpatientStayStatus;
+  patientId: string;
+  patientCode: string;
+  patientName: string;
+  patientPhone: string | null;
+  insuranceNumber: string | null;
+  bhytCoverageRate: number;
+  departmentId: string;
+  departmentName: string;
+  currentBed: string | null;
+  admittedAt: string;
+  dischargedAt: string | null;
+  bedSegments: BedSegmentDto[];
+  bill: {
+    items: InvoiceItemDto[];
+    subtotal: number;
+    insuranceDiscount: number;
+    patientShare: number;
+    depositPaid: number;
+    depositPending: number;
+    balance: number;
+    bedDays: number;
+  };
+  refundAmount: number;
+  refundStatus: RefundStatus;
+  refundedAt: string | null;
+  invoices: Array<{
+    id: string;
+    invoiceCode: string;
+    invoiceType: InvoiceType;
+    status: InvoiceStatus;
+    subtotal: number;
+    insuranceDiscount: number;
+    depositApplied: number;
+    totalAmount: number;
+    paidAt: string | null;
+    createdAt: string;
+  }>;
 }
 
 export interface QrInfoDto {
@@ -909,6 +1046,12 @@ export interface AdminDashboardDto {
     prescriptionsPaid: number;
     todayRevenue: number;
     monthRevenue: number;
+    /** Tạm ứng nội trú đã hoàn cho người bệnh */
+    depositRefunds?: { today: number; month: number; total: number };
+    /** Thực thu = đã thu − tạm ứng đã hoàn */
+    netTodayRevenue?: number;
+    netMonthRevenue?: number;
+    netTotalPaid?: number;
   };
 }
 

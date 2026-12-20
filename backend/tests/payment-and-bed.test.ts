@@ -8,6 +8,7 @@ const TEST_STAMP = Date.now();
 const TEST_DATE = new Date('2099-11-30T00:00:00.000Z');
 
 let nurseToken = '';
+let cashierToken = '';
 let patientToken = '';
 let patientUserId = '';
 let patientId = '';
@@ -33,6 +34,13 @@ describe('Payment, Pharmacy Dispense & Bed Management API (TV4-04 & TV4-05)', ()
     });
     expect(nurseLogin.status).toBe(200);
     nurseToken = nurseLogin.body.data.token;
+
+    const cashierLogin = await request(app).post('/api/auth/login').send({
+      email: 'thungan.lan@antam.vn',
+      password: '123456'
+    });
+    expect(cashierLogin.status).toBe(200);
+    cashierToken = cashierLogin.body.data.token;
 
     const regPatient = await request(app).post('/api/auth/register').send({
       email: `tv4.test.${TEST_STAMP}@antam.vn`,
@@ -264,6 +272,10 @@ describe('Payment, Pharmacy Dispense & Bed Management API (TV4-04 & TV4-05)', ()
       await prisma.notification.deleteMany({ where: { userId: patientUserId } });
     }
     if (patientId) {
+      // Đợt nội trú + phiếu tạm ứng/quyết toán sinh ra khi xếp giường và xuất viện
+      await prisma.payment.deleteMany({ where: { patientId } });
+      await prisma.invoice.deleteMany({ where: { patientId } });
+      await prisma.inpatientStay.deleteMany({ where: { patientId } });
       await prisma.patient.deleteMany({ where: { id: patientId } });
     }
     if (patientUserId) {
@@ -310,8 +322,8 @@ describe('Payment, Pharmacy Dispense & Bed Management API (TV4-04 & TV4-05)', ()
     it('rejects invalid QR payment back to UNPAID, then atomically confirms payment and unlocks prescription', async () => {
       // 1. Điều dưỡng từ chối lần đầu -> payment REJECTED, invoice quay lại UNPAID
       const rejectRes = await request(app)
-        .post(`/api/nurse/payments/${testInvoiceId}/reject`)
-        .set('Authorization', `Bearer ${nurseToken}`)
+        .post(`/api/cashier/payments/${testInvoiceId}/reject`)
+        .set('Authorization', `Bearer ${cashierToken}`)
         .send({ reason: 'Chưa thấy biến động số dư' });
 
       expect(rejectRes.status).toBe(200);
@@ -334,8 +346,8 @@ describe('Payment, Pharmacy Dispense & Bed Management API (TV4-04 & TV4-05)', ()
       const pendingPaymentId = rePay.body.data.payment.id;
 
       const confirmRes = await request(app)
-        .post(`/api/nurse/payments/${pendingPaymentId}/confirm`)
-        .set('Authorization', `Bearer ${nurseToken}`)
+        .post(`/api/cashier/payments/${pendingPaymentId}/confirm`)
+        .set('Authorization', `Bearer ${cashierToken}`)
         .send({ notes: 'Đã thu đủ 20.000đ tiền mặt' });
 
       expect(confirmRes.status).toBe(200);
@@ -356,8 +368,8 @@ describe('Payment, Pharmacy Dispense & Bed Management API (TV4-04 & TV4-05)', ()
 
       // Chặn xác nhận trùng lần 2 -> 409 CONFLICT
       const dupConfirm = await request(app)
-        .post(`/api/nurse/payments/${testInvoiceId}/confirm`)
-        .set('Authorization', `Bearer ${nurseToken}`)
+        .post(`/api/cashier/payments/${testInvoiceId}/confirm`)
+        .set('Authorization', `Bearer ${cashierToken}`)
         .send({});
       expect(dupConfirm.status).toBe(409);
     });

@@ -7,6 +7,7 @@ const FUTURE_TEST_DATE = '2099-12-31';
 const TEST_STARTED_AT = new Date();
 
 let nurseToken = '';
+let cashierToken = '';
 let sampleDoctorId = '';
 let samplePatientId = '';
 let samplePatientUserId = '';
@@ -24,6 +25,13 @@ describe('Nurse Portal TV4-01 & TV4-02 API (/api/nurse)', () => {
     });
     expect(loginRes.status).toBe(200);
     nurseToken = loginRes.body.data.token;
+
+    const cashierLogin = await request(app).post('/api/auth/login').send({
+      email: 'thungan.lan@antam.vn',
+      password: '123456'
+    });
+    expect(cashierLogin.status).toBe(200);
+    cashierToken = cashierLogin.body.data.token;
 
     const doctor = await prisma.doctor.findFirst({
       where: { user: { isActive: true } },
@@ -112,10 +120,10 @@ describe('Nurse Portal TV4-01 & TV4-02 API (/api/nurse)', () => {
       }
     });
 
-    it('GET /api/nurse/payments & /cashier/invoices filter by status and validate enum', async () => {
+    it('GET /api/cashier/payments & /cashier/invoices filter by status and validate enum', async () => {
       const pendingRes = await request(app)
-        .get('/api/nurse/payments?status=PENDING')
-        .set('Authorization', `Bearer ${nurseToken}`);
+        .get('/api/cashier/payments?status=PENDING')
+        .set('Authorization', `Bearer ${cashierToken}`);
       expect(pendingRes.status).toBe(200);
       expect(Array.isArray(pendingRes.body.data)).toBe(true);
       for (const inv of pendingRes.body.data) {
@@ -123,16 +131,16 @@ describe('Nurse Portal TV4-01 & TV4-02 API (/api/nurse)', () => {
       }
 
       const aliasRes = await request(app)
-        .get('/api/nurse/cashier/invoices?status=PAID')
-        .set('Authorization', `Bearer ${nurseToken}`);
+        .get('/api/cashier/invoices?status=PAID')
+        .set('Authorization', `Bearer ${cashierToken}`);
       expect(aliasRes.status).toBe(200);
       for (const inv of aliasRes.body.data) {
         expect(inv.status).toBe('PAID');
       }
 
       const badStatusRes = await request(app)
-        .get('/api/nurse/payments?status=INVALID_STATUS')
-        .set('Authorization', `Bearer ${nurseToken}`);
+        .get('/api/cashier/payments?status=INVALID_STATUS')
+        .set('Authorization', `Bearer ${cashierToken}`);
       expect(badStatusRes.status).toBe(400);
       expect(badStatusRes.body.error.code).toBe('VALIDATION_ERROR');
     });

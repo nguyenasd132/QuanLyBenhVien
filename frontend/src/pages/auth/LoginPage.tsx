@@ -7,6 +7,7 @@ import {
   EyeOff,
   HeartPulse,
   KeyRound,
+  Landmark,
   Lock,
   Mail,
   Phone,
@@ -15,6 +16,7 @@ import {
   Stethoscope,
   UserCheck,
   Users,
+  Wallet,
 } from 'lucide-react';
 import { DEMO_ACCOUNTS, getRoleHomePath, useAuth } from '@/contexts/AuthContext';
 import { ApiError, authApi } from '@/lib/api';
@@ -26,6 +28,8 @@ const roleIconMap: Record<Role, React.ReactNode> = {
   DOCTOR: <Stethoscope className="h-4 w-4" />,
   NURSE: <HeartPulse className="h-4 w-4" />,
   ADMIN: <ShieldCheck className="h-4 w-4" />,
+  CASHIER: <Wallet className="h-4 w-4" />,
+  DIRECTOR: <Landmark className="h-4 w-4" />,
 };
 
 const roleColorMap: Record<Role, string> = {
@@ -33,6 +37,8 @@ const roleColorMap: Record<Role, string> = {
   DOCTOR: 'bg-teal-100 text-teal-900 border border-teal-300',
   NURSE: 'bg-violet-100 text-violet-900 border border-violet-300',
   ADMIN: 'bg-amber-100 text-amber-900 border border-amber-300',
+  CASHIER: 'bg-emerald-100 text-emerald-900 border border-emerald-300',
+  DIRECTOR: 'bg-rose-100 text-rose-900 border border-rose-300',
 };
 
 export const LoginPage: React.FC = () => {
@@ -208,9 +214,9 @@ export const LoginPage: React.FC = () => {
                   </div>
                   <div className="rounded-2xl bg-white/15 backdrop-blur-sm p-3.5 border border-white/30">
                     <Users className="h-5 w-5 text-blue-50 mb-1.5" />
-                    <p className="text-xs font-bold">4 Cổng chuyên biệt</p>
+                    <p className="text-xs font-bold">5 Cổng chuyên biệt</p>
                     <p className="text-[11px] text-white/95 mt-0.5">
-                      Bệnh nhân • Bác sĩ • Điều dưỡng • Giám đốc
+                      Bệnh nhân • Bác sĩ • Điều dưỡng • Thu ngân • Giám đốc
                     </p>
                   </div>
                 </div>

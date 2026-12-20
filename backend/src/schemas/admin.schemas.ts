@@ -64,7 +64,9 @@ export const createRoomSchema = z.object({
   name: nameField,
   roomType: roomTypeSchema,
   floor: nullableText(50),
-  departmentId: uuidField
+  departmentId: uuidField,
+  bedDailyRate: z.number().int().min(0).max(100_000_000).optional(),
+  bhytBedDailyRate: z.number().int().min(0).max(100_000_000).nullable().optional()
 });
 
 export const updateRoomSchema = z.object({
@@ -73,6 +75,8 @@ export const updateRoomSchema = z.object({
   roomType: roomTypeSchema.optional(),
   floor: nullableText(50),
   departmentId: uuidField.optional(),
+  bedDailyRate: z.number().int().min(0).max(100_000_000).optional(),
+  bhytBedDailyRate: z.number().int().min(0).max(100_000_000).nullable().optional(),
   isActive: z.boolean().optional()
 });
 
@@ -155,7 +159,9 @@ export const createMedicineSchema = z.object({
   stockQuantity: z.number().int().min(0, 'Tồn kho không được âm').max(10_000_000).optional(),
   dosageForm: nullableText(100),
   contraindications: contraindicationsSchema.optional(),
-  manufacturer: nullableText(200)
+  manufacturer: nullableText(200),
+  bhytCovered: z.boolean().optional(),
+  bhytPrice: z.number().int().min(0).max(1_000_000_000).nullable().optional()
 });
 
 export const updateMedicineSchema = z.object({
@@ -168,6 +174,8 @@ export const updateMedicineSchema = z.object({
   dosageForm: nullableText(100),
   contraindications: contraindicationsSchema.optional(),
   manufacturer: nullableText(200),
+  bhytCovered: z.boolean().optional(),
+  bhytPrice: z.number().int().min(0).max(1_000_000_000).nullable().optional(),
   isActive: z.boolean().optional()
 });
 
@@ -185,7 +193,9 @@ export const createServiceSchema = z.object({
   category: serviceCategorySchema,
   departmentId: uuidField.nullable().optional(),
   unitPrice: moneyField,
-  description: nullableText(1000)
+  description: nullableText(1000),
+  bhytCovered: z.boolean().optional(),
+  bhytPrice: z.number().int().min(0).max(1_000_000_000).nullable().optional()
 });
 
 export const updateServiceSchema = z.object({
@@ -195,6 +205,8 @@ export const updateServiceSchema = z.object({
   departmentId: uuidField.nullable().optional(),
   unitPrice: moneyField.optional(),
   description: nullableText(1000),
+  bhytCovered: z.boolean().optional(),
+  bhytPrice: z.number().int().min(0).max(1_000_000_000).nullable().optional(),
   isActive: z.boolean().optional()
 });
 
@@ -281,6 +293,11 @@ const emailField = z.string().trim().toLowerCase().email('Email không hợp l�
 
 /** bcrypt chỉ dùng tối đa 72 byte đầu của mật khẩu. */
 const passwordField = z.string().min(6, 'Mật khẩu tối thiểu 6 ký tự').max(72, 'Mật khẩu tối đa 72 ký tự');
+/** Tạo tài khoản nhân sự bắt buộc đặt mật khẩu (không còn mật khẩu mặc định 123456). */
+const requiredPasswordField = z
+  .string({ error: 'Vui lòng đặt mật khẩu cho tài khoản mới' })
+  .min(6, 'Mật khẩu tối thiểu 6 ký tự')
+  .max(72, 'Mật khẩu tối đa 72 ký tự');
 /** Số điện thoại VN: bỏ khoảng trắng, dấu chấm, gạch ngang rồi kiểm tra 0xxxxxxxxx hoặc +84xxxxxxxxx. */
 const phoneField = z.preprocess(
   (v) => emptyToNull(typeof v === 'string' ? v.replace(/[\s.-]/g, '') : v),
@@ -295,7 +312,7 @@ const fullNameField = z.string().trim().min(2, 'Họ tên quá ngắn').max(100)
 
 export const createDoctorSchema = z.object({
   email: emailField,
-  password: passwordField.optional(),
+  password: requiredPasswordField,
   fullName: fullNameField,
   phone: phoneField,
   doctorCode: codeField,
@@ -327,7 +344,7 @@ export const updateDoctorSchema = z.object({
 
 export const createNurseSchema = z.object({
   email: emailField,
-  password: passwordField.optional(),
+  password: requiredPasswordField,
   fullName: fullNameField,
   phone: phoneField,
   nurseCode: codeField,
@@ -423,3 +440,23 @@ export type CreateNurseInput = z.infer<typeof createNurseSchema>;
 export type UpdateNurseInput = z.infer<typeof updateNurseSchema>;
 export type CreateSchedulesInput = z.infer<typeof createSchedulesSchema>;
 export type UpdateScheduleInput = z.infer<typeof updateScheduleSchema>;
+
+/* Nhân viên thu ngân (Role CASHIER — không có bảng hồ sơ riêng) */
+export const createCashierSchema = z.object({
+  email: emailField,
+  password: requiredPasswordField,
+  fullName: fullNameField,
+  phone: phoneField
+});
+export const updateCashierSchema = z.object({
+  password: passwordField.optional(),
+  fullName: fullNameField.optional(),
+  phone: phoneField,
+  isActive: z.boolean().optional()
+});
+export const listCashiersQuerySchema = z.object({
+  search: z.string().trim().max(100).optional(),
+  includeInactive: z.enum(['true', 'false']).optional()
+});
+export type CreateCashierInput = z.infer<typeof createCashierSchema>;
+export type UpdateCashierInput = z.infer<typeof updateCashierSchema>;

@@ -226,7 +226,7 @@ const STAMP = Date.now();
 const RANDOM_UUID = '9b2f6f0e-0000-4000-8000-000000000000';
 
 type Tok = string;
-const tok: { long: Tok; nguyen: Tok; nurse: Tok } = { long: '', nguyen: '', nurse: '' };
+const tok: { long: Tok; nguyen: Tok; nurse: Tok; cashier: Tok } = { long: '', nguyen: '', nurse: '', cashier: '' };
 let longId = '';
 let nguyenId = '';
 let longFee = 0;
@@ -300,6 +300,7 @@ describe('B. TV3 API — tích hợp đầy đủ', () => {
     tok.nguyen = n.token;
     nguyenId = n.user.doctorProfile.id;
     tok.nurse = (await login('mai.nurse@antam.vn')).token;
+    tok.cashier = (await login('thungan.lan@antam.vn')).token;
 
     for (const [k, code] of Object.entries({ amox: 'TH-001', ibu: 'TH-003', lora: 'TH-008', vitc: 'TH-010' })) {
       med[k] = await prisma.medicine.findUniqueOrThrow({
@@ -805,7 +806,7 @@ describe('B. TV3 API — tích hợp đầy đủ', () => {
     it('QR → thu ngân xác nhận → đơn PAID → phát thuốc trừ kho', async () => {
       const pay = await post('/api/patient/payments', P.P4.token, { invoiceId: ids.rxInvoice, method: 'QR_TRANSFER' });
       expect(pay.status).toBe(201);
-      const confirm = await post(`/api/nurse/payments/${pay.body.data.payment.id}/confirm`, tok.nurse);
+      const confirm = await post(`/api/cashier/payments/${pay.body.data.payment.id}/confirm`, tok.cashier);
       expect(confirm.status).toBe(200);
       expect((await prisma.prescription.findUniqueOrThrow({ where: { id: ids.rx } })).status).toBe('PAID');
       const disp = await post(`/api/nurse/prescriptions/${ids.rx}/dispense`, tok.nurse);
@@ -897,7 +898,11 @@ describe('B. TV3 API — tích hợp đầy đủ', () => {
     it('bật lại buổi bằng PATCH → đặt được; bookedCount cập nhật', async () => {
       const sid = scheduleIds[scheduleIds.length - 1];
       expect((await patch(`/api/doctor/schedules/${sid}`, tok.long, { isAvailable: true })).body.data.isAvailable).toBe(true);
-      expect((await post('/api/doctor/follow-up', tok.long, { patientId: P.P4.patientId, date: D2, session: 'AFTERNOON' })).status).toBe(201);
+      // P4 đã có lịch sáng D2 (chưa khám) với BS Long → không được đặt thêm buổi chiều cùng ngày
+      const dupSameDay = await post('/api/doctor/follow-up', tok.long, { patientId: P.P4.patientId, date: D2, session: 'AFTERNOON' });
+      expect(dupSameDay.status).toBe(409);
+      expect(dupSameDay.body.error.code).toBe('DUPLICATE_BOOKING');
+      expect((await post('/api/doctor/follow-up', tok.long, { patientId: P.P2.patientId, date: D2, session: 'AFTERNOON' })).status).toBe(201);
       const list = await get(`/api/doctor/schedules?from=${D2}&to=${D2}`, tok.long);
       expect(list.body.data.map((s: { session: string; bookedCount: number }) => [s.session, s.bookedCount])).toEqual([
         ['MORNING', 2],

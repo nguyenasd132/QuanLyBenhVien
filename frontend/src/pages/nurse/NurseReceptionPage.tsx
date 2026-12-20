@@ -1,25 +1,21 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { useDebouncedValue } from '@/lib/useDebouncedValue';
+import { normalizeVi } from '@/lib/fuzzy';
+import { matchesQuery, SearchCombobox, type SearchSuggestion } from '@/components/ui/SearchCombobox';
 import {
   Activity,
+  DoorOpen,
+  UserRound,
   AlertTriangle,
   Calendar,
-  Camera,
-  CheckCircle2,
-  ClipboardCheck,
-  HeartPulse,
   MapPin,
-  Plus,
-  QrCode,
   RefreshCw,
-  ScanLine,
-  Search,
   Send,
   ShieldAlert,
   Sparkles,
-  Trash2,
   UserCheck,
   UserPlus,
-  Printer,
 } from 'lucide-react';
 import { apiClient, nurseApi, publicApi } from '@/lib/api';
 import {
@@ -41,25 +37,20 @@ import type {
   VitalsData,
 } from '@/types';
 import {
-  Alert,
-  AppointmentStatusBadge,
   Badge,
-  BookingTypeBadge,
   Button,
   Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-  EmptyState,
-  Input,
-  Modal,
-  Select,
   Spinner,
-  Tabs,
-  Textarea,
-  TiptapEditor,
   useToast,
 } from '@/components/ui';
+import { ClinicDirectionModal } from '@/components/nurse/ClinicDirectionModal';
+import { WalkInModal } from '@/components/nurse/WalkInModal';
+import { TriageModal } from '@/components/nurse/TriageModal';
+import { QrCheckInModal } from '@/components/nurse/QrCheckInModal';
+import { ClinicLoadBoard } from '@/components/nurse/ClinicLoadBoard';
+import { QuickCheckInCard } from '@/components/nurse/QuickCheckInCard';
+import { ReceptionPatientList } from '@/components/nurse/ReceptionPatientList';
+import { NURSE_STAGE_BADGES } from '@/components/nurse/receptionConstants';
 
 const COMMON_ALLERGENS: Array<{ name: string; group: string }> = [
   { name: 'Penicillin', group: 'Kháng sinh Beta-lactam' },
@@ -82,15 +73,6 @@ const COMMON_ALLERGENS: Array<{ name: string; group: string }> = [
   { name: 'Latex (Cao su găng tay)', group: 'Dị ứng vật tư y tế' },
 ];
 
-const SPECIAL_HISTORY_TAGS = [
-  'Tăng huyết áp',
-  'Đái tháo đường',
-  'Bệnh tim mạch',
-  'Hen phế quản / COPD',
-  'Đang mang thai / Cho con bú',
-  'Người cao tuổi (>75t)',
-];
-
 const DEFAULT_CHECKLIST_ITEMS = [
   'Đã đối chiếu CCCD / Giấy tờ tùy thân',
   'Đã kiểm tra thẻ BHYT / Quyền lợi bảo hiểm',
@@ -98,15 +80,8 @@ const DEFAULT_CHECKLIST_ITEMS = [
   'Đã hướng dẫn số thứ tự & phòng khám',
 ];
 
-const NURSE_STAGE_BADGES: Record<string, { label: string; variant: 'blue' | 'amber' | 'violet' | 'emerald' }> = {
-  PENDING_RECEPTION: { label: 'Chờ tiếp nhận', variant: 'blue' },
-  SCREENING: { label: 'Đang sàng lọc', variant: 'amber' },
-  WAITING_DOCTOR: { label: 'Chờ khám', variant: 'violet' },
-  WAITING_CLS: { label: 'Chờ kết quả CLS', variant: 'amber' },
-  CLS_READY: { label: 'Đã có kết quả CLS', variant: 'emerald' },
-  WAITING_PAYMENT_ORDERS: { label: 'Chờ thanh toán & Thực hiện y lệnh', variant: 'amber' },
-  COMPLETED: { label: 'Hoàn tất', variant: 'emerald' },
-};
+const NURSE_STATION_KEY = 'antam.nurse.station';
+const ALL_STATIONS = 'ALL';
 
 export const NurseReceptionPage: React.FC = () => {
   const toast = useToast();
@@ -124,9 +99,22 @@ export const NurseReceptionPage: React.FC = () => {
 
   // Quick check-in by code or STT
   const [checkInCode, setCheckInCode] = useState<string>('');
-  const [checkInStt, setCheckInStt] = useState<string>('');
+  /** Vừa check-in xong: hiện ngay dưới ô để bấm Đo sinh hiệu tiếp */
+  const [lastCheckedIn, setLastCheckedIn] = useState<AppointmentDto | null>(null);
+  const quickCheckInRef = useRef<HTMLInputElement>(null);
+  // F4: nhảy vào ô Check-in nhanh từ bất cứ đâu trên trang
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'F4') {
+        e.preventDefault();
+        quickCheckInRef.current?.focus();
+        quickCheckInRef.current?.select();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   const [checkInDoctorId, setCheckInDoctorId] = useState<string>('');
-  const [checkInSession, setCheckInSession] = useState<SessionType>('MORNING');
   const [checkingInLookup, setCheckingInLookup] = useState<boolean>(false);
 
   // QR Scanner Modal
@@ -193,6 +181,39 @@ export const NurseReceptionPage: React.FC = () => {
   // Patient list pagination (max 10 per page) & Clinic Direction modal
   const [patientPage, setPatientPage] = useState<number>(1);
   const PATIENT_PAGE_SIZE = 10;
+  const [viewMode, setViewMode] = useState<'BOARD' | 'LIST'>('BOARD');
+  /** Phòng điều dưỡng đang trực ('ALL' = bàn sàng lọc chung). Lưu trên máy để chỉ chọn một lần mỗi ca. */
+  const [station, setStation] = useState<string | null>(() => {
+    try {
+      return window.localStorage.getItem(NURSE_STATION_KEY);
+    } catch {
+      return null;
+    }
+  });
+  const chooseStation = (value: string | null) => {
+    setStation(value);
+    setPatientPage(1);
+    try {
+      if (value) window.localStorage.setItem(NURSE_STATION_KEY, value);
+      else window.localStorage.removeItem(NURSE_STATION_KEY);
+    } catch {
+      /* bỏ qua khi trình duyệt chặn localStorage */
+    }
+  };
+  const [roomQuery, setRoomQuery] = useState('');
+  const debouncedSearch = useDebouncedValue(searchQuery.trim(), 300);
+  const [searchParams, setSearchParams] = useSearchParams();
+  // Mở từ Tìm nhanh (Ctrl + K): ?search=<mã BN>. Chưa chọn phòng thì mở xem tất cả phòng.
+  useEffect(() => {
+    const q = searchParams.get('search');
+    if (q === null) return;
+    setSearchQuery(q);
+    setStatusFilter('ALL');
+    setPatientPage(1);
+    if (!station) chooseStation(ALL_STATIONS);
+    setSearchParams({}, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams, setSearchParams]);
   const [directionApt, setDirectionApt] = useState<AppointmentDto | null>(null);
   const [sentDirectionIds, setSentDirectionIds] = useState<Record<string, boolean>>({});
 
@@ -204,7 +225,7 @@ export const NurseReceptionPage: React.FC = () => {
           date: selectedDate,
           session: sessionFilter === 'ALL' ? undefined : sessionFilter,
           status: statusFilter === 'ALL' ? undefined : statusFilter,
-          search: searchQuery.trim() || undefined,
+          search: debouncedSearch || undefined,
         }),
         publicApi.getDoctors(),
         nurseApi
@@ -229,7 +250,7 @@ export const NurseReceptionPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [selectedDate, sessionFilter, statusFilter, searchQuery, checkInDoctorId, toast]);
+  }, [selectedDate, sessionFilter, statusFilter, debouncedSearch, checkInDoctorId, toast]);
 
   useEffect(() => {
     void loadData();
@@ -266,38 +287,61 @@ export const NurseReceptionPage: React.FC = () => {
     return Number((w / (hm * hm)).toFixed(1));
   }, [vitals.heightCm, vitals.weightKg]);
 
-  const handleQuickCheckIn = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!checkInCode.trim() && !checkInStt.trim()) {
-      toast.warning('Nhập mã hẹn hoặc STT để check-in');
+  /** Check-in một lượt đã xác định (chọn từ gợi ý hoặc tìm theo mã hẹn) */
+  const quickCheckIn = async (apt: AppointmentDto) => {
+    setCheckingInLookup(true);
+    try {
+      const updated = await nurseApi.checkInById(apt.id);
+      toast.success(
+        `Đã check-in ${formatQueueNumber(updated.queueNumber)}`,
+        `${updated.patientName} • ${updated.doctorName}`
+      );
+      setLastCheckedIn(updated);
+      setCheckInCode('');
+      await loadData();
+    } catch (err) {
+      toast.error('Check-in thất bại', err instanceof Error ? err.message : 'Vui lòng thử lại');
+    } finally {
+      setCheckingInLookup(false);
+      quickCheckInRef.current?.focus();
+    }
+  };
+
+  /** Enter khi chưa chọn gợi ý: một kết quả thì check-in luôn, mã hẹn đầy đủ thì tra trên máy chủ */
+  const handleQuickCheckIn = async () => {
+    const q = checkInCode.trim();
+    if (!q) {
+      toast.warning('Nhập STT, mã hẹn, tên hoặc SĐT để check-in');
+      return;
+    }
+    const waiting = quickCheckInMatches.filter((a) => a.status === 'BOOKED');
+    if (waiting.length === 1) {
+      await quickCheckIn(waiting[0]);
+      return;
+    }
+    if (waiting.length > 1) {
+      toast.info(`Có ${waiting.length} người khớp "${q}"`, 'Dùng ↑ ↓ để chọn đúng người rồi nhấn Enter.');
+      return;
+    }
+    if (!/[a-z]/i.test(q)) {
+      toast.warning(`Không có lượt chờ check-in nào có STT ${q}`, 'Kiểm tra lại phòng đang trực hoặc ngày khám.');
       return;
     }
     setCheckingInLookup(true);
     try {
-      const updated = await nurseApi.checkInLookup(
-        checkInCode.trim()
-          ? { appointmentCode: checkInCode.trim() }
-          : {
-              queueNumber: Number(checkInStt),
-              doctorId: checkInDoctorId,
-              date: selectedDate,
-              session: checkInSession,
-            }
-      );
+      const updated = await nurseApi.checkInLookup({ appointmentCode: q });
       toast.success(
         `Đã check-in thành công ${formatQueueNumber(updated.queueNumber)}`,
         `Bệnh nhân ${updated.patientName} • ${updated.doctorName}`
       );
+      setLastCheckedIn(updated);
       setCheckInCode('');
-      setCheckInStt('');
       await loadData();
     } catch (err) {
-      toast.error(
-        'Check-in thất bại',
-        err instanceof Error ? err.message : 'Không tìm thấy lịch hẹn phù hợp'
-      );
+      toast.error('Check-in thất bại', err instanceof Error ? err.message : 'Không tìm thấy lịch hẹn phù hợp');
     } finally {
       setCheckingInLookup(false);
+      quickCheckInRef.current?.focus();
     }
   };
 
@@ -608,12 +652,117 @@ export const NurseReceptionPage: React.FC = () => {
     }
   };
 
+  /** Danh sách phòng khám để điều dưỡng chọn nơi trực */
+  const stationRooms = useMemo(() => {
+    const map = new Map<
+      string,
+      { roomName: string; floor: string | null; departments: Set<string>; doctors: string[]; active: number }
+    >();
+    const ensure = (roomName: string, floor: string | null) => {
+      let r = map.get(roomName);
+      if (!r) {
+        r = { roomName, floor, departments: new Set(), doctors: [], active: 0 };
+        map.set(roomName, r);
+      }
+      return r;
+    };
+    if (clinicsLoad.length > 0) {
+      clinicsLoad.forEach((c) => {
+        if (!c.roomName) return;
+        const r = ensure(c.roomName, c.floor);
+        r.departments.add(c.departmentName);
+        r.doctors.push(`${c.doctorTitle ? `${c.doctorTitle} ` : ''}${c.doctorName}`);
+      });
+    } else {
+      doctors.forEach((d) => {
+        if (!d.room?.name) return;
+        const r = ensure(d.room.name, null);
+        r.departments.add(d.department.name);
+        r.doctors.push(`${d.title ? `${d.title} ` : ''}${d.fullName}`);
+      });
+    }
+    appointments.forEach((a) => {
+      if (a.roomName && a.status !== 'COMPLETED' && a.status !== 'CANCELLED') ensure(a.roomName, null).active += 1;
+    });
+    return Array.from(map.values())
+      .map((r) => ({ ...r, departments: Array.from(r.departments) }))
+      .sort((a, b) => a.roomName.localeCompare(b.roomName, 'vi', { numeric: true }));
+  }, [clinicsLoad, doctors, appointments]);
+  const filteredStationRooms = useMemo(() => {
+    const q = normalizeVi(roomQuery);
+    if (!q) return stationRooms;
+    return stationRooms.filter((r) =>
+      normalizeVi(`${r.roomName} ${r.departments.join(' ')} ${r.doctors.join(' ')} tang ${r.floor ?? ''}`).includes(q)
+    );
+  }, [stationRooms, roomQuery]);
+
+  const stationAppointments = useMemo(
+    () =>
+      !station || station === ALL_STATIONS ? appointments : appointments.filter((a) => a.roomName === station),
+    [appointments, station]
+  );
+  /** Gợi ý thả xuống: lượt khám của phòng đang trực khớp từ khóa */
+  const receptionSuggestions = useMemo<SearchSuggestion[]>(() => {
+    const q = searchQuery.trim();
+    if (!q) return [];
+    const statusTag: Record<string, { label: string; tone: 'blue' | 'amber' | 'emerald' | 'violet' | 'slate' }> = {
+      BOOKED: { label: 'Chờ check-in', tone: 'blue' },
+      CHECKED_IN: { label: 'Đã check-in', tone: 'amber' },
+      IN_PROGRESS: { label: 'Đang khám', tone: 'violet' },
+      COMPLETED: { label: 'Đã khám xong', tone: 'emerald' },
+      CANCELLED: { label: 'Đã hủy', tone: 'slate' },
+    };
+    return stationAppointments
+      .filter((a) => matchesQuery(q, a.patientName, a.patientCode, a.patientPhone, a.appointmentCode, a.queueNumber))
+      .map((a) => ({
+        id: `${a.id}|${a.appointmentCode}`,
+        title: `STT ${a.queueNumber} · ${a.patientName}`,
+        subtitle: [a.appointmentCode, a.patientCode, a.patientPhone, a.roomName].filter(Boolean).join(' · '),
+        tags: statusTag[a.status] ? [statusTag[a.status]] : undefined,
+        icon: <UserRound />,
+      }));
+  }, [stationAppointments, searchQuery]);
+
+  /** Lượt khám khớp ô Check-in nhanh: gõ số là tìm theo STT, gõ chữ là tìm theo tên, mã hẹn, SĐT */
+  const quickCheckInMatches = useMemo(() => {
+    const q = checkInCode.trim();
+    if (!q) return [] as AppointmentDto[];
+    const pool = stationAppointments.filter((a) => a.status !== 'CANCELLED' && a.status !== 'COMPLETED');
+    const list = /^\d+$/.test(q)
+      ? pool.filter((a) => String(a.queueNumber).startsWith(q) || (a.patientPhone ?? '').includes(q))
+      : pool.filter((a) => matchesQuery(q, a.patientName, a.patientCode, a.patientPhone, a.appointmentCode));
+    // Người chờ check-in lên trước, rồi theo STT
+    return list.sort(
+      (a, b) =>
+        Number(b.status === 'BOOKED') - Number(a.status === 'BOOKED') ||
+        (/^\d+$/.test(q) ? Number(b.queueNumber === Number(q)) - Number(a.queueNumber === Number(q)) : 0) ||
+        a.queueNumber - b.queueNumber
+    );
+  }, [stationAppointments, checkInCode]);
+
+  const quickCheckInSuggestions = useMemo<SearchSuggestion[]>(
+    () =>
+      quickCheckInMatches.map((a) => ({
+        id: a.id,
+        title: `${formatQueueNumber(a.queueNumber)} · ${a.patientName}`,
+        subtitle: [a.appointmentCode, a.patientPhone, a.doctorName, a.roomName, a.session === 'MORNING' ? 'Sáng' : 'Chiều']
+          .filter(Boolean)
+          .join(' · '),
+        tags:
+          a.status === 'BOOKED'
+            ? [{ label: 'Enter để check-in', tone: 'blue' as const }]
+            : [{ label: 'Đã check-in · đo sinh hiệu', tone: 'emerald' as const }],
+        icon: a.status === 'BOOKED' ? <UserCheck /> : <Activity />,
+      })),
+    [quickCheckInMatches]
+  );
+
   const sortedAppointments = useMemo(() => {
-    return [...appointments].sort((a, b) => {
+    return [...stationAppointments].sort((a, b) => {
       if (a.isPriority !== b.isPriority) return a.isPriority ? -1 : 1;
       return a.queueNumber - b.queueNumber;
     });
-  }, [appointments]);
+  }, [stationAppointments]);
 
   const totalPatientPages = Math.max(1, Math.ceil(sortedAppointments.length / PATIENT_PAGE_SIZE));
   const safePatientPage = Math.min(patientPage, totalPatientPages);
@@ -664,12 +813,144 @@ export const NurseReceptionPage: React.FC = () => {
 
   const counts = useMemo(() => {
     return {
-      total: appointments.length,
-      booked: appointments.filter((a) => a.status === 'BOOKED').length,
-      checkedIn: appointments.filter((a) => a.status === 'CHECKED_IN').length,
-      triaged: appointments.filter((a) => a.hasNursingProcedure).length,
+      total: stationAppointments.length,
+      booked: stationAppointments.filter((a) => a.status === 'BOOKED').length,
+      checkedIn: stationAppointments.filter((a) => a.status === 'CHECKED_IN').length,
+      triaged: stationAppointments.filter((a) => a.hasNursingProcedure).length,
     };
-  }, [appointments]);
+  }, [stationAppointments]);
+
+  /** Bảng luồng người bệnh theo giai đoạn tiếp nhận (ngoại trú) */
+  const lanes = useMemo(() => {
+    const inClinic = (a: AppointmentDto) =>
+      a.status === 'IN_PROGRESS' ||
+      ['WAITING_CLS', 'CLS_READY', 'WAITING_PAYMENT_ORDERS'].includes(a.clinicalStage ?? '');
+    const defs: Array<{ id: string; title: string; hint: string; match: (a: AppointmentDto) => boolean }> = [
+      { id: 'BOOKED', title: 'Chờ check-in', hint: 'Đã đặt lịch, chưa đến quầy', match: (a) => a.status === 'BOOKED' },
+      {
+        id: 'TRIAGE',
+        title: 'Chờ đo sinh hiệu',
+        hint: 'Đã check-in, chưa đo',
+        match: (a) => a.status === 'CHECKED_IN' && !a.hasNursingProcedure && !inClinic(a),
+      },
+      {
+        id: 'WAITING',
+        title: 'Chờ khám',
+        hint: 'Đã đo, chờ gọi vào phòng',
+        match: (a) => a.status === 'CHECKED_IN' && a.hasNursingProcedure && !inClinic(a),
+      },
+      {
+        id: 'CLINIC',
+        title: 'Đang khám / CLS',
+        hint: 'Đang khám, làm cận lâm sàng, chờ y lệnh',
+        match: (a) => a.status !== 'COMPLETED' && a.status !== 'CANCELLED' && a.status !== 'BOOKED' && inClinic(a),
+      },
+    ];
+    return defs.map((d) => ({ ...d, items: sortedAppointments.filter(d.match) }));
+  }, [sortedAppointments]);
+
+  const completedCount = useMemo(
+    () => sortedAppointments.filter((a) => a.status === 'COMPLETED').length,
+    [sortedAppointments]
+  );
+
+  const renderLaneCard = (apt: AppointmentDto) => {
+    const fever =
+      typeof apt.nursingProcedure?.vitals?.temperature === 'number' &&
+      apt.nursingProcedure.vitals.temperature >= 38;
+    const allergies = apt.patientAllergies ?? [];
+    return (
+      <div
+        key={apt.id}
+        className={`bg-white rounded-xl border shadow-card p-3 space-y-2 ${
+          apt.isPriority ? 'border-rose-300' : 'border-[#C7D6EA]'
+        }`}
+      >
+        <div className="flex items-start gap-2.5">
+          <div className="h-10 w-10 rounded-lg bg-[#DCEAFB] text-[#1D5BB8] border border-[#9EC0EC] flex flex-col items-center justify-center shrink-0">
+            <span className="text-[9px] font-bold uppercase opacity-75">STT</span>
+            <span className="text-xs font-extrabold leading-none">{formatQueueNumber(apt.queueNumber)}</span>
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="font-bold text-sm text-slate-900 truncate">{apt.patientName}</div>
+            <div className="text-[11px] text-slate-600 truncate">
+              {/* Ghi rõ buổi để phân biệt 2 lịch cùng STT ở buổi sáng và buổi chiều */}
+              {getSessionShortLabel(apt.session)} · {apt.patientCode} · {apt.doctorName}
+              {apt.roomName ? ` · ${apt.roomName}` : ''}
+            </div>
+          </div>
+        </div>
+        {(apt.isPriority || fever || allergies.length > 0 || sentDirectionIds[apt.id]) && (
+          <div className="flex flex-wrap gap-1.5">
+            {apt.isPriority && (
+              <Badge variant="rose" size="sm">
+                <Sparkles className="h-3 w-3" /> Ưu tiên
+              </Badge>
+            )}
+            {fever && (
+              <Badge variant="amber" size="sm">
+                <AlertTriangle className="h-3 w-3" /> Sốt {apt.nursingProcedure?.vitals.temperature}°C
+              </Badge>
+            )}
+            {allergies.length > 0 && (
+              <Badge variant="rose" size="sm">
+                <ShieldAlert className="h-3 w-3" /> Dị ứng {allergies.map((a) => a.name).join(', ')}
+              </Badge>
+            )}
+            {sentDirectionIds[apt.id] && (
+              <Badge variant="emerald" size="sm">
+                Đã gửi hướng dẫn
+              </Badge>
+            )}
+          </div>
+        )}
+        {apt.clinicalStage && NURSE_STAGE_BADGES[apt.clinicalStage] && apt.status !== 'BOOKED' && (
+          <Badge variant={NURSE_STAGE_BADGES[apt.clinicalStage].variant} size="sm">
+            {NURSE_STAGE_BADGES[apt.clinicalStage].label}
+          </Badge>
+        )}
+        {apt.nursingProcedure && (
+          <div className="text-[11px] text-slate-700 bg-[#EDF3FB] border border-[#C7D6EA] rounded-lg px-2 py-1.5">
+            HA {apt.nursingProcedure.vitals.bloodPressureSystolic ?? '--'}/
+            {apt.nursingProcedure.vitals.bloodPressureDiastolic ?? '--'} · Mạch{' '}
+            {apt.nursingProcedure.vitals.heartRate ?? '--'} · {apt.nursingProcedure.vitals.temperature ?? '--'}°C ·
+            SpO2 {apt.nursingProcedure.vitals.spo2 ?? '--'}%
+            {apt.nursingProcedure.vitals.bmi !== undefined ? ` · BMI: ${apt.nursingProcedure.vitals.bmi}` : ''}
+          </div>
+        )}
+        <div className="flex flex-wrap gap-1.5">
+          {apt.status === 'BOOKED' && (
+            <Button
+              variant="primary"
+              size="xs"
+              leftIcon={<UserCheck className="h-3.5 w-3.5" />}
+              loading={busyId === apt.id}
+              onClick={() => void handleCheckInRow(apt)}
+            >
+              Check-in
+            </Button>
+          )}
+          <Button
+            variant={apt.hasNursingProcedure ? 'outline' : 'secondary'}
+            size="xs"
+            leftIcon={<Activity className="h-3.5 w-3.5" />}
+            onClick={() => openTriageModal(apt)}
+          >
+            {apt.hasNursingProcedure ? 'Sửa sinh hiệu' : 'Đo sinh hiệu & BHYT'}
+          </Button>
+          <Button
+            variant="ghost"
+            size="xs"
+            leftIcon={<Send className="h-3.5 w-3.5" />}
+            onClick={() => setDirectionApt(apt)}
+            aria-label={`Gửi hướng dẫn phòng khám cho ${apt.patientName}`}
+          >
+            Hướng dẫn phòng
+          </Button>
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div className="space-y-6">
@@ -686,6 +967,21 @@ export const NurseReceptionPage: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          {station && (
+            <div className="flex items-center gap-2 bg-[#DCEAFB] border border-[#9EC0EC] rounded-xl pl-3 pr-1 h-10">
+              <MapPin className="h-4 w-4 text-[#1D5BB8]" />
+              <span className="text-xs sm:text-sm font-semibold text-[#15458E]">
+                {station === ALL_STATIONS ? 'Tất cả phòng' : station}
+              </span>
+              <button
+                type="button"
+                onClick={() => chooseStation(null)}
+                className="h-8 px-2.5 rounded-lg text-xs font-semibold text-[#1D5BB8] hover:bg-white"
+              >
+                Đổi phòng
+              </button>
+            </div>
+          )}
           <div className="flex items-center gap-2 bg-white border border-[#9FB5D0] hover:border-[#7B99BE] rounded-xl px-3 h-10">
             <Calendar className="h-4 w-4 text-[#1D5BB8]" />
             <input
@@ -717,6 +1013,105 @@ export const NurseReceptionPage: React.FC = () => {
         </div>
       </div>
 
+      {!station ? (
+        <Card padding="lg" aria-label="Chọn phòng trực">
+          <div className="flex flex-col gap-1 mb-4">
+            <h3 className="text-lg font-extrabold text-slate-900">Chọn phòng bạn đang trực</h3>
+            <p className="text-sm text-slate-600">
+              Danh sách tiếp nhận và đo sinh hiệu chỉ hiện người bệnh của phòng này. Hệ thống nhớ lựa chọn trên máy,
+              bạn có thể đổi bất cứ lúc nào.
+            </p>
+          </div>
+          {stationRooms.length > 6 && (
+            <div className="mb-3 max-w-sm">
+              <SearchCombobox
+                placeholder="Tìm phòng, khoa, bác sĩ, tầng..."
+                value={roomQuery}
+                onValueChange={setRoomQuery}
+                suggestions={
+                  roomQuery.trim()
+                    ? filteredStationRooms.map((r) => ({
+                        id: r.roomName,
+                        title: r.roomName,
+                        subtitle: [r.departments.join(', '), r.floor ? `Tầng ${r.floor}` : '', r.doctors.join(', ')]
+                          .filter(Boolean)
+                          .join(' · '),
+                        tags: [{ label: `${r.active} chờ`, tone: r.active > 0 ? ('blue' as const) : ('slate' as const) }],
+                        icon: <DoorOpen />,
+                      }))
+                    : []
+                }
+                onSelect={(item) => chooseStation(item.id)}
+                onSubmit={() => filteredStationRooms[0] && chooseStation(filteredStationRooms[0].roomName)}
+                autoFocus
+              />
+            </div>
+          )}
+          {loading ? (
+            <Spinner label="Đang tải danh sách phòng khám..." />
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+              <button
+                type="button"
+                onClick={() => chooseStation(ALL_STATIONS)}
+                className="text-left rounded-2xl border-2 border-dashed border-[#9EC0EC] bg-[#EDF3FB] hover:bg-[#DCEAFB] hover:border-[#1D5BB8] p-4 transition-colors"
+              >
+                <div className="font-bold text-slate-900">Tất cả phòng</div>
+                <div className="text-xs text-slate-600 mt-0.5">Bàn sàng lọc chung ở sảnh tiếp đón</div>
+                <div className="text-xs font-semibold text-[#1D5BB8] mt-2">
+                  {appointments.filter((a) => a.status !== 'COMPLETED' && a.status !== 'CANCELLED').length} người bệnh
+                  trong ngày
+                </div>
+              </button>
+              {filteredStationRooms.length === 0 && (
+                <p className="text-sm text-slate-600 self-center px-2">Không có phòng khớp "{roomQuery.trim()}".</p>
+              )}
+              {filteredStationRooms.map((r) => (
+                <button
+                  key={r.roomName}
+                  type="button"
+                  onClick={() => chooseStation(r.roomName)}
+                  className="text-left rounded-2xl border border-[#C7D6EA] bg-white shadow-card hover:shadow-card-hover hover:border-[#8DB2E2] p-4 transition-all"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="font-bold text-slate-900">{r.roomName}</div>
+                    <Badge variant={r.active > 0 ? 'blue' : 'slate'} size="sm">
+                      {r.active} chờ
+                    </Badge>
+                  </div>
+                  <div className="text-xs text-slate-600 mt-0.5">
+                    {r.departments.join(', ')}
+                    {r.floor ? ` · Tầng ${r.floor}` : ''}
+                  </div>
+                  {r.doctors.length > 0 && (
+                    <div className="text-xs text-slate-700 mt-2 truncate">{r.doctors.join(', ')}</div>
+                  )}
+                </button>
+              ))}
+            </div>
+          )}
+        </Card>
+      ) : (
+      <>
+      {/* Check-in nhanh: đặt đầu trang, một ô duy nhất có gợi ý */}
+      <QuickCheckInCard
+        appointments={appointments}
+        checkInCode={checkInCode}
+        checkingInLookup={checkingInLookup}
+        handleQuickCheckIn={handleQuickCheckIn}
+        lastCheckedIn={lastCheckedIn}
+        openTriageModal={openTriageModal}
+        quickCheckIn={quickCheckIn}
+        quickCheckInMatches={quickCheckInMatches}
+        quickCheckInRef={quickCheckInRef}
+        quickCheckInSuggestions={quickCheckInSuggestions}
+        setCameraError={setCameraError}
+        setCheckInCode={setCheckInCode}
+        setLastCheckedIn={setLastCheckedIn}
+        setQrInput={setQrInput}
+        setQrModalOpen={setQrModalOpen}
+      />
+
       {/* KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <Card padding="sm">
@@ -738,1143 +1133,143 @@ export const NurseReceptionPage: React.FC = () => {
       </div>
 
       {/* Filter Bar & Danh sách bệnh nhân (đưa lên trên, tối đa 10 người/trang) */}
-      <div className="space-y-3">
-        <Card padding="sm" className="border-slate-200">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-3">
-              <Tabs
-                activeId={sessionFilter}
-                onChange={(id) => {
-                  setSessionFilter(id as 'ALL' | SessionType);
-                  setPatientPage(1);
-                }}
-                items={[
-                  { id: 'ALL', label: 'Cả ngày' },
-                  { id: 'MORNING', label: 'Buổi Sáng' },
-                  { id: 'AFTERNOON', label: 'Buổi Chiều' },
-                ]}
-              />
-              <div className="w-48">
-                <Select
-                  aria-label="Lọc theo trạng thái tiếp nhận"
-                  value={statusFilter}
-                  onChange={(e) => {
-                    setStatusFilter(e.target.value as 'ALL' | AppointmentStatus);
-                    setPatientPage(1);
-                  }}
-                  options={[
-                    { value: 'ALL', label: 'Tất cả trạng thái' },
-                    { value: 'BOOKED', label: 'Đã đặt lịch' },
-                    { value: 'CHECKED_IN', label: 'Đã check-in' },
-                    { value: 'IN_PROGRESS', label: 'Đang khám' },
-                    { value: 'COMPLETED', label: 'Hoàn thành' },
-                  ]}
-                />
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2.5 w-full lg:w-auto">
-              <div className="w-full sm:w-72">
-                <Input
-                  placeholder="Tìm bệnh nhân, mã hẹn, SĐT..."
-                  value={searchQuery}
-                  onChange={(e) => {
-                    setSearchQuery(e.target.value);
-                    setPatientPage(1);
-                  }}
-                  leftIcon={<Search className="h-4 w-4" />}
-                />
-              </div>
-              <span className="text-xs font-semibold text-slate-600 shrink-0 hidden sm:inline">
-                Trang {safePatientPage}/{totalPatientPages} ({sortedAppointments.length} BN)
-              </span>
-            </div>
-          </div>
-        </Card>
-
-        {/* Appointments List (max 10 per page) */}
-        {loading ? (
-          <Spinner label="Đang tải danh sách tiếp nhận..." />
-        ) : sortedAppointments.length === 0 ? (
-          <EmptyState
-            title="Chưa có lịch hẹn nào"
-            description="Không tìm thấy lượt khám phù hợp bộ lọc hiện tại."
-            action={
-              <Button variant="primary" onClick={() => setWalkInOpen(true)}>
-                Tiếp nhận Walk-in mới
-              </Button>
-            }
-          />
-        ) : (
-          <div className="space-y-3">
-            {pagedAppointments.map((apt) => (
-              <Card key={apt.id} className="overflow-hidden">
-                <div className="p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                  <div className="flex items-start gap-3.5 min-w-0">
-                    <div className="h-12 w-12 rounded-xl bg-[#DCEAFB] text-[#1D5BB8] border border-[#9EC0EC] flex flex-col items-center justify-center shrink-0">
-                      <span className="text-[10px] font-bold uppercase opacity-75">STT</span>
-                      <span className="text-sm font-extrabold leading-none">
-                        {formatQueueNumber(apt.queueNumber)}
-                      </span>
-                    </div>
-
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-bold text-slate-900 text-sm sm:text-base">
-                          {apt.patientName}
-                        </span>
-                        <span className="text-xs font-mono text-slate-600 bg-slate-100 px-2 py-0.5 rounded-md">
-                          {apt.patientCode}
-                        </span>
-                        <AppointmentStatusBadge status={apt.status} />
-                        {apt.isPriority && (
-                          <Badge variant="rose" size="sm">
-                            <Sparkles className="h-3 w-3 mr-1" />
-                            Ưu tiên
-                          </Badge>
-                        )}
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600 mt-1">
-                        <span>Mã hẹn: {apt.appointmentCode}</span>
-                        <span>
-                          {apt.doctorName} ({apt.departmentName}
-                          {apt.roomName ? ` • ${apt.roomName}` : ''})
-                        </span>
-                        <span>
-                          {getSessionShortLabel(apt.session)} •{' '}
-                          {apt.timeSlot ? `Khung giờ ${apt.timeSlot}` : apt.estimatedTime}
-                        </span>
-                        {apt.patientPhone && <span>SĐT: {apt.patientPhone}</span>}
-                        <BookingTypeBadge type={apt.bookingType} />
-                        {apt.clinicalStage && NURSE_STAGE_BADGES[apt.clinicalStage] && (
-                          <Badge
-                            variant={NURSE_STAGE_BADGES[apt.clinicalStage].variant}
-                            size="sm"
-                          >
-                            {NURSE_STAGE_BADGES[apt.clinicalStage].label}
-                          </Badge>
-                        )}
-                        {sentDirectionIds[apt.id] && (
-                          <Badge variant="emerald" size="sm">
-                            Đã gửi hướng dẫn phòng
-                          </Badge>
-                        )}
-                      </div>
-
-                      {/* Cảnh báo lâm sàng nổi bật (Von Restorff Effect) */}
-                      {((typeof apt.nursingProcedure?.vitals?.temperature === 'number' &&
-                        apt.nursingProcedure.vitals.temperature >= 38) ||
-                        (apt.patientAllergies && apt.patientAllergies.length > 0)) && (
-                        <div className="mt-2 flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-xl bg-rose-50 border border-rose-300 text-xs">
-                          <ShieldAlert className="h-3.5 w-3.5 text-rose-700 shrink-0" />
-                          {typeof apt.nursingProcedure?.vitals?.temperature === 'number' &&
-                            apt.nursingProcedure.vitals.temperature >= 38 && (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-orange-100 text-orange-900 border border-orange-300 font-bold">
-                                <AlertTriangle className="h-3 w-3" />
-                                Sốt {apt.nursingProcedure.vitals.temperature}°C
-                              </span>
-                            )}
-                          {apt.patientAllergies && apt.patientAllergies.length > 0 && (
-                            <span className="font-bold text-rose-800">
-                              Dị ứng: {apt.patientAllergies.map((a) => a.name).join(', ')}
-                            </span>
-                          )}
-                        </div>
-                      )}
-
-                      {apt.nursingProcedure && (
-                        <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] bg-emerald-50/70 text-emerald-800 border border-emerald-300 px-3 py-1.5 rounded-xl">
-                          <HeartPulse className="h-3.5 w-3.5 text-emerald-700" />
-                          <span>
-                            HA: {apt.nursingProcedure.vitals.bloodPressureSystolic ?? '--'}/
-                            {apt.nursingProcedure.vitals.bloodPressureDiastolic ?? '--'} mmHg • Mạch:{' '}
-                            {apt.nursingProcedure.vitals.heartRate ?? '--'} bpm • Nhiệt độ:{' '}
-                            {apt.nursingProcedure.vitals.temperature ?? '--'}°C • SpO2:{' '}
-                            {apt.nursingProcedure.vitals.spo2 ?? '--'}%
-                            {apt.nursingProcedure.vitals.bmi !== undefined
-                              ? ` • BMI: ${apt.nursingProcedure.vitals.bmi}`
-                              : ''}
-                          </span>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2 shrink-0 lg:justify-end">
-                    {apt.status === 'BOOKED' && (
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        leftIcon={<UserCheck className="h-4 w-4" />}
-                        loading={busyId === apt.id}
-                        onClick={() => void handleCheckInRow(apt)}
-                      >
-                        Check-in
-                      </Button>
-                    )}
-                    <Button
-                      variant={apt.hasNursingProcedure ? 'outline' : 'secondary'}
-                      size="sm"
-                      leftIcon={<Activity className="h-4 w-4" />}
-                      onClick={() => openTriageModal(apt)}
-                    >
-                      {apt.hasNursingProcedure ? 'Sửa sinh hiệu' : 'Đo sinh hiệu & BHYT'}
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      leftIcon={<Send className="h-4 w-4" />}
-                      onClick={() => setDirectionApt(apt)}
-                    >
-                      Gửi hướng dẫn phòng khám
-                    </Button>
-                  </div>
-                </div>
-              </Card>
-            ))}
-
-            {totalPatientPages > 1 && (
-              <div className="flex flex-wrap items-center justify-between gap-3 pt-2 px-1">
-                <span className="text-xs text-slate-600">
-                  Hiển thị {(safePatientPage - 1) * PATIENT_PAGE_SIZE + 1}–
-                  {Math.min(safePatientPage * PATIENT_PAGE_SIZE, sortedAppointments.length)} trên{' '}
-                  {sortedAppointments.length} bệnh nhân (tối đa 10 người/trang)
-                </span>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={safePatientPage <= 1}
-                    onClick={() => setPatientPage((p) => Math.max(1, p - 1))}
-                  >
-                    Trang trước
-                  </Button>
-                  {Array.from({ length: totalPatientPages }, (_, idx) => idx + 1).map((pageNum) => (
-                    <button
-                      key={pageNum}
-                      type="button"
-                      onClick={() => setPatientPage(pageNum)}
-                      className={`h-8 min-w-8 px-2.5 rounded-lg text-xs font-bold border transition-colors ${
-                        pageNum === safePatientPage
-                          ? 'bg-[#1D5BB8] text-white border-[#1D5BB8]'
-                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                      }`}
-                    >
-                      {pageNum}
-                    </button>
-                  ))}
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={safePatientPage >= totalPatientPages}
-                    onClick={() => setPatientPage((p) => Math.min(totalPatientPages, p + 1))}
-                  >
-                    Trang sau
-                  </Button>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* Quick Check-in by Appointment Code or STT */}
-      <Card>
-        <CardHeader className="py-3.5 bg-[#EDF3FB]">
-          <div className="flex flex-wrap items-center justify-between gap-2 w-full">
-            <div className="flex items-center gap-2">
-              <QrCode className="h-4 w-4 text-[#1D5BB8]" />
-              <CardTitle className="text-sm sm:text-base">
-                Check-in nhanh bằng Mã hẹn hoặc Số thứ tự (STT)
-              </CardTitle>
-            </div>
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              leftIcon={<ScanLine className="h-4 w-4" />}
-              onClick={() => {
-                setQrInput('');
-                setCameraError(null);
-                setQrModalOpen(true);
-              }}
-            >
-              Quét mã QR
-            </Button>
-          </div>
-        </CardHeader>
-        <CardContent className="p-4">
-          <form
-            onSubmit={handleQuickCheckIn}
-            className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end"
-          >
-            <div className="md:col-span-4">
-              <Input
-                label="Mã lịch hẹn (ưu tiên nếu nhập)"
-                placeholder="VD: LH-20261117-001"
-                value={checkInCode}
-                onChange={(e) => setCheckInCode(e.target.value)}
-              />
-            </div>
-            <div className="md:col-span-2">
-              <Input
-                label="Hoặc STT"
-                type="number"
-                min={1}
-                placeholder="VD: 3"
-                value={checkInStt}
-                onChange={(e) => setCheckInStt(e.target.value)}
-              />
-            </div>
-            <div className="md:col-span-3">
-              <Select
-                label="Bác sĩ (khi tìm theo STT)"
-                value={checkInDoctorId}
-                onChange={(e) => setCheckInDoctorId(e.target.value)}
-              >
-                {doctors.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.fullName} ({d.department.name})
-                  </option>
-                ))}
-              </Select>
-            </div>
-            <div className="md:col-span-2">
-              <Select
-                label="Buổi"
-                value={checkInSession}
-                onChange={(e) => setCheckInSession(e.target.value as SessionType)}
-                options={[
-                  { value: 'MORNING', label: 'Buổi Sáng' },
-                  { value: 'AFTERNOON', label: 'Buổi Chiều' },
-                ]}
-              />
-            </div>
-            <div className="md:col-span-1">
-              <Button
-                type="submit"
-                variant="primary"
-                className="w-full"
-                loading={checkingInLookup}
-                leftIcon={<UserCheck className="h-4 w-4" />}
-              >
-                OK
-              </Button>
-            </div>
-          </form>
-        </CardContent>
-      </Card>
+      <ReceptionPatientList
+        busyId={busyId}
+        completedCount={completedCount}
+        handleCheckInRow={handleCheckInRow}
+        lanes={lanes}
+        loading={loading}
+        openTriageModal={openTriageModal}
+        pagedAppointments={pagedAppointments}
+        PATIENT_PAGE_SIZE={PATIENT_PAGE_SIZE}
+        receptionSuggestions={receptionSuggestions}
+        renderLaneCard={renderLaneCard}
+        safePatientPage={safePatientPage}
+        searchQuery={searchQuery}
+        sentDirectionIds={sentDirectionIds}
+        sessionFilter={sessionFilter}
+        setDirectionApt={setDirectionApt}
+        setPatientPage={setPatientPage}
+        setSearchQuery={setSearchQuery}
+        setSessionFilter={setSessionFilter}
+        setStatusFilter={setStatusFilter}
+        setViewMode={setViewMode}
+        setWalkInOpen={setWalkInOpen}
+        sortedAppointments={sortedAppointments}
+        statusFilter={statusFilter}
+        totalPatientPages={totalPatientPages}
+        viewMode={viewMode}
+      />
 
       {/* Live Clinic Load Board */}
       {clinicsLoad.length > 0 && (
-        <Card>
-          <CardHeader className="py-3 bg-white">
-            <div className="flex flex-wrap items-center justify-between gap-2 w-full">
-              <div className="flex items-center gap-2">
-                <MapPin className="h-4 w-4 text-[#1D5BB8]" />
-                <CardTitle className="text-sm sm:text-base">
-                  Bảng tải Phòng khám trực tiếp ({formatDateVN(selectedDate)})
-                </CardTitle>
-              </div>
-              <span className="text-xs text-slate-500">
-                Chọn phòng ít tải khi phân luồng sau sàng lọc
-              </span>
-            </div>
-          </CardHeader>
-          <CardContent className="p-3.5">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-              {clinicsLoad.map((clinic) => {
-                const loadVariant =
-                  clinic.loadStatus === 'HIGH'
-                    ? 'rose'
-                    : clinic.loadStatus === 'MEDIUM'
-                    ? 'amber'
-                    : 'emerald';
-                return (
-                  <div
-                    key={clinic.doctorId}
-                    className="p-3 rounded-xl border border-[#C7D6EA] bg-[#F8FBFF] flex flex-col justify-between gap-1.5"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="text-xs font-extrabold text-[#15458E] truncate">
-                          {clinic.roomName || 'Phòng khám'}
-                        </p>
-                        <p className="text-xs font-bold text-slate-900 truncate">
-                          {clinic.doctorTitle ? `${clinic.doctorTitle} ` : ''}
-                          {clinic.doctorName}
-                        </p>
-                      </div>
-                      <Badge variant={loadVariant} size="sm">
-                        {clinic.waitingCount} chờ
-                      </Badge>
-                    </div>
-                    <div className="flex items-center justify-between text-[11px] text-slate-600">
-                      <span className="truncate">{clinic.departmentName}</span>
-                      <span>Đang khám: {clinic.inProgressCount}</span>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </CardContent>
-        </Card>
+        <ClinicLoadBoard
+          clinicsLoad={clinicsLoad}
+          selectedDate={selectedDate}
+        />
+      )}
+      </>
       )}
 
       {/* Modal Gửi hướng dẫn phòng khám cho bệnh nhân */}
-      <Modal
-        open={Boolean(directionApt)}
-        onClose={() => setDirectionApt(null)}
-        size="md"
-        title="Phiếu Hướng dẫn vào Phòng khám"
-        description={
-          directionApt
-            ? `Bệnh nhân: ${directionApt.patientName} (${directionApt.patientCode})`
-            : undefined
-        }
-      >
-        {directionApt && (
-          <div className="space-y-4">
-            <div className="rounded-2xl border border-[#9EC0EC] bg-[#EDF3FB] p-4 space-y-2 text-sm">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-slate-600">Số thứ tự (STT)</span>
-                <span className="text-lg font-extrabold text-[#1D5BB8]">
-                  {formatQueueNumber(directionApt.queueNumber)}
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-slate-600">Phòng khám</span>
-                <span className="font-bold text-slate-900">
-                  {directionApt.roomName || 'Phòng khám chuyên khoa'}
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-slate-600">Chuyên khoa</span>
-                <span className="font-semibold text-slate-800">{directionApt.departmentName}</span>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-slate-600">Bác sĩ tiếp nhận</span>
-                <span className="font-semibold text-slate-800">{directionApt.doctorName}</span>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-slate-600">Khung giờ dự kiến</span>
-                <span className="font-semibold text-slate-800">
-                  {getSessionShortLabel(directionApt.session)} •{' '}
-                  {directionApt.timeSlot || directionApt.estimatedTime}
-                </span>
-              </div>
-            </div>
-
-            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs text-slate-700 space-y-1">
-              <p className="font-bold text-slate-900">Hướng dẫn di chuyển &amp; Chuẩn bị:</p>
-              <p>
-                • Quý khách vui lòng di chuyển đến{' '}
-                <strong>{directionApt.roomName || 'phòng khám được phân luồng'}</strong> (Khoa{' '}
-                <strong>{directionApt.departmentName}</strong>) và ngồi chờ tại khu vực ghế trước cửa phòng.
-              </p>
-              <p>
-                • Theo dõi màn hình gọi số thứ tự{' '}
-                <strong>{formatQueueNumber(directionApt.queueNumber)}</strong>. Khi bác sĩ gọi tên, vui lòng mang theo giấy tờ tùy thân và sổ khám (nếu có).
-              </p>
-            </div>
-
-            <div className="flex flex-wrap justify-end gap-2 pt-1">
-              <Button
-                type="button"
-                variant="outline"
-                leftIcon={<Printer className="h-4 w-4" />}
-                onClick={() => window.print()}
-              >
-                In phiếu hướng dẫn
-              </Button>
-              <Button
-                type="button"
-                variant="primary"
-                leftIcon={<Send className="h-4 w-4" />}
-                onClick={() => {
-                  setSentDirectionIds((prev) => ({ ...prev, [directionApt.id]: true }));
-                  toast.success(
-                    'Đã gửi hướng dẫn tới phòng khám',
-                    `Đã gửi thông báo chỉ dẫn ${directionApt.roomName || 'phòng khám'} (${directionApt.doctorName}) cho BN ${directionApt.patientName}.`
-                  );
-                  setDirectionApt(null);
-                }}
-              >
-                Gửi thông báo cho bệnh nhân
-              </Button>
-            </div>
-          </div>
-        )}
-      </Modal>
+      <ClinicDirectionModal
+        directionApt={directionApt}
+        setDirectionApt={setDirectionApt}
+        setSentDirectionIds={setSentDirectionIds}
+        toast={toast}
+      />
 
       {/* Walk-in Registration Modal */}
-      <Modal
-        open={walkInOpen}
-        onClose={() => setWalkInOpen(false)}
-        size="lg"
-        title="Đăng ký Bệnh nhân Khám tại quầy (Walk-in)"
-        description="Hệ thống tự động cấp Số thứ tự (STT) tiếp theo trong buổi khám."
-      >
-        <form onSubmit={handleCreateWalkIn} className="space-y-4">
-          <Tabs
-            activeId={walkInMode}
-            onChange={(id) => setWalkInMode(id as 'EXISTING' | 'NEW')}
-            items={[
-              { id: 'EXISTING', label: 'Bệnh nhân đã có hồ sơ' },
-              { id: 'NEW', label: 'Tạo hồ sơ bệnh nhân mới' },
-            ]}
-          />
-
-          {walkInMode === 'EXISTING' ? (
-            <div className="space-y-2.5">
-              <Input
-                label="Tìm bệnh nhân theo tên, mã BN hoặc SĐT"
-                placeholder="Nhập từ khóa tìm kiếm..."
-                value={patientSearch}
-                onChange={(e) => setPatientSearch(e.target.value)}
-                leftIcon={<Search className="h-4 w-4" />}
-              />
-              <Select
-                label="Chọn bệnh nhân"
-                value={selectedPatientId}
-                onChange={(e) => setSelectedPatientId(e.target.value)}
-                required
-              >
-                {patientResults.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    [{p.patientCode}] {p.fullName} — {p.phone || p.email}
-                  </option>
-                ))}
-              </Select>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <Input
-                label="Họ và tên"
-                required
-                placeholder="Nguyễn Văn A"
-                value={newFullName}
-                onChange={(e) => setNewFullName(e.target.value)}
-              />
-              <Input
-                label="Số điện thoại"
-                placeholder="090xxxxxxx"
-                value={newPhone}
-                onChange={(e) => setNewPhone(e.target.value)}
-              />
-              <Input
-                label="Ngày sinh"
-                type="date"
-                value={newDob}
-                onChange={(e) => setNewDob(e.target.value)}
-              />
-              <Select
-                label="Giới tính"
-                value={newGender}
-                onChange={(e) => setNewGender(e.target.value as Gender)}
-                options={[
-                  { value: 'MALE', label: 'Nam' },
-                  { value: 'FEMALE', label: 'Nữ' },
-                  { value: 'OTHER', label: 'Khác' },
-                ]}
-              />
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="sm:col-span-1">
-              <Input
-                label="Ngày khám"
-                type="date"
-                value={walkInDate}
-                onChange={(e) => setWalkInDate(e.target.value)}
-                required
-              />
-            </div>
-            <div className="sm:col-span-2">
-              <Select
-                label="Bác sĩ & Chuyên khoa"
-                value={walkInDoctorId}
-                onChange={(e) => setWalkInDoctorId(e.target.value)}
-                required
-              >
-                {doctors.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.title ? `${d.title} ` : ''}
-                    {d.fullName} — {d.department.name}
-                    {d.room ? ` (${d.room.name})` : ''}
-                  </option>
-                ))}
-              </Select>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
-            <Select
-              label="Buổi khám"
-              value={walkInSession}
-              onChange={(e) => setWalkInSession(e.target.value as SessionType)}
-              options={[
-                { value: 'MORNING', label: 'Buổi Sáng (07:30 - 11:30)' },
-                { value: 'AFTERNOON', label: 'Buổi Chiều (13:30 - 17:00)' },
-              ]}
-            />
-            <label className="flex items-center gap-2.5 p-3 mt-5 rounded-xl border border-rose-300 bg-rose-50/60 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={walkInPriority}
-                onChange={(e) => setWalkInPriority(e.target.checked)}
-                className="h-4 w-4 rounded text-rose-800 focus:ring-rose-500"
-              />
-              <span className="text-xs sm:text-sm font-bold text-rose-800">
-                Đánh dấu Ưu tiên (Người cao tuổi / Cấp cứu / Trẻ nhỏ)
-              </span>
-            </label>
-          </div>
-
-          <Textarea
-            label="Triệu chứng / Lý do đến khám"
-            placeholder="Ví dụ: Sốt cao, ho khan 2 ngày..."
-            value={walkInComplaint}
-            onChange={(e) => setWalkInComplaint(e.target.value)}
-          />
-
-          <div className="flex justify-end gap-2 pt-2">
-            <Button variant="outline" onClick={() => setWalkInOpen(false)}>
-              Hủy
-            </Button>
-            <Button
-              type="submit"
-              variant="primary"
-              loading={walkInSubmitting}
-              leftIcon={<Plus className="h-4 w-4" />}
-            >
-              Tiếp nhận & Cấp STT
-            </Button>
-          </div>
-        </form>
-      </Modal>
+      <WalkInModal
+        doctors={doctors}
+        handleCreateWalkIn={handleCreateWalkIn}
+        newDob={newDob}
+        newFullName={newFullName}
+        newGender={newGender}
+        newPhone={newPhone}
+        patientResults={patientResults}
+        patientSearch={patientSearch}
+        selectedPatientId={selectedPatientId}
+        setNewDob={setNewDob}
+        setNewFullName={setNewFullName}
+        setNewGender={setNewGender}
+        setNewPhone={setNewPhone}
+        setPatientSearch={setPatientSearch}
+        setSelectedPatientId={setSelectedPatientId}
+        setWalkInComplaint={setWalkInComplaint}
+        setWalkInDate={setWalkInDate}
+        setWalkInDoctorId={setWalkInDoctorId}
+        setWalkInMode={setWalkInMode}
+        setWalkInOpen={setWalkInOpen}
+        setWalkInPriority={setWalkInPriority}
+        setWalkInSession={setWalkInSession}
+        walkInComplaint={walkInComplaint}
+        walkInDate={walkInDate}
+        walkInDoctorId={walkInDoctorId}
+        walkInMode={walkInMode}
+        walkInOpen={walkInOpen}
+        walkInPriority={walkInPriority}
+        walkInSession={walkInSession}
+        walkInSubmitting={walkInSubmitting}
+      />
 
       {/* Triage Vitals & BHYT Checklist Modal */}
-      <Modal
-        open={Boolean(triageApt)}
-        onClose={() => setTriageApt(null)}
-        size="lg"
-        title="Đo Sinh hiệu (Triage Vitals) & Kiểm tra Thủ tục BHYT"
-        description={
-          triageApt
-            ? `${formatQueueNumber(triageApt.queueNumber)} • ${triageApt.patientName} (${triageApt.patientCode})`
-            : undefined
-        }
-      >
-        <form onSubmit={handleSaveTriage} className="space-y-5">
-          <div>
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-              <h4 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-                <Activity className="h-4 w-4 text-[#1D5BB8]" />
-                Chỉ số Sinh hiệu ban đầu
-              </h4>
-              <div className="flex flex-wrap items-center gap-2">
-                {typeof vitals.temperature === 'number' && vitals.temperature >= 38 && (
-                  <Badge variant="rose" data-testid="triage-fever-warning">
-                    <AlertTriangle className="h-3.5 w-3.5" />
-                    Cảnh báo sốt ({vitals.temperature}°C)
-                  </Badge>
-                )}
-                {computedBmi !== undefined && (
-                  <Badge variant="blue">BMI ước tính: {computedBmi}</Badge>
-                )}
-              </div>
-            </div>
-            {typeof vitals.temperature === 'number' && vitals.temperature >= 38 && (
-              <Alert variant="error" className="mb-3">
-                <strong>Cảnh báo sốt cao ({vitals.temperature}°C):</strong> Nhiệt độ đạt ngưỡng ≥ 38.0°C — hệ thống tự động gắn nhãn cảnh báo chuyển bác sĩ khám.
-              </Alert>
-            )}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <Input
-                label="Huyết áp tâm thu (mmHg)"
-                type="number"
-                value={vitals.bloodPressureSystolic ?? ''}
-                onChange={(e) =>
-                  setVitals((v) => ({
-                    ...v,
-                    bloodPressureSystolic: e.target.value ? Number(e.target.value) : undefined,
-                  }))
-                }
-              />
-              <Input
-                label="Huyết áp tâm trương (mmHg)"
-                type="number"
-                value={vitals.bloodPressureDiastolic ?? ''}
-                onChange={(e) =>
-                  setVitals((v) => ({
-                    ...v,
-                    bloodPressureDiastolic: e.target.value ? Number(e.target.value) : undefined,
-                  }))
-                }
-              />
-              <Input
-                label="Nhịp tim (lần/phút)"
-                type="number"
-                value={vitals.heartRate ?? ''}
-                onChange={(e) =>
-                  setVitals((v) => ({
-                    ...v,
-                    heartRate: e.target.value ? Number(e.target.value) : undefined,
-                  }))
-                }
-              />
-              <Input
-                label="Nhiệt độ (°C)"
-                type="number"
-                step="0.1"
-                value={vitals.temperature ?? ''}
-                onChange={(e) =>
-                  setVitals((v) => ({
-                    ...v,
-                    temperature: e.target.value ? Number(e.target.value) : undefined,
-                  }))
-                }
-                className={
-                  typeof vitals.temperature === 'number' && vitals.temperature >= 38
-                    ? 'border-rose-500 bg-rose-50/70 ring-2 ring-rose-200 font-bold text-rose-900'
-                    : undefined
-                }
-              />
-              <Input
-                label="SpO2 (%)"
-                type="number"
-                max={100}
-                value={vitals.spo2 ?? ''}
-                onChange={(e) =>
-                  setVitals((v) => ({
-                    ...v,
-                    spo2: e.target.value ? Number(e.target.value) : undefined,
-                  }))
-                }
-              />
-              <Input
-                label="Nhịp thở (lần/phút)"
-                type="number"
-                value={vitals.respiratoryRate ?? ''}
-                onChange={(e) =>
-                  setVitals((v) => ({
-                    ...v,
-                    respiratoryRate: e.target.value ? Number(e.target.value) : undefined,
-                  }))
-                }
-              />
-              <Input
-                label="Chiều cao (cm)"
-                type="number"
-                value={vitals.heightCm ?? ''}
-                onChange={(e) =>
-                  setVitals((v) => ({
-                    ...v,
-                    heightCm: e.target.value ? Number(e.target.value) : undefined,
-                  }))
-                }
-              />
-              <Input
-                label="Cân nặng (kg)"
-                type="number"
-                step="0.1"
-                value={vitals.weightKg ?? ''}
-                onChange={(e) =>
-                  setVitals((v) => ({
-                    ...v,
-                    weightKg: e.target.value ? Number(e.target.value) : undefined,
-                  }))
-                }
-              />
-            </div>
-          </div>
-
-          {/* Allergy Editor */}
-          <div className="p-3.5 rounded-xl border border-rose-200 bg-rose-50/50 space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h4 className="text-sm font-bold text-rose-900 flex items-center gap-1.5">
-                <ShieldAlert className="h-4 w-4 text-rose-600" />
-                Ghi chú Tiền sử Dị ứng thuốc / hoạt chất
-              </h4>
-              <Button
-                type="button"
-                size="xs"
-                variant="outline"
-                onClick={() => {
-                  const hasPenicillin = triageAllergies.some((a) =>
-                    a.name.toLowerCase().includes('penicillin')
-                  );
-                  if (!hasPenicillin) {
-                    setTriageAllergies((prev) => [
-                      ...prev,
-                      {
-                        name: 'Penicillin',
-                        severity: 'SEVERE',
-                        reaction: 'Dị ứng kháng sinh nhóm Penicillin',
-                      },
-                    ]);
-                  }
-                }}
-              >
-                + Dị ứng kháng sinh nhóm Penicillin
-              </Button>
-            </div>
-
-            {triageAllergies.length > 0 && (
-              <div className="flex flex-wrap gap-2">
-                {triageAllergies.map((a, idx) => (
-                  <span
-                    key={`${a.name}-${idx}`}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-100 text-rose-900 border border-rose-300 text-xs font-bold"
-                  >
-                    {a.name}
-                    {a.reaction ? ` (${a.reaction})` : ''}
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setTriageAllergies((prev) => prev.filter((_, i) => i !== idx))
-                      }
-                      className="text-rose-700 hover:text-rose-950"
-                      aria-label={`Xóa dị ứng ${a.name}`}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </span>
-                ))}
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
-              <div className="sm:col-span-5 relative">
-                <Input
-                  placeholder="Tìm / nhập tên hoạt chất, thuốc dị ứng..."
-                  value={newAllergyName}
-                  onFocus={() => setAllergyDropdownOpen(true)}
-                  onBlur={() => setTimeout(() => setAllergyDropdownOpen(false), 180)}
-                  onChange={(e) => {
-                    setNewAllergyName(e.target.value);
-                    setAllergyDropdownOpen(true);
-                  }}
-                />
-                {allergyDropdownOpen && matchedAllergens.length > 0 && (
-                  <div className="absolute left-0 right-0 top-full mt-1 z-30 bg-white border border-slate-200 rounded-xl shadow-lg max-h-48 overflow-y-auto divide-y divide-slate-100">
-                    {matchedAllergens.map((item) => (
-                      <button
-                        key={item.name}
-                        type="button"
-                        onMouseDown={(e) => {
-                          e.preventDefault();
-                          setNewAllergyName(item.name);
-                          setAllergyDropdownOpen(false);
-                        }}
-                        className="w-full px-3 py-2 text-left hover:bg-rose-50 flex items-center justify-between gap-2 text-xs"
-                      >
-                        <span className="font-semibold text-slate-900">{item.name}</span>
-                        <span className="text-[10px] text-slate-500 shrink-0">{item.group}</span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-              <div className="sm:col-span-5">
-                <Input
-                  placeholder="Biểu hiện (VD: Nổi mẩn, khó thở)"
-                  value={newAllergyReaction}
-                  onChange={(e) => setNewAllergyReaction(e.target.value)}
-                />
-              </div>
-              <div className="sm:col-span-2">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  className="w-full"
-                  onClick={() => {
-                    if (!newAllergyName.trim()) return;
-                    setTriageAllergies((prev) => [
-                      ...prev,
-                      {
-                        name: newAllergyName.trim(),
-                        severity: 'SEVERE',
-                        reaction: newAllergyReaction.trim() || undefined,
-                      },
-                    ]);
-                    setNewAllergyName('');
-                    setNewAllergyReaction('');
-                  }}
-                >
-                  Thêm dị ứng
-                </Button>
-              </div>
-            </div>
-          </div>
-
-          {/* Bổ sung nghiệp vụ sàng lọc điều dưỡng thực tế (Triage / AVPU / VAS / Đường huyết / Bệnh nền) */}
-          <div className="p-3.5 rounded-xl border border-amber-200 bg-amber-50/50 space-y-3">
-            <h4 className="text-sm font-bold text-amber-950 flex items-center gap-1.5">
-              <Activity className="h-4 w-4 text-amber-700" />
-              Sàng lọc lâm sàng &amp; Phân loại ưu tiên (Nghiệp vụ Điều dưỡng)
-            </h4>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              <Select
-                label="Mức độ phân loại (Triage)"
-                value={triagePriority}
-                onChange={(e) => setTriagePriority(e.target.value as 'ROUTINE' | 'PRIORITY' | 'EMERGENCY')}
-              >
-                <option value="ROUTINE">Xanh — Khám thường quy</option>
-                <option value="PRIORITY">Vàng — Ưu tiên (cao tuổi, thai phụ, đau nhiều)</option>
-                <option value="EMERGENCY">Đỏ — Cấp cứu / Cần khám ngay</option>
-              </Select>
-              <Select
-                label="Tri giác / Ý thức (AVPU)"
-                value={consciousness}
-                onChange={(e) =>
-                  setConsciousness(e.target.value as 'ALERT' | 'VOICE' | 'PAIN' | 'UNRESPONSIVE')
-                }
-              >
-                <option value="ALERT">Tỉnh táo, tiếp xúc tốt (A)</option>
-                <option value="VOICE">Đáp ứng với lời nói (V)</option>
-                <option value="PAIN">Đáp ứng với kích thích đau (P)</option>
-                <option value="UNRESPONSIVE">Lơ mơ / Hôn mê (U)</option>
-              </Select>
-              <Input
-                label="Đường huyết mao mạch (mmol/L)"
-                placeholder="VD: 5.6 (tùy chọn)"
-                value={bloodGlucose}
-                onChange={(e) => setBloodGlucose(e.target.value)}
-              />
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center">
-              <div className="sm:col-span-7">
-                <Input
-                  label="Lý do đến khám chính (Chief Complaint)"
-                  placeholder="VD: Đau đầu chóng mặt 2 ngày, ho khan..."
-                  value={chiefComplaint}
-                  onChange={(e) => setChiefComplaint(e.target.value)}
-                />
-              </div>
-              <div className="sm:col-span-5">
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Thang điểm đau VAS: <strong className="text-amber-800">{painScore}/10</strong>
-                </label>
-                <input
-                  type="range"
-                  min={0}
-                  max={10}
-                  value={painScore}
-                  onChange={(e) => setPainScore(Number(e.target.value))}
-                  className="w-full accent-amber-600 cursor-pointer"
-                />
-                <div className="flex justify-between text-[10px] text-slate-500">
-                  <span>0 (Không đau)</span>
-                  <span>5 (Đau vừa)</span>
-                  <span>10 (Rất đau)</span>
-                </div>
-              </div>
-            </div>
-
-            <div>
-              <p className="text-xs font-semibold text-slate-700 mb-1.5">
-                Tiền sử bệnh nền / Tình trạng đặc biệt:
-              </p>
-              <div className="flex flex-wrap gap-1.5">
-                {SPECIAL_HISTORY_TAGS.map((tag) => {
-                  const active = medicalHistoryTags.includes(tag);
-                  return (
-                    <button
-                      key={tag}
-                      type="button"
-                      onClick={() =>
-                        setMedicalHistoryTags((prev) =>
-                          prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
-                        )
-                      }
-                      className={`px-2.5 py-1 rounded-full text-xs font-semibold border transition-colors ${
-                        active
-                          ? 'bg-amber-600 text-white border-amber-600'
-                          : 'bg-white text-slate-700 border-slate-200 hover:bg-amber-50'
-                      }`}
-                    >
-                      {active ? '✓ ' : '+ '}
-                      {tag}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-
-          <div className="space-y-2.5">
-            <h4 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-              <ClipboardCheck className="h-4 w-4 text-[#1D5BB8]" />
-              Bảng kiểm Thủ tục Hành chính & BHYT
-            </h4>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {[
-                { key: 'identityVerified' as const, label: 'Đã đối chiếu CCCD / Giấy tờ' },
-                { key: 'bhytVerified' as const, label: 'Đã kiểm tra thẻ BHYT hợp lệ' },
-                { key: 'allergyScreened' as const, label: 'Đã sàng lọc tiền sử dị ứng' },
-                { key: 'consentSigned' as const, label: 'Bệnh nhân đã đồng ý thực hiện khám' },
-              ].map((chk) => (
-                <label
-                  key={chk.key}
-                  className="flex items-center gap-2.5 p-3 rounded-xl border border-[#C7D6EA] bg-[#EDF3FB] cursor-pointer"
-                >
-                  <input
-                    type="checkbox"
-                    checked={Boolean(checklist[chk.key])}
-                    onChange={(e) =>
-                      setChecklist((c) => ({ ...c, [chk.key]: e.target.checked }))
-                    }
-                    className="h-4 w-4 rounded text-[#1D5BB8]"
-                  />
-                  <span className="text-xs sm:text-sm font-semibold text-slate-700">
-                    {chk.label}
-                  </span>
-                </label>
-              ))}
-            </div>
-          </div>
-
-          {/* Clinic Routing Selector */}
-          <div className="p-3.5 rounded-xl border border-[#9EC0EC] bg-[#EDF3FB] space-y-2.5">
-            <h4 className="text-sm font-bold text-[#15458E] flex items-center gap-1.5">
-              <MapPin className="h-4 w-4" />
-              Phân luồng Phòng khám &amp; Bác sĩ tiếp nhận
-            </h4>
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-              <div className="sm:col-span-4">
-                <Select
-                  label="Lọc theo chuyên khoa"
-                  value={routingDepartmentFilter}
-                  onChange={(e) => {
-                    const nextDept = e.target.value;
-                    setRoutingDepartmentFilter(nextDept);
-                    const nextList =
-                      nextDept === 'ALL'
-                        ? routingOptions
-                        : routingOptions.filter((opt) => opt.departmentName === nextDept);
-                    if (nextList.length > 0 && !nextList.some((o) => o.doctorId === targetDoctorId)) {
-                      setTargetDoctorId(nextList[0].doctorId);
-                    }
-                  }}
-                >
-                  <option value="ALL">Tất cả chuyên khoa ({routingOptions.length})</option>
-                  {routingDepartments.map((dept) => (
-                    <option key={dept} value={dept}>
-                      {dept}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-              <div className="sm:col-span-8">
-                <Select
-                  label="Chọn phòng khám điều phối"
-                  value={targetDoctorId}
-                  onChange={(e) => setTargetDoctorId(e.target.value)}
-                >
-                  {filteredRoutingOptions.map((opt) => (
-                    <option key={opt.doctorId} value={opt.doctorId}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-            </div>
-          </div>
-
-          <TiptapEditor
-            label="Ghi chú phân loại ban đầu (Triage Notes)"
-            placeholder="Ví dụ: Bệnh nhân hơi mệt, cần ưu tiên vào phòng khám sớm..."
-            value={triageNotes}
-            onChange={(html) => setTriageNotes(html)}
-            minHeightClass="min-h-[110px]"
-          />
-
-          <div className="flex justify-end gap-2 pt-2">
-            <Button variant="outline" onClick={() => setTriageApt(null)}>
-              Hủy
-            </Button>
-            <Button
-              type="submit"
-              variant="primary"
-              loading={savingTriage}
-              leftIcon={<CheckCircle2 className="h-4 w-4" />}
-            >
-              {targetDoctorId && triageApt && targetDoctorId !== triageApt.doctorId
-                ? 'Lưu & Chuyển phòng khám'
-                : 'Lưu sinh hiệu & Thủ tục'}
-            </Button>
-          </div>
-        </form>
-      </Modal>
+      <TriageModal
+        allergyDropdownOpen={allergyDropdownOpen}
+        bloodGlucose={bloodGlucose}
+        checklist={checklist}
+        chiefComplaint={chiefComplaint}
+        computedBmi={computedBmi}
+        consciousness={consciousness}
+        filteredRoutingOptions={filteredRoutingOptions}
+        handleSaveTriage={handleSaveTriage}
+        matchedAllergens={matchedAllergens}
+        medicalHistoryTags={medicalHistoryTags}
+        newAllergyName={newAllergyName}
+        newAllergyReaction={newAllergyReaction}
+        painScore={painScore}
+        routingDepartmentFilter={routingDepartmentFilter}
+        routingDepartments={routingDepartments}
+        routingOptions={routingOptions}
+        savingTriage={savingTriage}
+        setAllergyDropdownOpen={setAllergyDropdownOpen}
+        setBloodGlucose={setBloodGlucose}
+        setChecklist={setChecklist}
+        setChiefComplaint={setChiefComplaint}
+        setConsciousness={setConsciousness}
+        setMedicalHistoryTags={setMedicalHistoryTags}
+        setNewAllergyName={setNewAllergyName}
+        setNewAllergyReaction={setNewAllergyReaction}
+        setPainScore={setPainScore}
+        setRoutingDepartmentFilter={setRoutingDepartmentFilter}
+        setTargetDoctorId={setTargetDoctorId}
+        setTriageAllergies={setTriageAllergies}
+        setTriageApt={setTriageApt}
+        setTriageNotes={setTriageNotes}
+        setTriagePriority={setTriagePriority}
+        setVitals={setVitals}
+        targetDoctorId={targetDoctorId}
+        triageAllergies={triageAllergies}
+        triageApt={triageApt}
+        triageNotes={triageNotes}
+        triagePriority={triagePriority}
+        vitals={vitals}
+      />
 
       {/* QR Code Scanner Modal */}
-      <Modal
-        open={qrModalOpen}
-        onClose={() => setQrModalOpen(false)}
-        title="Quét mã QR Check-in Bệnh nhân"
-        description="Quét từ camera hoặc nhập/dán mã QR (Mã hồ sơ / Số phiếu) để tiếp nhận & chuyển sang Đang sàng lọc."
-        size="md"
-      >
-        <div className="space-y-4">
-          <div className="p-3.5 rounded-xl bg-[#EDF3FB] border border-[#C7D6EA] space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-[#15458E] flex items-center gap-1.5">
-                <Camera className="h-4 w-4" /> Quét bằng Camera thiết bị
-              </span>
-              {!cameraActive ? (
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="secondary"
-                  onClick={() => void handleStartCameraScanner()}
-                >
-                  Bật Camera quét QR
-                </Button>
-              ) : (
-                <Button type="button" size="xs" variant="outline" onClick={stopCameraScanner}>
-                  Tắt Camera
-                </Button>
-              )}
-            </div>
-            {cameraActive && (
-              <div className="rounded-xl overflow-hidden bg-black aspect-video flex items-center justify-center">
-                <video ref={videoRef} className="w-full h-full object-cover" muted playsInline />
-              </div>
-            )}
-            {cameraError && <Alert variant="warning">{cameraError}</Alert>}
-          </div>
-
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void handleQrCheckInSubmit();
-            }}
-            className="space-y-3"
-          >
-            <Input
-              label="Mã QR / Mã hồ sơ (hoặc mô phỏng quét mã)"
-              placeholder="VD: HS-20261206-012"
-              value={qrInput}
-              onChange={(e) => setQrInput(e.target.value)}
-              autoFocus
-            />
-            <div className="flex justify-end gap-2">
-              <Button type="button" variant="outline" onClick={() => setQrModalOpen(false)}>
-                Đóng
-              </Button>
-              <Button type="submit" variant="primary" loading={qrScanning}>
-                Xác thực QR & Tiếp nhận
-              </Button>
-            </div>
-          </form>
-        </div>
-      </Modal>
+      <QrCheckInModal
+        cameraActive={cameraActive}
+        cameraError={cameraError}
+        handleQrCheckInSubmit={handleQrCheckInSubmit}
+        handleStartCameraScanner={handleStartCameraScanner}
+        qrInput={qrInput}
+        qrModalOpen={qrModalOpen}
+        qrScanning={qrScanning}
+        setQrInput={setQrInput}
+        setQrModalOpen={setQrModalOpen}
+        stopCameraScanner={stopCameraScanner}
+        videoRef={videoRef}
+      />
     </div>
   );
 };

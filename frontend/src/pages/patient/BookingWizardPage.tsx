@@ -264,6 +264,7 @@ export const BookingWizardPage: React.FC = () => {
         session: selectedSchedule.session,
         bookingFlow: flow,
         timeSlot: selectedTimeSlot || undefined,
+        visitType: useBhyt ? 'BHYT' : 'SERVICE',
         useBhyt,
         insuranceNumber: useBhyt ? insuranceNumber.trim() || undefined : undefined,
         chiefComplaint: chiefComplaint.trim() || undefined,
@@ -832,19 +833,42 @@ export const BookingWizardPage: React.FC = () => {
 
                   {/* Thông tin BHYT */}
                   <div className="p-3 rounded-2xl border border-[#C7D6EA] bg-[#F6FAFF] space-y-2.5">
-                    <label className="flex items-center gap-2 cursor-pointer text-xs sm:text-sm font-bold text-slate-900">
-                      <input
-                        type="checkbox"
-                        checked={useBhyt}
-                        onChange={(e) => {
-                          setUseBhyt(e.target.checked);
-                          if (!e.target.checked) setBhytCheckResult(null);
-                        }}
-                        className="h-4 w-4 rounded text-[#1D5BB8]"
-                      />
+                    <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-slate-900">
                       <ShieldCheck className="h-4 w-4 text-[#1D5BB8]" />
-                      Có BHYT (Tự động giảm trừ viện phí & thuốc)
-                    </label>
+                      Đối tượng khám
+                    </div>
+                    <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Đối tượng khám">
+                      {[
+                        { value: true, title: 'Khám BHYT', hint: 'Dùng thẻ BHYT, giảm trừ theo mức hưởng' },
+                        { value: false, title: 'Khám dịch vụ', hint: 'Tự chi trả, không dùng thẻ' },
+                      ].map((opt) => (
+                        <button
+                          key={opt.title}
+                          type="button"
+                          role="radio"
+                          aria-checked={useBhyt === opt.value}
+                          onClick={() => {
+                            setUseBhyt(opt.value);
+                            if (!opt.value) setBhytCheckResult(null);
+                          }}
+                          className={`text-left rounded-xl border px-3 py-2 transition-colors ${
+                            useBhyt === opt.value
+                              ? 'border-[#1D5BB8] bg-white ring-2 ring-[#1D5BB8]/20'
+                              : 'border-slate-200 bg-white/60 hover:border-[#9EC0EC]'
+                          }`}
+                        >
+                          <span className="block text-xs sm:text-sm font-bold text-slate-900">{opt.title}</span>
+                          <span className="block text-[11px] text-slate-500">{opt.hint}</span>
+                        </button>
+                      ))}
+                    </div>
+                    {useBhyt && (
+                      <p className="text-[11px] leading-relaxed text-slate-600">
+                        Thẻ đăng ký KCB ban đầu tại An Tâm hoặc có giấy chuyển tuyến còn hạn được hưởng đủ mức thẻ.
+                        Tự đến khám ngoại trú (không có giấy chuyển tuyến) được hưởng 50% mức thẻ. Mang theo giấy
+                        chuyển tuyến để quầy tiếp đón đối chiếu.
+                      </p>
+                    )}
 
                     {useBhyt && (
                       <div className="space-y-2.5">

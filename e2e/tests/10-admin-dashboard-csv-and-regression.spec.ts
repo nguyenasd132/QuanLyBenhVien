@@ -3,17 +3,17 @@ import { expect, test } from '@playwright/test';
 import { loginWithDemoCard, visualStep } from './helpers/visual-step';
 
 test.describe('Kịch bản 10 (TC-10): Dashboard Giám đốc BV, Biểu đồ 7 ngày, Công suất giường & Xuất báo cáo CSV', () => {
-  test('Hiển thị 4 KPI, biểu đồ 7 ngày, công suất giường 78%, xuất CSV UTF-8 BOM & duyệt trang tra cứu toàn viện', async ({
+  test('Hiển thị 4 KPI, biểu đồ 7 ngày, công suất giường 78%, xuất CSV UTF-8 BOM & duyệt lịch bác sĩ, nhật ký hệ thống', async ({
     page
   }, testInfo) => {
     await visualStep(
       page,
       testInfo,
-      'Bước 1: Đăng nhập Demo "Giám đốc BV" -> kiểm tra 4 KPI, biểu đồ 7 ngày và công suất giường 78% (156/200)',
+      'Bước 1: Đăng nhập Demo "Giám đốc" -> kiểm tra 4 KPI, biểu đồ 7 ngày và công suất giường 78% (156/200)',
       '10-admin-dashboard-kpis',
       async () => {
-        await loginWithDemoCard(page, 'Giám đốc BV');
-        await expect(page).toHaveURL(/\/admin$/);
+        await loginWithDemoCard(page, 'Giám đốc');
+        await expect(page).toHaveURL(/\/director$/);
         await expect(page.getByText('Tổng quan Bệnh viện An Tâm')).toBeVisible();
 
         await expect(page.getByText('Lượt khám hôm nay').first()).toBeVisible();
@@ -50,11 +50,11 @@ test.describe('Kịch bản 10 (TC-10): Dashboard Giám đốc BV, Biểu đồ 
     await visualStep(
       page,
       testInfo,
-      'Bước 3: Mở Báo cáo & Doanh thu (/admin/reports) -> tải xuống Báo cáo Công suất Giường bệnh (.csv)',
+      'Bước 3: Mở Báo cáo & Doanh thu (/director/reports) -> tải xuống Báo cáo Công suất Giường bệnh (.csv)',
       '10-admin-reports-csv',
       async () => {
         await page.getByRole('link', { name: /Báo cáo & Doanh thu/i }).click();
-        await expect(page).toHaveURL(/\/admin\/reports$/);
+        await expect(page).toHaveURL(/\/director\/reports$/);
         await expect(page.getByText('Trung tâm Báo cáo & Phân tích Tài chính')).toBeVisible();
 
         const bedsCard = page
@@ -80,25 +80,20 @@ test.describe('Kịch bản 10 (TC-10): Dashboard Giám đốc BV, Biểu đồ 
     await visualStep(
       page,
       testInfo,
-      'Bước 4: Kiểm tra 4 trang Quản lý toàn viện (Lịch hẹn, Bệnh nhân, Bác sĩ & Điều dưỡng, Hồ sơ bệnh án)',
-      '10-admin-lookup-pages',
+      'Bước 4: Mở Lịch bác sĩ và Nhật ký hệ thống; Giám đốc không còn trang tra cứu bệnh án hay bệnh nhân',
+      '10-director-schedules-audit',
       async () => {
         const sidebar = page.getByRole('complementary');
-        await sidebar.getByRole('link', { name: 'Lịch hẹn', exact: true }).click();
-        await expect(page).toHaveURL(/\/admin\/appointments$/);
-        await expect(page.getByText('Quản lý Lịch hẹn Toàn viện')).toBeVisible();
+        await sidebar.getByRole('link', { name: 'Lịch bác sĩ', exact: true }).click();
+        await expect(page).toHaveURL(/\/director\/schedules$/);
+        await expect(page.getByText('Lịch làm việc Bác sĩ')).toBeVisible();
 
-        await sidebar.getByRole('link', { name: 'Bệnh nhân', exact: true }).click();
-        await expect(page).toHaveURL(/\/admin\/patients$/);
-        await expect(page.getByText('Danh bạ Bệnh nhân')).toBeVisible();
+        await sidebar.getByRole('link', { name: 'Nhật ký hệ thống', exact: true }).click();
+        await expect(page).toHaveURL(/\/director\/audit-logs$/);
+        await expect(page.getByRole('heading', { name: 'Nhật ký hệ thống' })).toBeVisible();
 
-        await sidebar.getByRole('link', { name: /Bác sĩ & Điều dưỡng/i }).click();
-        await expect(page).toHaveURL(/\/admin\/staff$/);
-        await expect(page.getByText('Quản lý Bác sĩ, Điều dưỡng & Lịch trực')).toBeVisible();
-
-        await sidebar.getByRole('link', { name: /Hồ sơ bệnh án/i }).click();
-        await expect(page).toHaveURL(/\/admin\/records$/);
-        await expect(page.getByText('Kho Lưu trữ Hồ sơ Bệnh án')).toBeVisible();
+        await expect(sidebar.getByRole('link', { name: /Hồ sơ bệnh án/i })).toHaveCount(0);
+        await expect(sidebar.getByRole('link', { name: 'Bệnh nhân', exact: true })).toHaveCount(0);
       }
     );
   });

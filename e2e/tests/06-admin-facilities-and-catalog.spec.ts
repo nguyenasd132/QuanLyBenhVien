@@ -1,15 +1,15 @@
 import { expect, test } from '@playwright/test';
 import { loginWithDemoCard, visualStep } from './helpers/visual-step';
 
-test.describe('Kịch bản 06: Giám đốc Bệnh viện quản lý Khoa, Phòng, Giường & Danh mục Thuốc/DV', () => {
-  test('Đăng nhập Admin, duyệt 3 tab Cơ sở vật chất và tìm kiếm trong Danh mục Thuốc & Dịch vụ', async ({
+test.describe('Kịch bản 06: Quản trị hệ thống quản lý Khoa, Phòng, Giường & Danh mục Thuốc/DV', () => {
+  test('Đăng nhập Quản trị hệ thống, duyệt 3 tab Cơ sở vật chất và tìm kiếm trong Danh mục Thuốc & Dịch vụ', async ({
     page
   }, testInfo) => {
-    await visualStep(page, testInfo, 'Bước 1: Đăng nhập Demo "Minh Anh" (Giám đốc BV) -> chuyển sang Khoa & Phòng', '06-admin-departments', async () => {
-      await loginWithDemoCard(page, 'Giám đốc BV');
+    await visualStep(page, testInfo, 'Bước 1: Đăng nhập Demo Quản trị hệ thống -> chuyển sang Khoa, Phòng & Giường', '06-admin-departments', async () => {
+      await loginWithDemoCard(page, 'Quản trị hệ thống');
       await expect(page).toHaveURL(/\/admin/);
 
-      await page.getByRole('link', { name: 'Khoa & Phòng' }).click();
+      await page.getByRole('link', { name: 'Khoa, Phòng & Giường' }).click();
       await expect(page).toHaveURL(/\/admin\/facilities$/);
       await expect(page.getByText('Quản lý Khoa, Phòng & Giường bệnh')).toBeVisible();
       await expect(page.getByText('Nội tổng quát').first()).toBeVisible();

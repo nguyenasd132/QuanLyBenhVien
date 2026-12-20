@@ -19,12 +19,12 @@ export interface DemoAccountInfo {
 
 export const DEMO_ACCOUNTS: DemoAccountInfo[] = [
   {
-    role: 'ADMIN',
-    roleLabel: 'Quản trị • TV1',
+    role: 'DIRECTOR',
+    roleLabel: 'Giám đốc • TV1',
     name: 'Dương Trung Nguyên',
     email: 'trungnguyen.admin@antam.vn',
     password: '123456',
-    note: 'Nhóm trưởng • Quản trị & Dashboard bệnh viện',
+    note: 'Nhóm trưởng • Bảng điều khiển, báo cáo, lịch bác sĩ & nhật ký',
   },
   {
     role: 'PATIENT',
@@ -48,15 +48,23 @@ export const DEMO_ACCOUNTS: DemoAccountInfo[] = [
     name: 'ĐD. Nguyễn Văn Tuấn',
     email: 'vantuan.nurse@antam.vn',
     password: '123456',
-    note: 'DD-003 • Tiếp nhận, Thu ngân & Giường bệnh',
+    note: 'DD-003 • Tiếp nhận, Y lệnh, Phát thuốc & Giường bệnh',
+  },
+  {
+    role: 'CASHIER',
+    roleLabel: 'Thu ngân',
+    name: 'TN. Trần Thị Lan',
+    email: 'thungan.lan@antam.vn',
+    password: '123456',
+    note: 'Phòng Tài chính Kế toán • Thu viện phí, CLS, tạm ứng & quyết toán nội trú',
   },
   {
     role: 'ADMIN',
-    roleLabel: 'Quản trị • TV5',
+    roleLabel: 'Quản trị hệ thống • TV5',
     name: 'Châu Kiến Lâm',
     email: 'kienlam.admin@antam.vn',
     password: '123456',
-    note: 'Báo cáo, danh mục & nhân sự bệnh viện',
+    note: 'Tài khoản nhân viên, khoa phòng, giường & danh mục',
   },
 ];
 
@@ -84,6 +92,10 @@ export function getRoleHomePath(role: Role): string {
       return '/nurse';
     case 'ADMIN':
       return '/admin';
+    case 'DIRECTOR':
+      return '/director';
+    case 'CASHIER':
+      return '/cashier';
   }
 }
 
@@ -93,6 +105,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isLoading, setIsLoading] = useState<boolean>(() => Boolean(getStoredToken()));
 
   const logout = useCallback(() => {
+    if (getStoredToken()) {
+      // Thu hồi token trên máy chủ (không chờ, không chặn đăng xuất nếu mạng lỗi)
+      void authApi.logout().catch(() => undefined);
+    }
     setStoredToken(null);
     setToken(null);
     setUser(null);

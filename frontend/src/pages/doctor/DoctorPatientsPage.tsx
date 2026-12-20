@@ -32,6 +32,7 @@ import {
   getSessionShortLabel,
   getTodayISODate,
 } from '@/lib/format';
+import { stripHtmlPlain } from '@/lib/text';
 import {
   DicomPacsViewerModal,
   MODALITY_META,
@@ -65,15 +66,6 @@ import type {
 type TabKey = 'IN_TREATMENT' | 'COMPLETED';
 
 type MyPatientCase = Awaited<ReturnType<typeof doctorApi.getMyPatients>>['items'][number];
-
-function stripHtml(raw?: string | null): string {
-  if (!raw) return '';
-  return raw
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
 
 export const DoctorPatientsPage: React.FC = () => {
   const navigate = useNavigate();
@@ -243,7 +235,7 @@ export const DoctorPatientsPage: React.FC = () => {
       patientName: item.patientName,
       patientCode: item.patientCode,
       appointmentId: item.appointmentId,
-      defaultDiagnosis: stripHtml(item.diagnosis) || 'Đang theo dõi điều trị',
+      defaultDiagnosis: stripHtmlPlain(item.diagnosis) || 'Đang theo dõi điều trị',
       record: null,
       orders: [],
       newTitle: '',
@@ -284,7 +276,7 @@ export const DoctorPatientsPage: React.FC = () => {
       if (nursingModal.record) {
         const rec = nursingModal.record;
         await doctorApi.updateRecord(rec.id, {
-          diagnosis: stripHtml(rec.diagnosis) || 'Theo dõi điều trị',
+          diagnosis: stripHtmlPlain(rec.diagnosis) || 'Theo dõi điều trị',
           specialtyResults: {
             ...(rec.specialtyResults || {}),
             nursingOrders: nursingModal.orders,
@@ -377,7 +369,7 @@ export const DoctorPatientsPage: React.FC = () => {
             </p>
             {study.radiologistNote && (
               <p className="text-[11px] text-slate-600 line-clamp-2 mt-0.5">
-                {stripHtml(study.radiologistNote)}
+                {stripHtmlPlain(study.radiologistNote)}
               </p>
             )}
             <p className="text-[10px] font-mono text-slate-500 truncate mt-1 inline-flex items-center gap-1">
@@ -549,7 +541,7 @@ export const DoctorPatientsPage: React.FC = () => {
 
                       <td className="py-3.5 px-4 max-w-xs">
                         <div className="font-semibold text-slate-900 line-clamp-2">
-                          {stripHtml(item.diagnosis) || (
+                          {stripHtmlPlain(item.diagnosis) || (
                             <span className="italic text-slate-400">Chưa cập nhật chẩn đoán</span>
                           )}
                         </div>
@@ -927,13 +919,13 @@ export const DoctorPatientsPage: React.FC = () => {
                             <span className="font-semibold text-slate-700">
                               Triệu chứng &amp; Khám:{' '}
                             </span>
-                            <span className="text-slate-600">{stripHtml(rec.symptoms)}</span>
+                            <span className="text-slate-600">{stripHtmlPlain(rec.symptoms)}</span>
                           </div>
                         )}
                         {rec.treatmentPlan && (
                           <div>
                             <span className="font-semibold text-slate-700">Hướng điều trị: </span>
-                            <span className="text-slate-600">{stripHtml(rec.treatmentPlan)}</span>
+                            <span className="text-slate-600">{stripHtmlPlain(rec.treatmentPlan)}</span>
                           </div>
                         )}
 
@@ -966,13 +958,13 @@ export const DoctorPatientsPage: React.FC = () => {
                                 {rec.specialtyResults?.examFindings && (
                                   <div>
                                     <span className="font-semibold text-slate-800">Khám bộ phận / Lâm sàng: </span>
-                                    <span className="text-slate-700">{stripHtml(rec.specialtyResults.examFindings)}</span>
+                                    <span className="text-slate-700">{stripHtmlPlain(rec.specialtyResults.examFindings)}</span>
                                   </div>
                                 )}
                                 {rec.clinicalNotes && (
                                   <div>
                                     <span className="font-semibold text-slate-800">Dặn dò bác sĩ: </span>
-                                    <span className="text-slate-700">{stripHtml(rec.clinicalNotes)}</span>
+                                    <span className="text-slate-700">{stripHtmlPlain(rec.clinicalNotes)}</span>
                                   </div>
                                 )}
                                 {rec.specialtyResults?.followUpDate && (

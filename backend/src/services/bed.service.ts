@@ -3,6 +3,11 @@ import { BedStatus, Gender, Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../config/prisma';
 import {
+  closeInpatientStayInTx,
+  moveInpatientBedInTx,
+  openInpatientStayInTx
+} from './billing.service';
+import {
   AdmissionOrderJson,
   AllergyItem,
   BedAssignmentHistoryJson,
@@ -14,6 +19,7 @@ import { formatDateOnly } from '../utils/date';
 import { badRequest, conflict, notFound } from '../utils/errors';
 import { fuzzyMatchBed, fuzzyMatchPatient, normalizeVietnamese } from '../utils/fuzzy';
 import { parseSpecialtyResults } from './record.formatter';
+import { asJsonArray } from '../utils/json';
 
 // ---------------------------------------------------------------------------
 // 1. DTO Interfaces (Theo đặc tả backend/API_CONTRACT.md)
@@ -101,7 +107,7 @@ export const listBedsQuerySchema = z.object({
 
 export const admitBedSchema = z.object({
   patientId: z
-    .string({ required_error: 'Vui lòng chọn bệnh nhân nhập viện' })
+    .string({ error: 'Vui lòng chọn bệnh nhân nhập viện' })
     .trim()
     .min(1, 'Vui lòng chọn bệnh nhân nhập viện'),
   notes: z.string().trim().max(500, 'Ghi chú tối đa 500 ký tự').optional(),
@@ -110,11 +116,11 @@ export const admitBedSchema = z.object({
 
 export const autoAdmitBedSchema = z.object({
   patientId: z
-    .string({ required_error: 'Vui lòng chọn bệnh nhân nhập viện' })
+    .string({ error: 'Vui lòng chọn bệnh nhân nhập viện' })
     .trim()
     .min(1, 'Vui lòng chọn bệnh nhân nhập viện'),
   departmentId: z
-    .string({ required_error: 'Vui lòng chọn chuyên khoa nội trú' })
+    .string({ error: 'Vui lòng chọn chuyên khoa nội trú' })
     .trim()
     .min(1, 'Vui lòng chọn chuyên khoa nội trú'),
   notes: z.string().trim().max(500, 'Ghi chú tối đa 500 ký tự').optional(),
@@ -123,7 +129,7 @@ export const autoAdmitBedSchema = z.object({
 
 export const transferBedSchema = z.object({
   targetBedId: z
-    .string({ required_error: 'Vui lòng chọn giường đích cần chuyển đến' })
+    .string({ error: 'Vui lòng chọn giường đích cần chuyển đến' })
     .trim()
     .min(1, 'Vui lòng chọn giường đích cần chuyển đến'),
   notes: z.string().trim().max(500, 'Ghi chú tối đa 500 ký tự').optional()
@@ -134,9 +140,7 @@ export const dischargeBedSchema = z.object({
 });
 
 export const updateBedStatusSchema = z.object({
-  status: z.enum(['AVAILABLE', 'MAINTENANCE'], {
-    required_error: 'Trạng thái giường phải là AVAILABLE hoặc MAINTENANCE'
-  }),
+  status: z.enum(['AVAILABLE', 'MAINTENANCE'], { error: 'Trạng thái giường phải là AVAILABLE hoặc MAINTENANCE' }),
   notes: z.string().trim().max(500, 'Ghi chú tối đa 500 ký tự').optional()
 });
 
@@ -245,9 +249,6 @@ function parseAssignmentHistory(raw: Prisma.JsonValue | null | undefined): BedAs
   return Array.isArray(raw) ? (raw as unknown as BedAssignmentHistoryJson[]) : [];
 }
 
-function asJsonArray<T>(value: Prisma.JsonValue | null | undefined): T[] {
-  return Array.isArray(value) ? (value as unknown as T[]) : [];
-}
 
 interface ResolvedActor {
   userId: string;
@@ -407,7 +408,14 @@ export async function searchPatientsFuzzy(search?: string, excludeAdmitted = fal
 }
 
 /** Lấy sơ đồ giường bệnh kèm thống kê tổng quan và tỷ lệ lấp đầy theo từng khoa. */
-export async function listBedsWithStats(query: ListBedsQuery): Promise<NurseBedsResponseDto> {
+/**
+ * @param options.hidePatients Ẩn thông tin người bệnh đang nằm giường (dùng cho Quản trị hệ thống:
+ *   chỉ quản lý hạ tầng giường, không cần biết ai đang nằm).
+ */
+export async function listBedsWithStats(
+  query: ListBedsQuery,
+  options: { hidePatients?: boolean } = {}
+): Promise<NurseBedsResponseDto> {
   const allBeds = await prisma.bed.findMany({
     include: BED_DETAIL_INCLUDE,
     orderBy: [{ bedNumber: 'asc' }]
@@ -463,7 +471,9 @@ export async function listBedsWithStats(query: ListBedsQuery): Promise<NurseBeds
     filtered = filtered.filter((b) => b.status === query.status);
   }
 
-  const mappedBeds = filtered.map(mapBedToDto);
+  const mappedBeds = filtered
+    .map(mapBedToDto)
+    .map((bed) => (options.hidePatients ? { ...bed, currentPatient: null } : bed));
   const search = query.search?.trim();
   if (!search) {
     return {
@@ -575,6 +585,15 @@ export async function admitPatientToBed(
     });
 
     const bedDto = mapBedToDto(updated);
+
+    // Mở đợt điều trị nội trú + phiếu tạm ứng nhập viện
+    await openInpatientStayInTx(tx, {
+      patientId: patient.id,
+      bedId: bed.id,
+      departmentId: bed.departmentId,
+      admissionRecordId: input.admissionRecordId ?? null,
+      at: now
+    });
 
     await markAdmissionRequestsAssigned(tx, {
       patientId: patient.id,
@@ -707,6 +726,14 @@ export async function autoAdmitPatient(
 
     const bedDto = mapBedToDto(updated);
 
+    await openInpatientStayInTx(tx, {
+      patientId: patient.id,
+      bedId: pickedBed.id,
+      departmentId: pickedBed.departmentId,
+      admissionRecordId: input.admissionRecordId ?? null,
+      at: now
+    });
+
     await markAdmissionRequestsAssigned(tx, {
       patientId: patient.id,
       admissionRecordId: input.admissionRecordId,
@@ -838,6 +865,9 @@ export async function transferPatientBed(
       include: BED_DETAIL_INCLUDE
     });
 
+    // Tiền giường tính theo đơn giá phòng mới kể từ thời điểm chuyển
+    await moveInpatientBedInTx(tx, { patientId, toBedId: targetBed.id, at: now });
+
     return mapBedToDto(updatedTarget);
   });
 }
@@ -868,7 +898,8 @@ export async function dischargePatientFromBed(
     }
 
     const patientId = bed.currentPatientId;
-    const nowIso = new Date().toISOString();
+    const now = new Date();
+    const nowIso = now.toISOString();
 
     const history = parseAssignmentHistory(bed.assignmentHistory).map((item) =>
       item.patientId === patientId && !item.dischargedAt
@@ -899,6 +930,38 @@ export async function dischargePatientFromBed(
       },
       include: BED_DETAIL_INCLUDE
     });
+
+    // Quyết toán ra viện: tiền giường + CLS ghi nợ − BHYT − tạm ứng
+    const closed = await closeInpatientStayInTx(tx, { patientId, at: now });
+    if (closed) {
+      const patientUser = await tx.patient.findUnique({
+        where: { id: patientId },
+        select: { userId: true }
+      });
+      if (patientUser) {
+        const { bill, settlement, stay } = closed;
+        const msg =
+          bill.amountDue > 0
+            ? `Vui lòng thanh toán ${bill.amountDue.toLocaleString('vi-VN')}đ còn thiếu tại quầy thu ngân.`
+            : bill.refund > 0
+              ? `Bạn được hoàn ${bill.refund.toLocaleString('vi-VN')}đ tạm ứng dư tại quầy thu ngân.`
+              : 'Chi phí đã được cấn trừ đủ từ tạm ứng.';
+        await tx.notification.create({
+          data: {
+            userId: patientUser.userId,
+            type: 'PAYMENT',
+            title: `Quyết toán ra viện • ${settlement.invoiceCode}`,
+            message: `Đợt điều trị ${stay.stayCode}: tổng chi phí ${bill.subtotal.toLocaleString('vi-VN')}đ, BHYT trả ${bill.insuranceDiscount.toLocaleString('vi-VN')}đ, đã tạm ứng ${bill.depositPaid.toLocaleString('vi-VN')}đ. ${msg}`,
+            payload: {
+              invoiceId: settlement.id,
+              inpatientStayId: stay.id,
+              amountDue: bill.amountDue,
+              refund: bill.refund
+            }
+          }
+        });
+      }
+    }
 
     return mapBedToDto(updated);
   });

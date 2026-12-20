@@ -15,6 +15,7 @@ import {
   ChronicConditionItem,
   MedicineContraindications
 } from '../types';
+import { isRecord } from './json';
 
 /** Độ dài tối thiểu để cho phép so khớp kiểu "chứa nhau", tránh khớp nhầm chuỗi quá ngắn. */
 const MIN_PARTIAL_MATCH_LENGTH = 4;
@@ -52,10 +53,6 @@ export function termsMatch(a: string, b: string): boolean {
   const [shorter, longer] = na.length <= nb.length ? [na, nb] : [nb, na];
   if (shorter.length < MIN_PARTIAL_MATCH_LENGTH) return false;
   return longer.includes(shorter);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /** Đọc an toàn cột JSONB `allergies` (chấp nhận cả mảng chuỗi). */

@@ -7,11 +7,15 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+/// ADMIN = Quản trị hệ thống (tài khoản, khoa, phòng, giường, danh mục).
+/// DIRECTOR = Giám đốc bệnh viện (bảng điều khiển, báo cáo tổng hợp, nhật ký, lịch bác sĩ).
 enum Role {
   PATIENT
   DOCTOR
   NURSE
   ADMIN
+  CASHIER
+  DIRECTOR
 }
 
 enum Gender {
@@ -76,6 +80,43 @@ enum PrescriptionStatus {
 enum InvoiceType {
   HOSPITAL_FEE
   PRESCRIPTION
+  CLS_SERVICE
+  INPATIENT_DEPOSIT
+  INPATIENT_SETTLEMENT
+  /// Dịch vụ lẻ thu ngân lập tại quầy (sao bệnh án, in lại kết quả, dịch vụ theo yêu cầu…)
+  SERVICE_FEE
+}
+
+/// Đối tượng khám: có dùng thẻ BHYT hay khám dịch vụ (tự chi trả)
+enum VisitType {
+  BHYT
+  SERVICE
+}
+
+/// Tuyến KCB BHYT theo Luật BHYT sửa đổi 2024 (hiệu lực 01/7/2025)
+enum BhytRouting {
+  DANG_KY_BAN_DAU
+  CHUYEN_TUYEN
+  CAP_CUU
+  TU_DEN
+  BENH_HIEM
+}
+
+enum ReferralDirection {
+  IN
+  OUT
+}
+
+enum InpatientStayStatus {
+  ACTIVE
+  DISCHARGED
+  SETTLED
+}
+
+enum RefundStatus {
+  NONE
+  PENDING
+  REFUNDED
 }
 
 enum InvoiceStatus {
@@ -128,9 +169,13 @@ model User {
   passwordHash String   @map("password_hash")
   fullName     String   @map("full_name")
   phone        String?
+  /// Do trigger DB tự tính từ `phone` (dạng 0xxxxxxxxx); mỗi SĐT chỉ một tài khoản. Không ghi trực tiếp.
+  phoneNormalized String? @unique @map("phone_normalized")
   role         Role
   avatarUrl    String?  @map("avatar_url")
   isActive     Boolean  @default(true) @map("is_active")
+  /// Tăng mỗi khi đăng xuất / đổi mật khẩu để thu hồi mọi JWT đã cấp trước đó
+  tokenVersion Int      @default(0) @map("token_version")
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 
@@ -140,6 +185,13 @@ model User {
   notifications  Notification[]
   auditLogs      AuditLog[]
   uploadedAssets StorageAsset[] @relation("UploadedStorageAssets")
+  cashierConfirmedPayments Payment[] @relation("PaymentConfirmedByUser")
+  otpChallenges  OtpChallenge[]
+  careNotes          NursingCareNote[]  @relation("CareNoteAuthor")
+  handoversGiven     ShiftHandover[]    @relation("HandoverFrom")
+  handoversReceived  ShiftHandover[]    @relation("HandoverTo")
+  treatmentSheets    TreatmentSheet[]   @relation("TreatmentSheetAuthor")
+  dischargeSummaries DischargeSummary[] @relation("DischargeSummaryAuthor")
 
   @@index([role, isActive])
   @@map("tai_khoan")
@@ -172,6 +224,10 @@ model Room {
   name         String
   roomType     RoomType @default(EXAMINATION) @map("room_type")
   floor        String?
+  /// Đơn giá ngày giường (đồng/ngày) — chỉ dùng cho phòng nội trú
+  bedDailyRate Int      @default(0) @map("bed_daily_rate")
+  /// Giá ngày giường BHYT thanh toán; null = giường không thuộc danh mục BHYT
+  bhytBedDailyRate Int? @map("bhyt_bed_daily_rate")
   departmentId String   @map("department_id")
   isActive     Boolean  @default(true) @map("is_active")
   createdAt    DateTime @default(now()) @map("created_at")
@@ -216,6 +272,11 @@ model Patient {
   address           String?
   nationalId        String?   @map("national_id")
   insuranceNumber   String?   @map("insurance_number")
+  insuranceValidFrom DateTime? @db.Date @map("insurance_valid_from")
+  insuranceValidTo   DateTime? @db.Date @map("insurance_valid_to")
+  /// Nơi đăng ký KCB ban đầu ghi trên thẻ BHYT
+  registeredFacilityCode String? @map("registered_facility_code")
+  registeredFacilityName String? @map("registered_facility_name")
   bloodType         String?   @map("blood_type")
   allergies         Json      @default("[]") @db.JsonB
   chronicConditions Json      @default("[]") @map("chronic_conditions") @db.JsonB
@@ -233,6 +294,8 @@ model Patient {
   imagingStudies ImagingStudy[]
   storageAssets  StorageAsset[]
   currentBed     Bed?            @relation("CurrentBedOccupant")
+  inpatientStays InpatientStay[]
+  referralLetters ReferralLetter[]
 
   @@map("benh_nhan")
 }
@@ -322,7 +385,13 @@ model Appointment {
   bookingFlow     String?           @map("booking_flow")
   timeSlot        String?           @map("time_slot")
   bhytApplied     Boolean           @default(false) @map("bhyt_applied")
+  /// Mức hưởng thực tế (= mức theo thẻ × tỷ lệ theo tuyến) — dùng để tính hóa đơn
   bhytCoverageRate Int              @default(0) @map("bhyt_coverage_rate")
+  visitType       VisitType         @default(SERVICE) @map("visit_type")
+  bhytRouting     BhytRouting?      @map("bhyt_routing")
+  /// Mức hưởng theo mã quyền lợi trên thẻ (trước khi áp tỷ lệ tuyến)
+  bhytCardRate    Int               @default(0) @map("bhyt_card_rate")
+  referralId      String?           @map("referral_id")
   clinicalStage   String?           @map("clinical_stage")
   status          AppointmentStatus @default(BOOKED)
   isPriority      Boolean           @default(false) @map("is_priority")
@@ -346,6 +415,7 @@ model Appointment {
   invoices      Invoice[]
   review        AppointmentReview?
   imagingStudies ImagingStudy[]
+  referral      ReferralLetter?    @relation("AppointmentReferral", fields: [referralId], references: [id])
 
   @@index([doctorId, appointmentDate, session, queueNumber])
   @@index([patientId, appointmentDate, status])
@@ -392,6 +462,10 @@ model Medicine {
   dosageForm        String?  @map("dosage_form")
   contraindications Json     @default("{}") @db.JsonB
   manufacturer      String?
+  /// Thuộc danh mục thuốc BHYT chi trả
+  bhytCovered       Boolean  @default(false) @map("bhyt_covered")
+  /// Giá BHYT thanh toán tối đa; null = dùng đơn giá bán
+  bhytPrice         Int?     @map("bhyt_price")
   isActive          Boolean  @default(true) @map("is_active")
   createdAt         DateTime @default(now()) @map("created_at")
   updatedAt         DateTime @updatedAt @map("updated_at")
@@ -407,6 +481,8 @@ model Service {
   departmentId String?         @map("department_id")
   unitPrice    Int             @map("unit_price")
   description  String?
+  bhytCovered  Boolean         @default(false) @map("bhyt_covered")
+  bhytPrice    Int?            @map("bhyt_price")
   isActive     Boolean         @default(true) @map("is_active")
   createdAt    DateTime        @default(now()) @map("created_at")
   updatedAt    DateTime        @updatedAt @map("updated_at")
@@ -453,21 +529,74 @@ model Invoice {
   items             Json          @default("[]") @db.JsonB
   subtotal          Int
   insuranceDiscount Int           @default(0) @map("insurance_discount")
+  /// Số tiền tạm ứng đã cấn trừ (chỉ hóa đơn quyết toán nội trú)
+  depositApplied    Int           @default(0) @map("deposit_applied")
   totalAmount       Int           @map("total_amount")
+  inpatientStayId   String?       @map("inpatient_stay_id")
   status            InvoiceStatus @default(UNPAID)
   paidAt            DateTime?     @map("paid_at")
+  /// Ghi chú khi thu ngân lập phiếu tại quầy
+  notes             String?
+  /// Thu ngân lập phiếu tại quầy (null = hệ thống tự lập)
+  createdByUserId   String?       @map("created_by_user_id")
+  /// Hủy hóa đơn chưa thu / hoàn phí hóa đơn đã thu
+  cancelledAt       DateTime?     @map("cancelled_at")
+  cancelledByUserId String?       @map("cancelled_by_user_id")
+  cancelReason      String?       @map("cancel_reason")
+  /// Người duyệt hủy / hoàn (trưởng quầy, kế toán trưởng)
+  approvedBy        String?       @map("approved_by")
+  refundAmount      Int           @default(0) @map("refund_amount")
+  refundMethod      PaymentMethod? @map("refund_method")
+  refundedAt        DateTime?     @map("refunded_at")
   createdAt         DateTime      @default(now()) @map("created_at")
   updatedAt         DateTime      @updatedAt @map("updated_at")
 
   patient      Patient       @relation(fields: [patientId], references: [id])
   appointment  Appointment?  @relation(fields: [appointmentId], references: [id])
   prescription Prescription? @relation(fields: [prescriptionId], references: [id])
+  inpatientStay InpatientStay? @relation(fields: [inpatientStayId], references: [id])
   payments     Payment[]
   storageAssets StorageAsset[]
 
   @@index([patientId, status])
   @@index([status, invoiceType])
+  @@index([inpatientStayId])
+  @@index([status, refundedAt])
   @@map("hoa_don")
+}
+
+/// Đợt điều trị nội trú: mở khi xếp giường, đóng khi xuất viện, quyết toán tại quầy thu ngân.
+model InpatientStay {
+  id                String              @id @default(uuid())
+  stayCode          String              @unique @map("stay_code")
+  patientId         String              @map("patient_id")
+  departmentId      String              @map("department_id")
+  admissionRecordId String?             @map("admission_record_id")
+  status            InpatientStayStatus @default(ACTIVE)
+  bhytCoverageRate  Int                 @default(0) @map("bhyt_coverage_rate")
+  bhytRouting       BhytRouting?        @map("bhyt_routing")
+  /// Cấp chăm sóc điều dưỡng: 1 (cấp I — phụ thuộc hoàn toàn), 2, 3 (tự phục vụ)
+  careLevel         Int?                @map("care_level")
+  /// [{ bedId, bedNumber, roomName, dailyRate, bhytDailyRate, from, to }]
+  bedSegments       Json                @default("[]") @map("bed_segments") @db.JsonB
+  admittedAt        DateTime            @map("admitted_at")
+  dischargedAt      DateTime?           @map("discharged_at")
+  refundAmount      Int                 @default(0) @map("refund_amount")
+  refundStatus      RefundStatus        @default(NONE) @map("refund_status")
+  refundedAt        DateTime?           @map("refunded_at")
+  refundedByUserId  String?             @map("refunded_by_user_id")
+  createdAt         DateTime            @default(now()) @map("created_at")
+  updatedAt         DateTime            @updatedAt @map("updated_at")
+
+  patient          Patient           @relation(fields: [patientId], references: [id])
+  invoices         Invoice[]
+  careNotes        NursingCareNote[]
+  treatmentSheets  TreatmentSheet[]
+  dischargeSummary DischargeSummary?
+
+  @@index([patientId, status])
+  @@index([status, admittedAt])
+  @@map("dot_dieu_tri_noi_tru")
 }
 
 model Payment {
@@ -480,6 +609,7 @@ model Payment {
   status             PaymentStatus @default(PENDING)
   qrReference        String?       @map("qr_reference")
   confirmedByNurseId String?       @map("confirmed_by_nurse_id")
+  confirmedByUserId  String?       @map("confirmed_by_user_id")
   confirmedAt        DateTime?     @map("confirmed_at")
   notes              String?
   createdAt          DateTime      @default(now()) @map("created_at")
@@ -488,6 +618,7 @@ model Payment {
   invoice          Invoice @relation(fields: [invoiceId], references: [id])
   patient          Patient @relation(fields: [patientId], references: [id])
   confirmedByNurse Nurse?  @relation("PaymentConfirmedByNurse", fields: [confirmedByNurseId], references: [id])
+  confirmedByUser  User?   @relation("PaymentConfirmedByUser", fields: [confirmedByUserId], references: [id])
 
   @@index([invoiceId, status])
   @@index([status, createdAt])
@@ -607,4 +738,157 @@ model StorageAsset {
   @@index([category, createdAt])
   @@index([patientId, createdAt])
   @@map("tep_luu_tru")
+}
+
+/// Mã OTP đăng nhập bằng SĐT. Mã được băm HMAC với khóa bí mật của server; lượt sai tăng nguyên tử.
+model OtpChallenge {
+  id         String    @id @default(uuid())
+  userId     String    @map("user_id")
+  phone      String
+  codeHash   String    @map("code_hash")
+  expiresAt  DateTime  @map("expires_at")
+  attempts   Int       @default(0)
+  consumedAt DateTime? @map("consumed_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([phone, createdAt(sort: Desc)])
+  @@index([userId])
+  @@map("xac_thuc_otp")
+}
+
+/// Giấy chuyển tuyến (chuyển cơ sở KCB). IN = bệnh nhân mang giấy từ nơi khác đến; OUT = bệnh viện chuyển đi.
+model ReferralLetter {
+  id                String            @id @default(uuid())
+  referralCode      String            @unique @map("referral_code")
+  direction         ReferralDirection
+  patientId         String            @map("patient_id")
+  /// Số giấy chuyển ghi trên giấy (với giấy chuyển đến)
+  documentNumber    String?           @map("document_number")
+  fromFacilityCode  String?           @map("from_facility_code")
+  fromFacilityName  String            @map("from_facility_name")
+  toFacilityCode    String?           @map("to_facility_code")
+  toFacilityName    String            @map("to_facility_name")
+  issuedAt          DateTime          @db.Date @map("issued_at")
+  validUntil        DateTime          @db.Date @map("valid_until")
+  diagnosis         String
+  icdCode           String?           @map("icd_code")
+  reason            String?
+  treatmentSummary  String?           @map("treatment_summary")
+  transportMode     String?           @map("transport_mode")
+  isChronic         Boolean           @default(false) @map("is_chronic")
+  medicalRecordId   String?           @map("medical_record_id")
+  inpatientStayId   String?           @map("inpatient_stay_id")
+  doctorId          String?           @map("doctor_id")
+  createdByUserId   String?           @map("created_by_user_id")
+  createdAt         DateTime          @default(now()) @map("created_at")
+  updatedAt         DateTime          @updatedAt @map("updated_at")
+
+  patient      Patient       @relation(fields: [patientId], references: [id])
+  appointments Appointment[] @relation("AppointmentReferral")
+
+  @@index([patientId, direction, issuedAt])
+  @@map("giay_chuyen_tuyen")
+}
+
+/// Phiếu chăm sóc điều dưỡng — mỗi lần ghi trong ca trực (TT 31/2021/TT-BYT).
+model NursingCareNote {
+  id             String   @id @default(uuid())
+  stayId         String   @map("stay_id")
+  authorUserId   String   @map("author_user_id")
+  /// MORNING (7–14h) | AFTERNOON (14–21h) | NIGHT (21–7h)
+  shift          String
+  recordedAt     DateTime @map("recorded_at")
+  careLevel      Int?     @map("care_level")
+  /// Dấu hiệu sinh tồn { temperature, heartRate, bloodPressureSystolic, bloodPressureDiastolic, respiratoryRate, spo2 }
+  vitals         Json     @default("{}") @db.JsonB
+  /// Theo dõi diễn biến
+  observations   String
+  /// Chẩn đoán / vấn đề điều dưỡng
+  nursingProblem String?  @map("nursing_problem")
+  /// Thực hiện y lệnh & can thiệp điều dưỡng
+  interventions  String?
+  /// Đánh giá kết quả
+  evaluation     String?
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  stay   InpatientStay @relation(fields: [stayId], references: [id], onDelete: Cascade)
+  author User          @relation("CareNoteAuthor", fields: [authorUserId], references: [id])
+
+  @@index([stayId, recordedAt])
+  @@map("phieu_cham_soc")
+}
+
+/// Biên bản bàn giao ca trực của điều dưỡng trong một khoa.
+model ShiftHandover {
+  id             String    @id @default(uuid())
+  departmentId   String    @map("department_id")
+  shiftDate      DateTime  @map("shift_date") @db.Date
+  shift          String
+  fromUserId     String    @map("from_user_id")
+  toUserId       String?   @map("to_user_id")
+  /// [{ stayId, stayCode, patientName, bedLabel, careLevel, status, note }]
+  items          Json      @default("[]") @db.JsonB
+  generalNotes   String?   @map("general_notes")
+  acknowledgedAt DateTime? @map("acknowledged_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  fromUser User  @relation("HandoverFrom", fields: [fromUserId], references: [id])
+  toUser   User? @relation("HandoverTo", fields: [toUserId], references: [id])
+
+  @@unique([departmentId, shiftDate, shift])
+  @@map("ban_giao_ca")
+}
+
+/// Tờ điều trị — diễn biến bệnh và y lệnh hằng ngày của bác sĩ cho người bệnh nội trú.
+model TreatmentSheet {
+  id           String   @id @default(uuid())
+  stayId       String   @map("stay_id")
+  authorUserId String   @map("author_user_id")
+  sheetDate    DateTime @map("sheet_date") @db.Date
+  /// Diễn biến bệnh
+  progress     String
+  /// Y lệnh (thuốc, xét nghiệm, chăm sóc, dinh dưỡng)
+  orders       String
+  /// [{ medicineName, dosage, route, frequency }]
+  medications  Json     @default("[]") @db.JsonB
+  careLevel    Int?     @map("care_level")
+  diet         String?
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  stay   InpatientStay @relation(fields: [stayId], references: [id], onDelete: Cascade)
+  author User          @relation("TreatmentSheetAuthor", fields: [authorUserId], references: [id])
+
+  @@index([stayId, sheetDate])
+  @@map("to_dieu_tri")
+}
+
+/// Giấy ra viện kèm tóm tắt hồ sơ bệnh án.
+model DischargeSummary {
+  id                   String    @id @default(uuid())
+  summaryCode          String    @unique @map("summary_code")
+  stayId               String    @unique @map("stay_id")
+  authorUserId         String    @map("author_user_id")
+  admissionDiagnosis   String?   @map("admission_diagnosis")
+  dischargeDiagnosis   String    @map("discharge_diagnosis")
+  icdCode              String?   @map("icd_code")
+  treatmentSummary     String    @map("treatment_summary")
+  procedures           String?
+  conditionAtDischarge String    @map("condition_at_discharge")
+  /// Kết quả điều trị: KHOI | DO | KHONG_DOI | NANG_HON | CHUYEN_VIEN | TU_VONG
+  outcome              String    @default("DO")
+  followUpInstructions String?   @map("follow_up_instructions")
+  followUpDate         DateTime? @map("follow_up_date") @db.Date
+  dischargeAt          DateTime  @map("discharge_at")
+  /// Bác sĩ đã ký — bệnh nhân chỉ xem được giấy đã ký
+  signedAt             DateTime? @map("signed_at")
+  createdAt            DateTime  @default(now()) @map("created_at")
+  updatedAt            DateTime  @updatedAt @map("updated_at")
+
+  stay   InpatientStay @relation(fields: [stayId], references: [id], onDelete: Cascade)
+  author User          @relation("DischargeSummaryAuthor", fields: [authorUserId], references: [id])
+
+  @@map("giay_ra_vien")
 }

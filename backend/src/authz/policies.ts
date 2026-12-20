@@ -45,27 +45,23 @@ export const ROLE_PERMISSIONS: Record<Role, ReadonlySet<AuthzAction>> = {
     'imaging_study:update_report',
     'storage_asset:read',
     'storage_asset:create',
-    'bed:manage',
-    'payment:confirm'
+    'bed:manage'
   ]),
-  ADMIN: new Set<AuthzAction>([
+  CASHIER: new Set<AuthzAction>([
     'appointment:read',
-    'appointment:create',
-    'appointment:update_status',
-    'appointment:cancel',
-    'medical_record:read',
-    'patient_history:read',
-    'doctor_schedule:manage',
-    'imaging_study:read',
-    'imaging_study:create',
-    'imaging_study:update_report',
-    'storage_asset:read',
-    'storage_asset:create',
-    'bed:manage',
     'payment:confirm',
-    'audit_log:read',
-    'admin:manage'
-  ])
+    'inpatient_billing:manage'
+  ]),
+  /**
+   * Quản trị hệ thống: tài khoản nhân viên, khoa, phòng, giường (hạ tầng) và danh mục thuốc, dịch vụ.
+   * Không tham gia nghiệp vụ khám chữa bệnh, không xem bệnh án, không thao tác nhập/chuyển/xuất giường.
+   */
+  ADMIN: new Set<AuthzAction>(['admin:manage']),
+  /**
+   * Giám đốc bệnh viện: bảng điều khiển, báo cáo số liệu tổng hợp, nhật ký hệ thống, xem và chỉnh lịch bác sĩ.
+   * Không xem chi tiết bệnh án, không sửa nghiệp vụ hằng ngày.
+   */
+  DIRECTOR: new Set<AuthzAction>(['report:read', 'audit_log:read', 'doctor_schedule:manage'])
 };
 
 export function hasRolePermission(role: Role, action: AuthzAction): boolean {
@@ -134,16 +130,29 @@ export function evaluatePolicy(
       return evaluateStorageAssetPolicy(subject, resource);
 
     case 'AUDIT_LOG':
-    case 'ADMIN_RESOURCE':
+    case 'REPORT': {
+      const allowed = subject.role === 'DIRECTOR';
       return {
-        allowed: subject.role === 'ADMIN',
-        policyId: subject.role === 'ADMIN' ? 'RBAC_ADMIN_ALLOW' : 'RBAC_ADMIN_ONLY',
-        reason:
-          subject.role === 'ADMIN'
-            ? 'Quản trị viên được phép truy cập'
-            : 'Chỉ Trưởng bệnh viện (ADMIN) mới có quyền thực hiện thao tác này',
-        requiresAudit: subject.role !== 'ADMIN'
+        allowed,
+        policyId: allowed ? 'RBAC_DIRECTOR_ALLOW' : 'RBAC_DIRECTOR_ONLY',
+        reason: allowed
+          ? 'Giám đốc bệnh viện được phép xem báo cáo và nhật ký'
+          : 'Chỉ Giám đốc bệnh viện (DIRECTOR) mới có quyền xem báo cáo và nhật ký hệ thống',
+        requiresAudit: !allowed
       };
+    }
+
+    case 'ADMIN_RESOURCE': {
+      const allowed = subject.role === 'ADMIN';
+      return {
+        allowed,
+        policyId: allowed ? 'RBAC_ADMIN_ALLOW' : 'RBAC_ADMIN_ONLY',
+        reason: allowed
+          ? 'Quản trị hệ thống được phép truy cập'
+          : 'Chỉ Quản trị hệ thống (ADMIN) mới có quyền thực hiện thao tác này',
+        requiresAudit: !allowed
+      };
+    }
 
     default:
       return {
@@ -209,7 +218,7 @@ function evaluateAppointmentPolicy(
   return {
     allowed: true,
     policyId: 'RBAC_STAFF_APPOINTMENT_ALLOW',
-    reason: 'Nhân viên y tế/quản trị được phép thao tác'
+    reason: 'Nhân viên y tế được phép thao tác'
   };
 }
 
@@ -289,10 +298,12 @@ function evaluateMedicalRecordPolicy(
     };
   }
 
+  // Giám đốc và Quản trị hệ thống không xem chi tiết bệnh án (chỉ xem số liệu tổng hợp).
   return {
-    allowed: true,
-    policyId: 'RBAC_ADMIN_RECORD_READ',
-    reason: 'Quản trị viên xem hồ sơ theo quyền hệ thống'
+    allowed: false,
+    policyId: 'RBAC_RECORD_CLINICAL_ONLY',
+    reason: 'Chỉ bác sĩ điều trị và chính bệnh nhân mới được xem chi tiết bệnh án',
+    requiresAudit: true
   };
 }
 
@@ -302,14 +313,6 @@ function evaluatePatientHistoryPolicy(
   resource: ResourceAttributes,
   context: AuthzContext
 ): AuthzDecision {
-  if (subject.role === 'ADMIN') {
-    return {
-      allowed: true,
-      policyId: 'RBAC_ADMIN_PATIENT_HISTORY_ALLOW',
-      reason: 'Quản trị viên được phép tra cứu lịch sử bệnh nhân'
-    };
-  }
-
   if (subject.role === 'DOCTOR') {
     if (resource.hasCareRelationship) {
       return {
@@ -351,11 +354,11 @@ function evaluateDoctorSchedulePolicy(
   subject: SubjectAttributes,
   resource: ResourceAttributes
 ): AuthzDecision {
-  if (subject.role === 'ADMIN') {
+  if (subject.role === 'DIRECTOR') {
     return {
       allowed: true,
-      policyId: 'RBAC_ADMIN_SCHEDULE_ALLOW',
-      reason: 'Quản trị viên được phép điều phối lịch trực'
+      policyId: 'RBAC_DIRECTOR_SCHEDULE_ALLOW',
+      reason: 'Giám đốc bệnh viện được phép xem và điều chỉnh lịch làm việc bác sĩ'
     };
   }
   if (subject.role === 'DOCTOR') {
@@ -418,7 +421,7 @@ function evaluateImagingStudyPolicy(
   return {
     allowed: true,
     policyId: 'RBAC_IMAGING_STAFF_ALLOW',
-    reason: 'Nhân viên y tế/quản trị được phép thao tác phim PACS',
+    reason: 'Nhân viên y tế được phép thao tác phim PACS',
     requiresAudit: action !== 'imaging_study:read'
   };
 }

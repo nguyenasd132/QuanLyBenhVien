@@ -165,7 +165,8 @@ describe('Zod schemas của /api/admin', () => {
       phone: '090 200-0001',
       doctorCode: 'bs-008',
       departmentId: UUID,
-      specialty: 'Nội tổng quát'
+      specialty: 'Nội tổng quát',
+      password: 'MatKhau#2026'
     };
     const d = createDoctorSchema.parse(base);
     expect(d.email).toBe('bs.an@antam.vn');
@@ -174,6 +175,8 @@ describe('Zod schemas của /api/admin', () => {
     expect(createDoctorSchema.safeParse({ ...base, phone: '12345' }).success).toBe(false);
     expect(createDoctorSchema.safeParse({ ...base, email: 'abc' }).success).toBe(false);
     expect(createDoctorSchema.safeParse({ ...base, password: '123' }).success).toBe(false);
+    // Không còn mật khẩu mặc định: tạo tài khoản nhân sự phải đặt mật khẩu
+    expect(createDoctorSchema.safeParse({ ...base, password: undefined }).success).toBe(false);
     expect(createDoctorSchema.safeParse({ ...base, password: 'x'.repeat(73) }).success).toBe(false);
   });
 

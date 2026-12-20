@@ -1,14 +1,17 @@
 import React, { useMemo } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
-import { Banknote, BedDouble, ClipboardCheck, ClipboardList, Lock } from 'lucide-react';
-import { AppShell, type NavItem } from '@/components/layout';
+import { BedDouble, ClipboardCheck, ClipboardList, HeartPulse, Lock, Pill, ShieldCheck } from 'lucide-react';
+import { AppShell, type NavItem, type QuickSearchProvider } from '@/components/layout';
+import { nurseApi } from '@/lib/api';
 import { useAuth } from '@/contexts/AuthContext';
 import { getRoleGroupMeta, useRbac } from '@/lib/rbac';
 import { Card, CardContent } from '@/components/ui';
 import { NurseReceptionPage } from './NurseReceptionPage';
-import { NurseCashierPage } from './NurseCashierPage';
+import { NursePharmacyPage } from './NursePharmacyPage';
 import { NurseBedsPage } from './NurseBedsPage';
 import { NurseOrdersPage } from './NurseOrdersPage';
+import { NurseBhytPage } from './NurseBhytPage';
+import { NurseCarePage } from './NurseCarePage';
 
 const NoNurseModulesView: React.FC<{ roleLabel: string }> = ({ roleLabel }) => (
   <div className="max-w-lg mx-auto py-12">
@@ -50,6 +53,12 @@ export const NurseRoutes: React.FC = () => {
         icon: <ClipboardCheck className="h-5 w-5" />,
         end: true,
       });
+      items.push({
+        to: '/nurse/bhyt',
+        label: 'Đối tượng & tuyến BHYT',
+        shortLabel: 'Tuyến BHYT',
+        icon: <ShieldCheck className="h-5 w-5" />,
+      });
     }
     if (canOrders) {
       items.push({
@@ -61,10 +70,18 @@ export const NurseRoutes: React.FC = () => {
     }
     if (canCashier) {
       items.push({
-        to: '/nurse/cashier',
-        label: 'Thu ngân & Phát thuốc',
-        shortLabel: 'Thu ngân',
-        icon: <Banknote className="h-5 w-5" />,
+        to: '/nurse/pharmacy',
+        label: 'Phát thuốc (Quầy dược)',
+        shortLabel: 'Phát thuốc',
+        icon: <Pill className="h-5 w-5" />,
+      });
+    }
+    if (canOrders || canBeds) {
+      items.push({
+        to: '/nurse/care',
+        label: 'Chăm sóc nội trú & bàn giao ca',
+        shortLabel: 'Chăm sóc',
+        icon: <HeartPulse className="h-5 w-5" />,
       });
     }
     if (canBeds) {
@@ -79,6 +96,32 @@ export const NurseRoutes: React.FC = () => {
   }, [canReception, canOrders, canCashier, canBeds]);
 
   const fallbackPath = nurseNavItems[0]?.to || null;
+
+  /** Ctrl + K: tìm người bệnh, mở danh sách tiếp nhận (hoặc y lệnh) đã lọc theo người đó */
+  const quickSearch = useMemo<QuickSearchProvider | undefined>(() => {
+    if (!canReception && !canOrders) return undefined;
+    return {
+      label: 'Người bệnh',
+      placeholder: 'Tìm người bệnh: tên, mã BN, SĐT, CCCD...',
+      search: async (q) => {
+        const patients = await nurseApi.getPatients(q);
+        return patients.slice(0, 12).map((p) => ({
+          id: p.id,
+          title: p.fullName,
+          subtitle: [p.patientCode, p.phone, p.dateOfBirth?.slice(0, 10).split('-').reverse().join('/')]
+            .filter(Boolean)
+            .join(' · '),
+          tags: [
+            ...(p.allergies?.length ? [{ label: 'Có dị ứng', tone: 'rose' as const }] : []),
+            ...(p.insuranceNumber ? [{ label: 'BHYT', tone: 'blue' as const }] : []),
+          ],
+          to: canReception
+            ? `/nurse?search=${encodeURIComponent(p.patientCode)}`
+            : `/nurse/orders?search=${encodeURIComponent(p.fullName)}`,
+        }));
+      },
+    };
+  }, [canReception, canOrders]);
 
   const sidebarFooter = (
     <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs space-y-1">
@@ -99,6 +142,7 @@ export const NurseRoutes: React.FC = () => {
       portalSubtitle="Bệnh viện Đa khoa An Tâm"
       navItems={nurseNavItems}
       sidebarFooter={sidebarFooter}
+      quickSearch={quickSearch}
     >
       {nurseNavItems.length === 0 ? (
         <NoNurseModulesView roleLabel={roleMeta.label} />
@@ -116,8 +160,10 @@ export const NurseRoutes: React.FC = () => {
               )
             }
           />
+          {canReception && <Route path="bhyt" element={<NurseBhytPage />} />}
           {canOrders && <Route path="orders" element={<NurseOrdersPage />} />}
-          {canCashier && <Route path="cashier" element={<NurseCashierPage />} />}
+          {(canOrders || canBeds) && <Route path="care" element={<NurseCarePage />} />}
+          {canCashier && <Route path="pharmacy" element={<NursePharmacyPage />} />}
           {canBeds && <Route path="beds" element={<NurseBedsPage />} />}
           <Route
             path="*"

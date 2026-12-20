@@ -3,6 +3,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import app from '../src/app';
 import { prisma } from '../src/config/prisma';
 import { signAuthToken } from '../src/middleware/auth';
+import { uniquePhone } from './helpers/unique-phone';
+
+const PHONE_0909401401 = uniquePhone();
+const PHONE_0909402402 = uniquePhone();
+const PHONE_0909403403 = uniquePhone();
 
 /**
  * BỘ KIỂM THỬ TOÀN DIỆN TV4 (TV4-01 → TV4-07):
@@ -24,6 +29,7 @@ describe('BỘ KIỂM THỬ TOÀN DIỆN TV4 (TV4-01 → TV4-07)', () => {
 
   let nurseUserId = '';
   let nurseToken = '';
+  let cashierToken = '';
   let doctorUserId = '';
   let doctorId = '';
   let doctorToken = '';
@@ -75,6 +81,13 @@ describe('BỘ KIỂM THỬ TOÀN DIỆN TV4 (TV4-01 → TV4-07)', () => {
       role: 'NURSE'
     });
 
+    const cashierLogin = await request(app).post('/api/auth/login').send({
+      email: 'thungan.lan@antam.vn',
+      password: '123456'
+    });
+    expect(cashierLogin.status).toBe(200);
+    cashierToken = cashierLogin.body.data.token;
+
     const doctor = await prisma.doctor.findFirstOrThrow({
       include: { user: true, department: true }
     });
@@ -87,12 +100,12 @@ describe('BỘ KIỂM THỬ TOÀN DIỆN TV4 (TV4-01 → TV4-07)', () => {
     });
 
     const adminUser = await prisma.user.findFirstOrThrow({
-      where: { role: 'ADMIN' }
+      where: { role: 'DIRECTOR' }
     });
     adminToken = signAuthToken({
       userId: adminUser.id,
       email: adminUser.email,
-      role: 'ADMIN'
+      role: 'DIRECTOR'
     });
 
     const vitC = await prisma.medicine.findFirstOrThrow({
@@ -133,7 +146,7 @@ describe('BỘ KIỂM THỬ TOÀN DIỆN TV4 (TV4-01 → TV4-07)', () => {
         email: `tv4.patient.a.${STAMP}@antam.vn`,
         password: 'Password123!',
         fullName: `BN TV4 Test A ${String(STAMP).slice(-4)}`,
-        phone: '0909401401'
+        phone: PHONE_0909401401
       });
     expect(regA.status).toBe(201);
     patientAToken = regA.body.data.token;
@@ -147,7 +160,7 @@ describe('BỘ KIỂM THỬ TOÀN DIỆN TV4 (TV4-01 → TV4-07)', () => {
         email: `tv4.patient.b.${STAMP}@antam.vn`,
         password: 'Password123!',
         fullName: `BN TV4 Test B ${String(STAMP).slice(-4)}`,
-        phone: '0909402402'
+        phone: PHONE_0909402402
       });
     expect(regB.status).toBe(201);
     patientBUserId = regB.body.data.user.id;
@@ -243,7 +256,7 @@ describe('BỘ KIỂM THỬ TOÀN DIỆN TV4 (TV4-01 → TV4-07)', () => {
 
     it('2. Truy vấn danh sách Hóa đơn thu ngân, Đơn thuốc quầy dược và Sơ đồ 200 giường theo khoa', async () => {
       const [payRes, rxRes, bedsRes] = await Promise.all([
-        request(app).get('/api/nurse/payments?status=PENDING').set(auth(nurseToken)),
+        request(app).get('/api/cashier/payments?status=PENDING').set(auth(cashierToken)),
         request(app).get('/api/nurse/prescriptions').set(auth(nurseToken)),
         request(app).get('/api/nurse/beds').set(auth(nurseToken))
       ]);
@@ -322,7 +335,7 @@ describe('BỘ KIỂM THỬ TOÀN DIỆN TV4 (TV4-01 → TV4-07)', () => {
           .send({
             newPatient: {
               fullName: `BN WalkIn Mới ${String(STAMP).slice(-4)}`,
-              phone: '0909403403',
+              phone: PHONE_0909403403,
               gender: 'FEMALE',
               dateOfBirth: '1992-06-15'
             },
@@ -498,8 +511,8 @@ describe('BỘ KIỂM THỬ TOÀN DIỆN TV4 (TV4-01 → TV4-07)', () => {
     it('3. Thu ngân Điều dưỡng từ chối thanh toán QR chưa nhận được tiền -> hoàn trạng thái UNPAID, sau đó xác nhận thanh toán nguyên tử', async () => {
       // Từ chối giao dịch QR lần 1
       const rejectRes = await request(app)
-        .post(`/api/nurse/payments/${rxInvoiceId}/reject`)
-        .set(auth(nurseToken))
+        .post(`/api/cashier/payments/${rxInvoiceId}/reject`)
+        .set(auth(cashierToken))
         .send({ reason: 'Chưa nhận được tiền chuyển khoản' });
 
       expect(rejectRes.status).toBe(200);
@@ -519,8 +532,8 @@ describe('BỘ KIỂM THỬ TOÀN DIỆN TV4 (TV4-01 → TV4-07)', () => {
 
       // Thu ngân xác nhận nguyên tử cả hóa đơn thuốc (QR) và hóa đơn viện phí (Tiền mặt tại quầy)
       const confirmRx = await request(app)
-        .post(`/api/nurse/payments/${rxInvoiceId}/confirm`)
-        .set(auth(nurseToken))
+        .post(`/api/cashier/payments/${rxInvoiceId}/confirm`)
+        .set(auth(cashierToken))
         .send({ method: 'QR_TRANSFER', notes: 'Đã đối soát sao kê VietQR' });
 
       expect(confirmRx.status).toBe(200);
@@ -532,8 +545,8 @@ describe('BỘ KIỂM THỬ TOÀN DIỆN TV4 (TV4-01 → TV4-07)', () => {
       expect(unlockedRx.status).toBe('PAID');
 
       const confirmHosp = await request(app)
-        .post(`/api/nurse/payments/${hospitalInvoiceId}/confirm`)
-        .set(auth(nurseToken))
+        .post(`/api/cashier/payments/${hospitalInvoiceId}/confirm`)
+        .set(auth(cashierToken))
         .send({ method: 'COUNTER_CASH', notes: 'Đã thu tiền mặt viện phí tại quầy' });
 
       expect(confirmHosp.status).toBe(200);
@@ -541,8 +554,8 @@ describe('BỘ KIỂM THỬ TOÀN DIỆN TV4 (TV4-01 → TV4-07)', () => {
 
       // Chặn xác nhận trùng hóa đơn đã PAID (409)
       const dupConfirm = await request(app)
-        .post(`/api/nurse/payments/${rxInvoiceId}/confirm`)
-        .set(auth(nurseToken))
+        .post(`/api/cashier/payments/${rxInvoiceId}/confirm`)
+        .set(auth(cashierToken))
         .send({ method: 'QR_TRANSFER' });
       expect(dupConfirm.status).toBe(409);
     });
@@ -649,7 +662,7 @@ describe('BỘ KIỂM THỬ TOÀN DIỆN TV4 (TV4-01 → TV4-07)', () => {
           request(app)
             .get(`/api/nurse/appointments?date=${TEST_DATE}`)
             .set(auth(nurseToken)),
-          request(app).get('/api/nurse/payments?status=PAID').set(auth(nurseToken)),
+          request(app).get('/api/cashier/payments?status=PAID').set(auth(cashierToken)),
           request(app).get('/api/nurse/prescriptions?status=DISPENSED').set(auth(nurseToken)),
           request(app).get('/api/nurse/beds').set(auth(nurseToken)),
           request(app).get('/api/patient/invoices').set(auth(patientAToken)),
@@ -672,8 +685,11 @@ describe('BỘ KIỂM THỬ TOÀN DIỆN TV4 (TV4-01 → TV4-07)', () => {
       expect(bedsRes.body.data.summary.total).toBeGreaterThanOrEqual(200);
 
       expect(patientInvsRes.status).toBe(200);
+      // Phiếu tạm ứng / quyết toán nội trú (sinh ra khi xếp giường ở TV4-05) thu riêng tại quầy thu ngân
       expect(
-        patientInvsRes.body.data.every((i: { status: string }) => i.status === 'PAID')
+        patientInvsRes.body.data
+          .filter((i: { invoiceType: string }) => !i.invoiceType.startsWith('INPATIENT_'))
+          .every((i: { status: string }) => i.status === 'PAID')
       ).toBe(true);
 
       expect(patientPaysRes.status).toBe(200);
@@ -682,9 +698,9 @@ describe('BỘ KIỂM THỬ TOÀN DIỆN TV4 (TV4-01 → TV4-07)', () => {
       ).toBe(true);
     });
 
-    it('2. Kiểm chứng đồng bộ số liệu lên Dashboard Trưởng bệnh viện (TV5 GET /api/admin/dashboard)', async () => {
+    it('2. Kiểm chứng đồng bộ số liệu lên Dashboard Giám đốc bệnh viện (TV5 GET /api/director/dashboard)', async () => {
       const dashRes = await request(app)
-        .get(`/api/admin/dashboard?date=${TEST_DATE}`)
+        .get(`/api/director/dashboard?date=${TEST_DATE}`)
         .set(auth(adminToken));
 
       expect(dashRes.status).toBe(200);

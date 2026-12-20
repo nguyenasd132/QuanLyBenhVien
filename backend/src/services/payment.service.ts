@@ -15,7 +15,9 @@ import {
   PrescriptionItemJson
 } from '../types';
 import { generateHospitalCode } from '../utils/codes';
+import { onInvoicePaid, PaidFollowUp, runPaidFollowUp } from './billing.service';
 import { badRequest, conflict, forbidden, notFound } from '../utils/errors';
+import { asJsonArray } from '../utils/json';
 
 // ---------------------------------------------------------------------------
 // 1. DTO Interfaces (Theo đặc tả backend/API_CONTRACT.md)
@@ -29,6 +31,10 @@ export interface InvoiceItemDto {
   quantity: number;
   unitPrice: number;
   lineTotal: number;
+  bhytCovered: boolean;
+  bhytUnitPrice: number | null;
+  bhytPayAmount: number;
+  labOrderId: string | null;
 }
 
 export interface PaymentDto {
@@ -62,12 +68,25 @@ export interface InvoiceDto {
   invoiceType: InvoiceType;
   subtotal: number;
   insuranceDiscount: number;
+  depositApplied: number;
+  inpatientStayId: string | null;
   totalAmount: number;
   status: InvoiceStatus;
   paidAt: string | null;
   createdAt: string;
   items: InvoiceItemDto[];
   payments: PaymentDto[];
+  /** Ghi chú khi thu ngân lập phiếu tại quầy */
+  notes: string | null;
+  /** Hủy / hoàn phí */
+  cancelledAt: string | null;
+  cancelReason: string | null;
+  /** Người hủy/hoàn (đối soát kết ca theo thu ngân) */
+  cancelledByUserId: string | null;
+  approvedBy: string | null;
+  refundAmount: number;
+  refundMethod: PaymentMethod | null;
+  refundedAt: string | null;
 }
 
 export interface QrInfoDto {
@@ -142,24 +161,41 @@ export interface PrescriptionDto {
 // 2. Zod Schemas
 // ---------------------------------------------------------------------------
 
+export const INVOICE_TYPES = [
+  'HOSPITAL_FEE',
+  'PRESCRIPTION',
+  'CLS_SERVICE',
+  'INPATIENT_DEPOSIT',
+  'INPATIENT_SETTLEMENT',
+  'SERVICE_FEE'
+] as const;
+
+export const INVOICE_TYPE_LABELS: Record<InvoiceType, string> = {
+  HOSPITAL_FEE: 'viện phí',
+  PRESCRIPTION: 'đơn thuốc',
+  CLS_SERVICE: 'dịch vụ cận lâm sàng',
+  INPATIENT_DEPOSIT: 'tạm ứng nội trú',
+  INPATIENT_SETTLEMENT: 'quyết toán ra viện',
+  SERVICE_FEE: 'dịch vụ thu tại quầy'
+};
+
 export const listPatientInvoicesQuerySchema = z.object({
-  type: z.enum(['HOSPITAL_FEE', 'PRESCRIPTION']).optional(),
+  type: z.enum(INVOICE_TYPES).optional(),
   status: z.enum(['UNPAID', 'PENDING_VERIFICATION', 'PAID', 'CANCELLED']).optional()
 });
 
 export const createPatientPaymentSchema = z.object({
   invoiceId: z
-    .string({ required_error: 'Vui lòng chọn hóa đơn cần thanh toán' })
+    .string({ error: 'Vui lòng chọn hóa đơn cần thanh toán' })
     .trim()
     .min(1, 'Thiếu mã hóa đơn'),
-  method: z.enum(['QR_TRANSFER', 'COUNTER_CASH'], {
-    required_error: 'Vui lòng chọn phương thức thanh toán'
-  }),
+  method: z.enum(['QR_TRANSFER', 'COUNTER_CASH'], { error: 'Vui lòng chọn phương thức thanh toán' }),
   notes: z.string().trim().max(500, 'Ghi chú tối đa 500 ký tự').optional()
 });
 
 export const listNursePaymentsQuerySchema = z.object({
   status: z.string().trim().optional(),
+  type: z.enum(INVOICE_TYPES).optional(),
   search: z.string().trim().optional()
 });
 
@@ -207,7 +243,8 @@ export const INVOICE_DETAIL_INCLUDE = {
         include: {
           user: { select: { fullName: true } }
         }
-      }
+      },
+      confirmedByUser: { select: { fullName: true } }
     }
   }
 } satisfies Prisma.InvoiceInclude;
@@ -245,9 +282,6 @@ export type PrescriptionWithDetails = Prisma.PrescriptionGetPayload<{
   include: typeof PRESCRIPTION_DETAIL_INCLUDE;
 }>;
 
-function asJsonArray<T>(value: Prisma.JsonValue | null | undefined): T[] {
-  return Array.isArray(value) ? (value as unknown as T[]) : [];
-}
 
 /** Tạo thông tin QR mô phỏng Vietcombank theo chuẩn API_CONTRACT. */
 export function buildQrInfoForInvoice(invoice: {
@@ -279,10 +313,20 @@ export function mapInvoiceToDto(inv: InvoiceWithDetails): InvoiceDto {
     invoiceType: inv.invoiceType,
     subtotal: inv.subtotal,
     insuranceDiscount: inv.insuranceDiscount,
+    depositApplied: inv.depositApplied,
+    inpatientStayId: inv.inpatientStayId,
     totalAmount: inv.totalAmount,
     status: inv.status,
     paidAt: inv.paidAt ? inv.paidAt.toISOString() : null,
     createdAt: inv.createdAt.toISOString(),
+    notes: inv.notes ?? null,
+    cancelledAt: inv.cancelledAt ? inv.cancelledAt.toISOString() : null,
+    cancelReason: inv.cancelReason ?? null,
+    cancelledByUserId: inv.cancelledByUserId ?? null,
+    approvedBy: inv.approvedBy ?? null,
+    refundAmount: inv.refundAmount ?? 0,
+    refundMethod: inv.refundMethod ?? null,
+    refundedAt: inv.refundedAt ? inv.refundedAt.toISOString() : null,
     items: rawItems.map((item, idx) => ({
       id: item.id || `${inv.id}-item-${idx + 1}`,
       serviceId: item.serviceId ?? null,
@@ -290,7 +334,11 @@ export function mapInvoiceToDto(inv: InvoiceWithDetails): InvoiceDto {
       description: item.description,
       quantity: Number(item.quantity ?? 1),
       unitPrice: Number(item.unitPrice ?? 0),
-      lineTotal: Number(item.lineTotal ?? 0)
+      lineTotal: Number(item.lineTotal ?? 0),
+      bhytCovered: item.bhytCovered === true,
+      bhytUnitPrice: typeof item.bhytUnitPrice === 'number' ? item.bhytUnitPrice : null,
+      bhytPayAmount: Number(item.bhytPayAmount ?? 0),
+      labOrderId: item.labOrderId ?? null
     })),
     payments: inv.payments.map((p) => ({
       id: p.id,
@@ -304,7 +352,8 @@ export function mapInvoiceToDto(inv: InvoiceWithDetails): InvoiceDto {
       method: p.method,
       status: p.status,
       qrReference: p.qrReference,
-      confirmedByNurseName: p.confirmedByNurse?.user.fullName ?? null,
+      confirmedByNurseName:
+        p.confirmedByNurse?.user.fullName ?? p.confirmedByUser?.fullName ?? null,
       confirmedAt: p.confirmedAt ? p.confirmedAt.toISOString() : null,
       notes: p.notes,
       createdAt: p.createdAt.toISOString()
@@ -427,7 +476,8 @@ export async function listPatientPayments(patientUserId: string): Promise<Paymen
       invoice: { select: { invoiceCode: true } },
       confirmedByNurse: {
         include: { user: { select: { fullName: true } } }
-      }
+      },
+      confirmedByUser: { select: { fullName: true } }
     },
     orderBy: { createdAt: 'desc' }
   });
@@ -444,7 +494,7 @@ export async function listPatientPayments(patientUserId: string): Promise<Paymen
     method: p.method,
     status: p.status,
     qrReference: p.qrReference,
-    confirmedByNurseName: p.confirmedByNurse?.user.fullName ?? null,
+    confirmedByNurseName: p.confirmedByNurse?.user.fullName ?? p.confirmedByUser?.fullName ?? null,
     confirmedAt: p.confirmedAt ? p.confirmedAt.toISOString() : null,
     notes: p.notes,
     createdAt: p.createdAt.toISOString()
@@ -583,8 +633,9 @@ export async function confirmPatientVietQrInstant(
   invoiceId: string
 ): Promise<{ invoice: InvoiceDto; payment: PaymentDto; eInvoice: EInvoiceDto }> {
   const patient = await getPatientByUserId(patientUserId);
+  let followUp: PaidFollowUp = {};
 
-  return prisma.$transaction(async (tx) => {
+  const out = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM hoa_don WHERE id = ${invoiceId} FOR UPDATE`;
 
     const invoice = await tx.invoice.findFirst({
@@ -651,6 +702,8 @@ export async function confirmPatientVietQrInstant(
       data: { status: 'PAID', paidAt: now }
     });
 
+    followUp = await onInvoicePaid(tx, invoice.id);
+
     if (invoice.prescriptionId) {
       await tx.prescription.updateMany({
         where: { id: invoice.prescriptionId, status: 'PENDING_PAYMENT' },
@@ -707,6 +760,8 @@ export async function confirmPatientVietQrInstant(
       eInvoice: buildEInvoiceDto(refreshed, 'QR_TRANSFER')
     };
   });
+  runPaidFollowUp(followUp);
+  return out;
 }
 
 /** Xuất dữ liệu Hóa đơn điện tử cho hóa đơn ĐÃ THANH TOÁN của bệnh nhân. */
@@ -737,10 +792,10 @@ export async function getPatientEInvoice(
 }
 
 // ---------------------------------------------------------------------------
-// 5. Nghiệp vụ Thu ngân & Cấp phát thuốc phía Điều dưỡng (TV4-04 & TV4-05)
+// 5. Nghiệp vụ Thu ngân (vai trò CASHIER) & Cấp phát thuốc phía Điều dưỡng
 // ---------------------------------------------------------------------------
 
-/** Danh sách hóa đơn tại quầy Thu ngân Điều dưỡng. */
+/** Danh sách hóa đơn tại quầy Thu ngân (lọc theo trạng thái, loại hóa đơn, từ khóa). */
 export async function listNursePayments(query: ListNursePaymentsQuery): Promise<InvoiceDto[]> {
   const where: Prisma.InvoiceWhereInput = {};
 
@@ -758,6 +813,10 @@ export async function listNursePayments(query: ListNursePaymentsQuery): Promise<
     } else {
       throw badRequest(`Trạng thái hóa đơn không hợp lệ: ${query.status}`);
     }
+  }
+
+  if (query.type) {
+    where.invoiceType = query.type;
   }
 
   const search = query.search?.trim();
@@ -788,17 +847,18 @@ export async function listNursePayments(query: ListNursePaymentsQuery): Promise<
  * - Nếu là hóa đơn thuốc (có prescriptionId) thì mở khóa luôn Prescription -> PAID để quầy dược cấp phát
  * - Ghi nhận thông báo cho bệnh nhân và nhật ký hệ thống (AuditLog)
  */
-export async function confirmNursePayment(
-  nurseUserId: string,
+export async function confirmCashierPayment(
+  cashierUserId: string,
   idOrPaymentId: string,
   input: ConfirmPaymentInput = {}
 ): Promise<{ invoice: InvoiceDto; payment: PaymentDto }> {
+  // Điều dưỡng cũ (dữ liệu trước khi tách vai trò) vẫn được ghi vào confirmedByNurseId
   const nurse = await prisma.nurse.findUnique({
-    where: { userId: nurseUserId },
+    where: { userId: cashierUserId },
     select: { id: true }
   });
 
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     // Cho phép truyền invoiceId hoặc paymentId trên URL
     let targetInvoiceId = idOrPaymentId;
     let specificPaymentId: string | null = null;
@@ -857,6 +917,7 @@ export async function confirmNursePayment(
           status: 'CONFIRMED',
           method: input.method ?? pendingPayment.method,
           confirmedByNurseId: nurse?.id ?? null,
+          confirmedByUserId: cashierUserId,
           confirmedAt: now,
           notes: input.notes ?? pendingPayment.notes
         }
@@ -872,6 +933,7 @@ export async function confirmNursePayment(
           method: input.method ?? 'COUNTER_CASH',
           status: 'CONFIRMED',
           confirmedByNurseId: nurse?.id ?? null,
+          confirmedByUserId: cashierUserId,
           confirmedAt: now,
           notes: input.notes ?? 'Thu tiền trực tiếp tại quầy thu ngân'
         }
@@ -901,16 +963,18 @@ export async function confirmNursePayment(
       });
     }
 
+    const followUp = await onInvoicePaid(tx, invoice.id);
+
     // Gửi thông báo cho bệnh nhân
     await tx.notification.create({
       data: {
         userId: invoice.patient.user.id,
         title: `Thanh toán thành công • ${invoice.invoiceCode}`,
-        message: `Hóa đơn ${
-          invoice.invoiceType === 'PRESCRIPTION' ? 'đơn thuốc' : 'viện phí'
-        } (${invoice.totalAmount.toLocaleString('vi-VN')}đ) đã được thu ngân xác nhận.${
+        message: `Hóa đơn ${INVOICE_TYPE_LABELS[invoice.invoiceType]} (${invoice.totalAmount.toLocaleString(
+          'vi-VN'
+        )}đ) đã được thu ngân xác nhận.${
           invoice.prescriptionId ? ' Bạn có thể nhận thuốc tại quầy dược.' : ''
-        }`,
+        }${invoice.invoiceType === 'CLS_SERVICE' ? ' Mời bạn đến khoa cận lâm sàng để thực hiện.' : ''}`,
         type: 'PAYMENT',
         payload: {
           invoiceId: invoice.id,
@@ -923,7 +987,7 @@ export async function confirmNursePayment(
 
     await tx.auditLog.create({
       data: {
-        actorUserId: nurseUserId,
+        actorUserId: cashierUserId,
         action: 'CONFIRM_PAYMENT',
         entityType: 'Invoice',
         entityId: invoice.id,
@@ -946,23 +1010,30 @@ export async function confirmNursePayment(
 
     return {
       invoice: mappedInvoice,
-      payment: mappedPayment
+      payment: mappedPayment,
+      followUp
     };
   });
+
+  runPaidFollowUp(result.followUp);
+  return { invoice: result.invoice, payment: result.payment };
 }
+
+/** Giữ tên cũ cho mã gọi trước khi tách vai trò Thu ngân. */
+export const confirmNursePayment = confirmCashierPayment;
 
 /**
  * Thu ngân từ chối yêu cầu xác nhận thanh toán QR chưa hợp lệ:
  * - Chuyển giao dịch PENDING sang REJECTED
  * - Trả hóa đơn về lại trạng thái UNPAID để bệnh nhân thanh toán lại
  */
-export async function rejectNursePayment(
-  nurseUserId: string,
+export async function rejectCashierPayment(
+  cashierUserId: string,
   idOrPaymentId: string,
   input: RejectPaymentInput = {}
 ): Promise<{ invoice: InvoiceDto; payment?: PaymentDto }> {
   const nurse = await prisma.nurse.findUnique({
-    where: { userId: nurseUserId },
+    where: { userId: cashierUserId },
     select: { id: true }
   });
 
@@ -1015,6 +1086,7 @@ export async function rejectNursePayment(
         data: {
           status: 'REJECTED',
           confirmedByNurseId: nurse?.id ?? null,
+          confirmedByUserId: cashierUserId,
           confirmedAt: now,
           notes: reasonText
         }
@@ -1059,6 +1131,8 @@ export async function rejectNursePayment(
     };
   });
 }
+
+export const rejectNursePayment = rejectCashierPayment;
 
 /** Danh sách đơn thuốc tại quầy Dược Điều dưỡng. */
 export async function listNursePrescriptions(

@@ -10,6 +10,11 @@ All protected routes require:
 Authorization: Bearer <jwt_token>
 ```
 
+### Sessions
+- JWT lifetime defaults to `8h` (`JWT_EXPIRES_IN`). Tokens carry `tv` (= `User.tokenVersion`).
+- `POST /api/auth/logout` increments `tokenVersion`, revoking every token of that account; changing the password does the same and `PATCH /api/auth/profile` then returns a fresh `token`. Deactivated accounts are rejected immediately.
+- With `NODE_ENV=production`, a missing/default/short (< 32 chars) `JWT_SECRET` is replaced by a random per-process secret (warning logged).
+
 ### Standard Success Envelope
 ```json
 {
@@ -43,6 +48,10 @@ Authorization: Bearer <jwt_token>
 - `VALIDATION_ERROR` (400): Zod schema validation failure
 - `CONFLICT` (409): Duplicate booking, full session, bed occupied, invalid state transition
 - `ALLERGY_CONFLICT` / `INSUFFICIENT_STOCK` (400/409)
+- `TOO_MANY_ATTEMPTS` (429): Too many failed logins / OTP attempts. Header `Retry-After` (seconds). Limits (in-memory, per backend process): 5 wrong passwords per email / 15 min → 15-min lock; 20 failures per IP / 15 min; 5 OTP requests per phone / 15 min; 10 wrong OTPs per phone / 15 min
+- `DUPLICATE_BOOKING` (409): Patient already has an appointment with the same doctor in the same session, or a not-yet-finished one (`BOOKED`/`CHECKED_IN`/`IN_PROGRESS`) in the other session of the same day (applies to online booking, reschedule, walk-in and doctor follow-up)
+- `PATIENT_ALREADY_EXISTS` (409): Walk-in "new patient" matches an existing patient by CCCD, BHYT card number (case-insensitive) or phone + full name. `details = { patientId, patientCode, fullName, matchedBy }`
+- `CLS_UNPAID` (409): Lab/imaging (CLS) order has not been paid yet; results cannot be entered or received until its `CLS_SERVICE` invoice is `PAID`
 - `INTERNAL_ERROR` (500)
 
 ### Critical Domain Rules
@@ -56,12 +65,18 @@ Authorization: Bearer <jwt_token>
    - A patient cannot hold two active (`status <> 'CANCELLED'`) appointments for the same `(doctorId, date, session)`.
    - `estimatedTime` is computed from session start + `(queueNumber - 1) * avgMinutesPerPatient` formatted as `"HH:mm"`.
 
+3. **Cashier role (`CASHIER`)**: payment confirmation/rejection and inpatient deposits/settlement belong to the cashier portal (`/api/cashier`). Nurses no longer have `payment:confirm`; they keep dispensing (`/api/nurse/prescriptions`).
+4. **Prepaid CLS**: when a doctor dispatches lab/imaging orders, the system immediately creates one `CLS_SERVICE` invoice (`UNPAID`) for the new orders and notifies the patient. Technicians cannot submit results (`409 CLS_UNPAID`) until it is paid. Publishing the medical record no longer bills CLS items already invoiced. If the patient has an active inpatient stay, the CLS invoice is linked to the stay and may be settled at discharge instead.
+5. **Per-line BHYT**: `Medicine` and `Service` carry `bhytCovered` and `bhytPrice` (BHYT reference price). For each invoice line: `bhytPayAmount = round(min(unitPrice, bhytPrice ?? unitPrice) × quantity × rate / 100)` when `bhytCovered`, otherwise 0. The consultation fee is capped at 42,100đ (Thông tư 22/2023, hạng I). `insuranceDiscount` is the sum of line amounts.
+6. **BHYT card validity**: `Patient.insuranceValidFrom` / `insuranceValidTo` replace the old hardcoded 01/01–31/12 window. Expired or not-yet-valid cards give coverage 0. Cards without dates are accepted with `expiryUnknown: true`.
+7. **Inpatient billing**: admitting to a bed opens an `InpatientStay` (`NT-…`) and an `INPATIENT_DEPOSIT` invoice (`TU-…`, max(1,000,000đ, 3 days × bed rate)). Bed days = discharge date − admission date (Vietnam time, Thông tư 39/2018 & Công văn 3385/BYT-KH-TC); a same-day stay counts as 1 day. Discharge creates an `INPATIENT_SETTLEMENT` invoice (`QT-…`) that merges bed days (BHYT bed rate from `Room.bhytBedDailyRate`) and unpaid stay-linked CLS invoices, subtracts paid deposits (`depositApplied`) and records any refund (`refundStatus = PENDING`) for the cashier.
+
 ---
 
 ## 2. Shared TypeScript Interfaces
 
 ```ts
-export type Role = 'PATIENT' | 'DOCTOR' | 'NURSE' | 'ADMIN';
+export type Role = 'PATIENT' | 'DOCTOR' | 'NURSE' | 'ADMIN' | 'CASHIER' | 'DIRECTOR';
 export type Gender = 'MALE' | 'FEMALE' | 'OTHER';
 export type SessionType = 'MORNING' | 'AFTERNOON';
 export type BookingType = 'ONLINE' | 'WALK_IN' | 'FOLLOW_UP';
@@ -880,15 +895,12 @@ export interface AdminDashboardDto {
 | `POST` | `/api/nurse/appointments/walk-in` | Register walk-in appointment issuing next STT + optional priority flag (accepts flat patient fields or `newPatient` object) |
 | `GET` | `/api/nurse/procedures` | List triage/nursing procedures (`?appointmentId=&date=`) |
 | `POST` | `/api/nurse/procedures` | Save/upsert triage vitals JSONB & procedure checklist JSONB |
-| `GET` | `/api/nurse/payments` | List invoices & payments (`?status=PENDING\|UNPAID\|PENDING_VERIFICATION\|PAID&search=`) |
-| `POST` | `/api/nurse/payments/:id/confirm` | Atomic payment confirmation (`:id` accepts `invoiceId` or `paymentId`) |
-| `POST` | `/api/nurse/payments/:id/reject` | Reject pending QR payment (`:id` accepts `invoiceId` or `paymentId`) |
 | `GET` | `/api/nurse/prescriptions` | List prescriptions for dispensing (`?status=PAID\|DISPENSED\|PENDING_PAYMENT&search=`) |
 | `POST` | `/api/nurse/prescriptions/:id/dispense` | Dispense PAID prescription & decrement medicine stock |
 | `GET` | `/api/nurse/beds` | List beds & occupancy stats (`?departmentId=&status=&search=`) |
-| `POST` | `/api/nurse/beds/:id/admit` | Admit patient (`{ patientId, notes? }`) |
+| `POST` | `/api/nurse/beds/:id/admit` | Admit patient (`{ patientId, notes? }`); opens an inpatient stay + deposit invoice |
 | `POST` | `/api/nurse/beds/:id/transfer` | Transfer patient to another available bed (`{ targetBedId, notes? }`) |
-| `POST` | `/api/nurse/beds/:id/discharge` | Discharge patient (`{ notes? }`) |
+| `POST` | `/api/nurse/beds/:id/discharge` | Discharge patient (`{ notes? }`); creates the settlement invoice and refund |
 | `PATCH` | `/api/nurse/beds/:id/status` | Set bed to `AVAILABLE` or `MAINTENANCE` (`{ status, notes? }`) |
 
 **`GET /api/nurse/beds`**
@@ -906,24 +918,48 @@ export interface AdminDashboardDto {
 
 ---
 
-### 3.7 Admin / Hospital Director Portal (`/api/admin`, Role: `ADMIN`)
+### 3.6b Cashier Portal (`/api/cashier`, Role: `CASHIER`)
+
+> Payment endpoints moved here from `/api/nurse/payments` (removed).
 
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/api/admin/dashboard` | KPIs, 7-day visits comparison, on-duty doctors, today appointments, bed occupancy, revenue |
-| `GET` | `/api/admin/appointments` | Global filterable appointments (`?date=&from=&to=&status=&departmentId=&doctorId=&search=&page=&limit=`) |
-| `GET` | `/api/admin/patients` | Global searchable patient directory (`?search=&page=&limit=`) |
-| `GET` | `/api/admin/patients/:id` | Detailed patient profile & history |
-| `GET` | `/api/admin/medical-records` | Global medical records search (`?search=&doctorId=&departmentId=&status=&from=&to=&page=&limit=`) |
+| `GET` | `/api/cashier/invoices` (alias `/payments`) | List invoices & payments (`?status=PENDING\|UNPAID\|PENDING_VERIFICATION\|PAID&type=CONSULTATION_FEE\|PRESCRIPTION\|CLS_SERVICE\|INPATIENT_DEPOSIT\|INPATIENT_SETTLEMENT\|SERVICE_FEE&search=`) |
+| `POST` | `/api/cashier/payments/:id/confirm` | Atomic payment confirmation (`:id` = `invoiceId` or `paymentId`); records `confirmedByUserId`. Paying a `CLS_SERVICE` invoice unlocks the lab/imaging orders; paying a settlement marks the stay `SETTLED` |
+| `POST` | `/api/cashier/payments/:id/reject` | Reject pending QR payment |
+| `GET` | `/api/cashier/inpatient-stays` | List stays (`?status=ACTIVE\|DISCHARGED\|SETTLED&search=`) with running bill |
+| `GET` | `/api/cashier/inpatient-stays/:id` | Stay detail: bed segments, deposits, invoices, `bill { items, subtotal, insuranceDiscount, patientShare, depositPaid, depositPending, balance, bedDays }` |
+| `POST` | `/api/cashier/inpatient-stays/:id/deposits` | Add a deposit invoice (`{ amount ≥ 100000, notes? }`) → `201` |
+| `POST` | `/api/cashier/inpatient-stays/:id/refund` | Record refund of excess deposit (`{ notes? }`); `409` if nothing to refund or already refunded |
+| `GET` | `/api/cashier/patients?search=` | Find a patient at the counter (code, name, phone, CCCD, BHYT number; ≥ 2 chars). Returns BHYT validity/rate, active inpatient stay and unpaid invoice count |
+| `GET` | `/api/cashier/services?search=` | Active service catalogue for counter receipts (price, BHYT price, in/out of BHYT list) |
+| `POST` | `/api/cashier/invoices` | Create a counter receipt → `201`. `{ kind: "SERVICE", patientId, items: [{ serviceId, quantity }], applyBhyt?, notes? }` creates a `SERVICE_FEE` invoice (`DV-…`) with per-line BHYT when the card is valid; `{ kind: "DEPOSIT", patientId, amount ≥ 100000, notes? }` creates an `INPATIENT_DEPOSIT` for the patient's active stay (`409 NO_ACTIVE_STAY` otherwise) |
+| `POST` | `/api/cashier/invoices/:id/cancel` | Cancel an unpaid invoice or refund a paid one. `{ reason ≥ 5 chars, approvedBy, refundMethod? }`; `refundMethod` (`COUNTER_CASH\|QR_TRANSFER\|CARD`) is required for paid invoices. Sets `CANCELLED`, `cancelReason`, `approvedBy`, `refundAmount`, `refundMethod`, `refundedAt`. `409` for settlements (`SETTLEMENT_LOCKED`), dispensed prescriptions (`ALREADY_DISPENSED`), deposits of a closed stay (`DEPOSIT_SETTLED`), performed CLS orders (`CLS_PERFORMED`) or pending QR payments. A cancelled CLS invoice blocks its order (`CLS_CANCELLED`) |
+
+**Invoice types (`InvoiceType`)**: `CONSULTATION_FEE`, `PRESCRIPTION`, `CLS_SERVICE`, `INPATIENT_DEPOSIT`, `INPATIENT_SETTLEMENT`.
+**Invoice line BHYT fields**: `bhytCovered?: boolean`, `bhytUnitPrice?: number`, `bhytPayAmount?: number`, `labOrderId?: string` (CLS lines). **Invoice**: `depositApplied: number`, `inpatientStayId: string \| null`.
+
+---
+
+### 3.7 System Admin Portal (`/api/admin`, Role: `ADMIN` — Quản trị hệ thống)
+
+Quản trị hệ thống chỉ quản lý tài khoản nhân viên, khoa, phòng, giường (hạ tầng) và danh mục thuốc, dịch vụ.
+Không có bảng điều khiển, báo cáo, bệnh án, hồ sơ bệnh nhân hay thao tác nhập/chuyển/xuất giường
+(các thao tác giường nằm ở `/api/nurse/beds*` và `/api/nurse/admission-requests*`).
+Danh sách giường trả về `currentPatient: null` (không lộ người bệnh đang nằm giường).
+
+| Method | Path | Description |
+|---|---|---|
 | `GET` | `/api/admin/departments` | List all departments |
 | `POST` | `/api/admin/departments` | Create department |
 | `PATCH` | `/api/admin/departments/:id` | Update department |
 | `DELETE` | `/api/admin/departments/:id` | Deactivate/delete department |
 | `GET` | `/api/admin/rooms` | List all rooms (`?departmentId=&roomType=`) |
-| `POST` | `/api/admin/rooms` | Create room |
+| `POST` | `/api/admin/rooms` | Create room (inpatient wards: `bedDailyRate`, `bhytBedDailyRate`) |
 | `PATCH` | `/api/admin/rooms/:id` | Update room |
 | `DELETE` | `/api/admin/rooms/:id` | Deactivate/delete room |
-| `GET` | `/api/admin/beds` | List all beds (`?departmentId=&status=`) |
+| `GET` | `/api/admin/beds` | List all beds (`?departmentId=&status=`), `currentPatient` luôn `null` |
+| `GET` | `/api/admin/beds/overview` | Floor-plan stats + beds (`?departmentId=&status=&search=`), `currentPatient` luôn `null` |
 | `POST` | `/api/admin/beds` | Create bed |
 | `PATCH` | `/api/admin/beds/:id` | Update bed (`bedNumber`, `roomId`, `status`, `notes`) |
 | `DELETE` | `/api/admin/beds/:id` | Delete unoccupied bed |
@@ -935,18 +971,74 @@ export interface AdminDashboardDto {
 | `POST` | `/api/admin/nurses` | Create nurse account + profile |
 | `PATCH` | `/api/admin/nurses/:id` | Update nurse profile, shift, `isActive` |
 | `DELETE` | `/api/admin/nurses/:id` | Deactivate nurse |
-| `GET` | `/api/admin/schedules` | List schedules (`?doctorId=&departmentId=&from=&to=`) |
-| `POST` | `/api/admin/schedules` | Create single or bulk schedules (`{ doctorId, date?, fromDate?, toDate?, sessions?: SessionType[], maxPatients?, avgMinutesPerPatient?, isAvailable? }`) |
-| `PATCH` | `/api/admin/schedules/:id` | Update schedule |
 | `GET` | `/api/admin/medicines` | List all medicines (`?search=&includeInactive=true`) |
-| `POST` | `/api/admin/medicines` | Create medicine |
+| `POST` | `/api/admin/medicines` | Create medicine (`bhytCovered`, `bhytPrice`) |
 | `PATCH` | `/api/admin/medicines/:id` | Update medicine & stock |
 | `DELETE` | `/api/admin/medicines/:id` | Deactivate medicine |
 | `GET` | `/api/admin/services` | List all services (`?category=&search=&includeInactive=true`) |
-| `POST` | `/api/admin/services` | Create service |
+| `POST` | `/api/admin/services` | Create service (`bhytCovered`, `bhytPrice`) |
 | `PATCH` | `/api/admin/services/:id` | Update service |
 | `DELETE` | `/api/admin/services/:id` | Deactivate service |
-| `GET` | `/api/admin/reports/export` | Download CSV report (`?type=appointments\|revenue\|beds\|patients&from=&to=`) |
+| `GET` | `/api/admin/cashiers` | List cashier accounts (`?search=&includeInactive=true`) |
+| `POST` | `/api/admin/cashiers` | Create cashier account `{ email, password, fullName, phone? }` |
+| `PATCH` | `/api/admin/cashiers/:id` | Update name/phone, reset password, `isActive` (đổi mật khẩu / ngưng thì thu hồi phiên) |
+| `DELETE` | `/api/admin/cashiers/:id` | Deactivate cashier (xóa mềm) |
+
+### 3.7b Hospital Director Portal (`/api/director`, Role: `DIRECTOR` — Giám đốc bệnh viện)
+
+Giám đốc xem số liệu tổng hợp, nhật ký và điều chỉnh lịch bác sĩ khi cần. Không xem chi tiết bệnh án,
+hồ sơ bệnh nhân, phim chụp hay tệp của người bệnh; không sửa nghiệp vụ hằng ngày.
+
+| Method | Path | Permission | Description |
+|---|---|---|---|
+| `GET` | `/api/director/dashboard` | `report:read` | KPIs, 7-day visits comparison, on-duty doctors, today appointments (đã ẩn thông tin người bệnh: `patientName`, `patientCode`, `patientPhone`, `chiefComplaint`… để trống), bed occupancy, revenue |
+| `GET` | `/api/director/reports/export` | `report:read` | Download CSV report (`?type=appointments\|revenue\|beds\|patients&from=&to=`). Không có cột định danh người bệnh; `patients` là thống kê người bệnh mới theo ngày (tổng, Nam, Nữ, Khác, có BHYT) |
+| `GET` | `/api/director/audit-logs` | `audit_log:read` | Nhật ký hệ thống (`?action=&entityType=&userId=&page=&limit=`) |
+| `GET` | `/api/director/departments` | — | List departments (read-only, phục vụ lọc lịch) |
+| `GET` | `/api/director/doctors` | — | List doctors (read-only, `?departmentId=&search=`) |
+| `GET` | `/api/director/schedules` | `doctor_schedule:manage` | List schedules (`?doctorId=&departmentId=&from=&to=`) |
+| `POST` | `/api/director/schedules` | `doctor_schedule:manage` | Create single or bulk schedules (`{ doctorId, date?, fromDate?, toDate?, sessions?: SessionType[], maxPatients?, avgMinutesPerPatient?, isAvailable? }`) |
+| `PATCH` | `/api/director/schedules/:id` | `doctor_schedule:manage` | Update schedule (`maxPatients`, `avgMinutesPerPatient`, `isAvailable`) |
+
+### 3.8 BHYT Routing & Referral Letters (`/api/bhyt`)
+
+Mức hưởng thực tế = mức theo mã quyền lợi trên thẻ × tỷ lệ theo tuyến (Luật BHYT sửa đổi 2024, Điều 22).
+`DANG_KY_BAN_DAU`, `CHUYEN_TUYEN` (giấy còn hạn), `CAP_CUU`, `BENH_HIEM` → 100% tỷ lệ tuyến.
+`TU_DEN` → cấp ban đầu 100%; cấp cơ bản ngoại trú `BHYT_SELF_REFERRAL_OUTPATIENT_RATE` (mặc định 50), nội trú 100%;
+cấp chuyên sâu ngoại trú 50%, nội trú 40%. Cấp của bệnh viện: env `HOSPITAL_TECH_LEVEL` (mặc định `CO_BAN`),
+mã cơ sở: `HOSPITAL_BHYT_CODE`.
+
+`Appointment` có thêm `visitType` (`BHYT` | `SERVICE`), `bhytRouting`, `bhytCardRate` (mức theo thẻ);
+`bhytCoverageRate` là mức thực tế dùng tính hóa đơn. Đặt lịch nhận `visitType` (giữ `useBhyt` để tương thích).
+`Patient` có thêm `registeredFacilityCode`, `registeredFacilityName`.
+
+| Method | Path | Role | Description |
+|---|---|---|---|
+| `GET` | `/api/bhyt/policy` | any | Cấp bệnh viện và bảng tỷ lệ theo tuyến |
+| `GET` | `/api/bhyt/appointments/:id/routing` | NURSE, CASHIER, DOCTOR | Thẻ, tuyến hiện tại, mức hưởng xem trước cho từng tuyến, giấy chuyển đến còn hạn |
+| `PUT` | `/api/bhyt/appointments/:id/routing` | NURSE, CASHIER | `{ visitType, routing?, referral?, referralId?, registeredFacilityCode?, registeredFacilityName?, note? }`. 409 `ROUTING_LOCKED_BY_INVOICE` khi lượt khám đã có hóa đơn chưa hủy |
+| `POST` | `/api/bhyt/referrals/outgoing` | DOCTOR | Lập giấy chuyển tuyến đi `{ medicalRecordId | inpatientStayId, toFacilityName, reason, ... }` |
+| `GET` | `/api/bhyt/referrals` | NURSE, CASHIER, DOCTOR | `?patientId=&direction=IN|OUT` |
+| `GET` | `/api/bhyt/referrals/mine` | PATIENT | Giấy chuyển tuyến của chính bệnh nhân |
+| `GET` | `/api/bhyt/referrals/:id` | staff hoặc chính bệnh nhân | Chi tiết giấy |
+
+### 3.9 Inpatient Daily Care (`/api/inpatient`)
+
+Cấp chăm sóc 1–3 (Cấp I/II/III), ca trực `MORNING` (7–14h) | `AFTERNOON` (14–21h) | `NIGHT` (21–7h, sau 0h tính cho ngày trước).
+
+| Method | Path | Role | Description |
+|---|---|---|---|
+| `GET` | `/api/inpatient/stays` | NURSE, DOCTOR | `?departmentId=&status=ACTIVE|DISCHARGED|SETTLED|ALL&search=` |
+| `GET` | `/api/inpatient/stays/:id` | NURSE, DOCTOR | Chi tiết: chẩn đoán vào viện, phiếu chăm sóc, tờ điều trị, giấy ra viện |
+| `PUT` | `/api/inpatient/stays/:id/care-level` | NURSE, DOCTOR | `{ careLevel: 1..3, reason? }` |
+| `POST` | `/api/inpatient/stays/:id/care-notes` | NURSE | Phiếu chăm sóc `{ shift?, vitals?, observations, nursingProblem?, interventions?, evaluation?, careLevel? }` |
+| `GET` | `/api/inpatient/handovers` | NURSE | `?date=&departmentId=` (mặc định khoa của điều dưỡng) |
+| `GET` | `/api/inpatient/handovers/nurses` | NURSE | Điều dưỡng có thể nhận ca |
+| `POST` | `/api/inpatient/handovers` | NURSE | `{ shiftDate?, shift?, toUserId?, generalNotes?, notes: { [stayId]: string } }`; tự lấy danh sách người bệnh của khoa. 409 `HANDOVER_EXISTS` |
+| `POST` | `/api/inpatient/handovers/:id/acknowledge` | NURSE | Người nhận ca xác nhận |
+| `POST` | `/api/inpatient/stays/:id/treatment-sheets` | DOCTOR | Tờ điều trị `{ sheetDate?, progress, orders, medications?, careLevel?, diet? }` |
+| `PUT` | `/api/inpatient/stays/:id/discharge-summary` | DOCTOR | Giấy ra viện (lưu nháp hoặc `sign: true`); đã ký thì 409 `DISCHARGE_SIGNED` |
+| `GET` | `/api/inpatient/my/discharge-summaries` | PATIENT | Giấy ra viện đã ký của chính bệnh nhân |
 
 ---
 
@@ -959,4 +1051,7 @@ export interface AdminDashboardDto {
 | `DOCTOR` | BS. Trần Thảo Nguyên | `nguyen.doctor@antam.vn` | `BS-002` • Tim mạch • Phòng 305 |
 | `DOCTOR` | BS. Nguyễn Quốc Huy | `huy.doctor@antam.vn` | `BS-003` • Nhi khoa • Phòng 102 |
 | `NURSE` | ĐD. Phạm Thị Mai | `mai.nurse@antam.vn` | `DD-001` • Nội tổng quát |
-| `ADMIN` | Minh Anh (Giám đốc) | `admin@antam.vn` | Hospital Director |
+| `CASHIER` | TN. Trần Thị Lan | `thungan.lan@antam.vn` | Phòng Tài chính Kế toán |
+| `CASHIER` | TN. Võ Minh Hùng | `thungan.hung@antam.vn` | Phòng Tài chính Kế toán |
+| `ADMIN` | Minh Anh (Quản trị hệ thống) | `admin@antam.vn` | System Admin |
+| `DIRECTOR` | TS.BS Trần Quốc Bảo (Giám đốc) | `director@antam.vn` | Hospital Director |

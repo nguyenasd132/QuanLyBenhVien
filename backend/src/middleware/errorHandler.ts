@@ -14,6 +14,10 @@ export function asyncHandler(
 
 export function errorHandler(err: unknown, _req: Request, res: Response, _next: NextFunction) {
   if (err instanceof AppError) {
+    if (err.statusCode === 429) {
+      const retry = (err.details as { retryAfterSeconds?: number } | undefined)?.retryAfterSeconds;
+      if (retry) res.setHeader('Retry-After', String(retry));
+    }
     return sendError(res, err.statusCode, err.code, err.message, err.details);
   }
 
@@ -24,6 +28,9 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
   if (err instanceof Prisma.PrismaClientKnownRequestError) {
     if (err.code === 'P2002') {
       const target = JSON.stringify(err.meta?.target || '');
+      if (target.includes('phone_normalized') || target.includes('phoneNormalized')) {
+        return sendError(res, 409, 'PHONE_ALREADY_USED', 'Số điện thoại đã được dùng cho một tài khoản khác');
+      }
       if (target.includes('uq_appointments_patient_doctor_date_session_active')) {
         return sendError(
           res,

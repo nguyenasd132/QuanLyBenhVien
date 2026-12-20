@@ -9,7 +9,7 @@ import bcrypt from 'bcryptjs';
  */
 
 export const TEAM_ACCOUNTS = [
-  { tv: 'TV1', role: Role.ADMIN, fullName: 'Dương Trung Nguyên', email: 'trungnguyen.admin@antam.vn', phone: '0901500001' },
+  { tv: 'TV1', role: Role.DIRECTOR, fullName: 'Dương Trung Nguyên', email: 'trungnguyen.admin@antam.vn', phone: '0901500001' },
   { tv: 'TV2', role: Role.PATIENT, fullName: 'Dương Vũ Khánh Duy', email: 'khanhduy.patient@antam.vn', phone: '0901500002' },
   { tv: 'TV3', role: Role.DOCTOR, fullName: 'BS. Phạm Trần Quốc Thịnh', email: 'quocthinh.doctor@antam.vn', phone: '0901500003' },
   { tv: 'TV4', role: Role.NURSE, fullName: 'ĐD. Nguyễn Văn Tuấn', email: 'vantuan.nurse@antam.vn', phone: '0901500004' },
@@ -92,7 +92,7 @@ export async function seedTeam(prisma: PrismaClient, today: string): Promise<voi
 
   // ---------- Accounts ----------
   await prisma.user.create({
-    data: { email: TEAM_ACCOUNTS[0].email, passwordHash, fullName: TEAM_ACCOUNTS[0].fullName, phone: TEAM_ACCOUNTS[0].phone, role: Role.ADMIN }
+    data: { email: TEAM_ACCOUNTS[0].email, passwordHash, fullName: TEAM_ACCOUNTS[0].fullName, phone: TEAM_ACCOUNTS[0].phone, role: Role.DIRECTOR }
   });
   await prisma.user.create({
     data: { email: TEAM_ACCOUNTS[4].email, passwordHash, fullName: TEAM_ACCOUNTS[4].fullName, phone: TEAM_ACCOUNTS[4].phone, role: Role.ADMIN }
@@ -297,6 +297,9 @@ export async function seedTeam(prisma: PrismaClient, today: string): Promise<voi
         bookingFlow: v.flow ?? 'BY_DEPARTMENT',
         bhytApplied: !!v.bhytRate,
         bhytCoverageRate: v.bhytRate ?? 0,
+        visitType: v.bhytRate ? 'BHYT' : 'SERVICE',
+        bhytRouting: v.bhytRate ? 'DANG_KY_BAN_DAU' : null,
+        bhytCardRate: v.bhytRate ?? 0,
         status: v.status,
         isPriority: !!v.priority,
         chiefComplaint: v.complaint,

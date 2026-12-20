@@ -77,3 +77,23 @@
   color: #0284c7;
   text-decoration: underline;
 }
+
+/* Thanh trái: nội dung đổi giữa dạng đầy đủ và thu gọn thì hiện dần, không bật cái rụp */
+@keyframes antam-nav-fade {
+  from {
+    opacity: 0;
+    transform: translateX(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.antam-nav-fade {
+  animation: antam-nav-fade 280ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .antam-nav-fade {
+    animation: none;
+  }
+}

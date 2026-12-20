@@ -29,8 +29,13 @@ import type {
   ImagingModality,
   ImagingStudyDto,
   InvoiceDto,
+  CashierPatientDto,
+  CashierServiceDto,
+  CounterInvoicePayload,
   InvoiceStatus,
   InvoiceType,
+  InpatientStayDto,
+  InpatientStayStatus,
   LabMetricItem,
   LabOrderItem,
   MedicalRecordDto,
@@ -141,6 +146,7 @@ async function request<T>(
     response.status === 401 &&
     unauthorizedHandler &&
     !path.startsWith('/auth/login') &&
+    !path.startsWith('/auth/logout') &&
     !path.startsWith('/auth/otp/')
   ) {
     unauthorizedHandler();
@@ -250,7 +256,9 @@ export const authApi = {
     avatarUrl?: string;
     currentPassword?: string;
     newPassword?: string;
-  }) => apiClient.patch<{ user: AuthUserDto }>('/auth/profile', payload),
+  }) => apiClient.patch<{ user: AuthUserDto; token?: string }>('/auth/profile', payload),
+  /** Thu hồi mọi phiên của tài khoản trên máy chủ */
+  logout: () => apiClient.post<{ loggedOut: boolean }>('/auth/logout', {}),
 };
 
 export const publicApi = {
@@ -289,6 +297,11 @@ export interface UpdatePatientProfilePayload {
   address?: string | null;
   nationalId?: string | null;
   insuranceNumber?: string | null;
+  /** Hạn thẻ BHYT (YYYY-MM-DD) */
+  insuranceValidFrom?: string | null;
+  insuranceValidTo?: string | null;
+  registeredFacilityCode?: string | null;
+  registeredFacilityName?: string | null;
   bloodType?: string | null;
   allergies?: AllergyItem[];
   chronicConditions?: ChronicConditionItem[];
@@ -309,6 +322,7 @@ export const patientApi = {
     session: SessionType;
     bookingFlow?: BookingFlow;
     timeSlot?: string;
+    visitType?: 'BHYT' | 'SERVICE';
     useBhyt?: boolean;
     insuranceNumber?: string;
     chiefComplaint?: string;
@@ -615,18 +629,6 @@ export const nurseApi = {
       completeVisit?: boolean;
     }
   ) => apiClient.post<NursingOrderTicketDto>(`/nurse/nursing-orders/${recordId}/execute`, payload),
-  getPayments: (params?: { status?: string; search?: string }) =>
-    apiClient.get<InvoiceDto[]>('/nurse/payments', params),
-  confirmPayment: (id: string, payload?: { method?: PaymentMethod; notes?: string }) =>
-    apiClient.post<{ invoice: InvoiceDto; payment?: PaymentDto }>(
-      `/nurse/payments/${id}/confirm`,
-      payload
-    ),
-  rejectPayment: (id: string, payload?: { reason?: string }) =>
-    apiClient.post<{ invoice: InvoiceDto; payment?: PaymentDto }>(
-      `/nurse/payments/${id}/reject`,
-      payload
-    ),
   getPrescriptions: (params?: { status?: PrescriptionStatus; search?: string }) =>
     apiClient.get<PrescriptionDto[]>('/nurse/prescriptions', params),
   dispensePrescription: (id: string) =>
@@ -668,41 +670,40 @@ export const nurseApi = {
     apiClient.post<AdmissionRequestDto>(`/nurse/admission-requests/${recordId}/cancel`, payload ?? {}),
 };
 
+/** Cổng Thu ngân (vai trò CASHIER) — /api/cashier */
+export const cashierApi = {
+  getInvoices: (params?: { status?: string; type?: InvoiceType; search?: string }) =>
+    apiClient.get<InvoiceDto[]>('/cashier/invoices', params),
+  confirmPayment: (id: string, payload?: { method?: PaymentMethod; notes?: string }) =>
+    apiClient.post<{ invoice: InvoiceDto; payment?: PaymentDto }>(
+      `/cashier/payments/${id}/confirm`,
+      payload
+    ),
+  rejectPayment: (id: string, payload?: { reason?: string }) =>
+    apiClient.post<{ invoice: InvoiceDto; payment?: PaymentDto }>(
+      `/cashier/payments/${id}/reject`,
+      payload
+    ),
+  getInpatientStays: (params?: { status?: InpatientStayStatus | 'ALL'; search?: string }) =>
+    apiClient.get<InpatientStayDto[]>('/cashier/inpatient-stays', params),
+  getInpatientStay: (id: string) => apiClient.get<InpatientStayDto>(`/cashier/inpatient-stays/${id}`),
+  addDeposit: (id: string, payload: { amount: number; notes?: string }) =>
+    apiClient.post<InpatientStayDto>(`/cashier/inpatient-stays/${id}/deposits`, payload),
+  refund: (id: string, payload?: { method?: PaymentMethod; notes?: string }) =>
+    apiClient.post<InpatientStayDto>(`/cashier/inpatient-stays/${id}/refund`, payload),
+  searchPatients: (search: string) =>
+    apiClient.get<CashierPatientDto[]>('/cashier/patients', { search }),
+  getServices: (search?: string) => apiClient.get<CashierServiceDto[]>('/cashier/services', { search }),
+  createInvoice: (payload: CounterInvoicePayload) =>
+    apiClient.post<InvoiceDto>('/cashier/invoices', payload),
+  cancelInvoice: (
+    id: string,
+    payload: { reason: string; approvedBy: string; refundMethod?: PaymentMethod }
+  ) => apiClient.post<InvoiceDto>(`/cashier/invoices/${id}/cancel`, payload),
+};
+
+/** Cổng Quản trị hệ thống (ADMIN): tài khoản, khoa, phòng, giường (hạ tầng), danh mục. */
 export const adminApi = {
-  getDashboard: (date?: string) => apiClient.get<AdminDashboardDto>('/admin/dashboard', { date }),
-  getAppointments: (params?: {
-    date?: string;
-    from?: string;
-    to?: string;
-    status?: AppointmentStatus;
-    departmentId?: string;
-    doctorId?: string;
-    search?: string;
-    page?: number;
-    limit?: number;
-  }) => apiClient.getWithMeta<AppointmentDto[]>('/admin/appointments', params),
-  getPatients: (params?: { search?: string; page?: number; limit?: number }) =>
-    apiClient.getWithMeta<PatientSummaryDto[]>('/admin/patients', params),
-  getPatientDetail: (id: string) =>
-    apiClient.get<{
-      patient: PatientSummaryDto;
-      appointments: AppointmentDto[];
-      records: MedicalRecordDto[];
-      medicalRecords?: MedicalRecordDto[];
-      invoices: InvoiceDto[];
-    }>(`/admin/patients/${id}`),
-  getMedicalRecords: (params?: {
-    search?: string;
-    doctorId?: string;
-    departmentId?: string;
-    status?: string;
-    from?: string;
-    to?: string;
-    page?: number;
-    limit?: number;
-  }) => apiClient.getWithMeta<MedicalRecordDto[]>('/admin/medical-records', params),
-  getMedicalRecordDetail: (id: string) =>
-    apiClient.get<MedicalRecordDto>(`/admin/medical-records/${id}`),
   getDepartments: () => apiClient.get<DepartmentDto[]>('/admin/departments'),
   createDepartment: (payload: {
     code: string;
@@ -722,6 +723,8 @@ export const adminApi = {
     roomType: RoomType;
     floor?: string;
     departmentId: string;
+    bedDailyRate?: number;
+    bhytBedDailyRate?: number | null;
   }) => apiClient.post<RoomDto>('/admin/rooms', payload),
   updateRoom: (id: string, payload: Partial<RoomDto>) =>
     apiClient.patch<RoomDto>(`/admin/rooms/${id}`, payload),
@@ -730,11 +733,6 @@ export const adminApi = {
     apiClient.get<BedDto[]>('/admin/beds', params),
   getBedsOverview: (params?: { departmentId?: string; status?: BedStatus; search?: string }) =>
     apiClient.get<NurseBedsResponseDto>('/admin/beds/overview', params),
-  searchBedPatients: (search?: string, excludeAdmitted?: boolean) =>
-    apiClient.get<PatientSummaryDto[]>('/admin/beds/patients', {
-      search,
-      excludeAdmitted: excludeAdmitted ? 'true' : undefined,
-    }),
   createBed: (payload: {
     bedNumber: string;
     roomId: string;
@@ -747,39 +745,6 @@ export const adminApi = {
     payload: { bedNumber?: string; roomId?: string; status?: BedStatus; notes?: string }
   ) => apiClient.patch<BedDto>(`/admin/beds/${id}`, payload),
   deleteBed: (id: string) => apiClient.delete<{ deleted: boolean }>(`/admin/beds/${id}`),
-  admitBed: (
-    bedId: string,
-    payload: { patientId: string; notes?: string; admissionRecordId?: string }
-  ) => apiClient.post<BedDto>(`/admin/beds/${bedId}/admit`, payload),
-  autoAdmitBed: (payload: {
-    patientId: string;
-    departmentId: string;
-    notes?: string;
-    admissionRecordId?: string;
-  }) => apiClient.post<BedDto>('/admin/beds/auto-admit', payload),
-  transferBed: (bedId: string, payload: { targetBedId: string; notes?: string }) =>
-    apiClient.post<BedDto>(`/admin/beds/${bedId}/transfer`, payload),
-  dischargeBed: (bedId: string, payload?: { notes?: string }) =>
-    apiClient.post<BedDto>(`/admin/beds/${bedId}/discharge`, payload ?? {}),
-  updateBedStatus: (
-    bedId: string,
-    payload: { status: Extract<BedStatus, 'AVAILABLE' | 'MAINTENANCE'>; notes?: string }
-  ) => apiClient.patch<BedDto>(`/admin/beds/${bedId}/status`, payload),
-  getAdmissionRequests: (params?: {
-    status?: 'PENDING' | 'ASSIGNED' | 'CANCELLED' | 'ALL';
-    departmentId?: string;
-    search?: string;
-  }) => apiClient.get<AdmissionRequestDto[]>('/admin/admission-requests', params),
-  assignAdmissionRequest: (
-    recordId: string,
-    payload: { mode: 'AUTO' | 'MANUAL'; bedId?: string; departmentId?: string; notes?: string }
-  ) =>
-    apiClient.post<{ bed: BedDto; admissionRequest: AdmissionRequestDto }>(
-      `/admin/admission-requests/${recordId}/assign`,
-      payload
-    ),
-  cancelAdmissionRequest: (recordId: string, payload?: { reason?: string }) =>
-    apiClient.post<AdmissionRequestDto>(`/admin/admission-requests/${recordId}/cancel`, payload ?? {}),
   getDoctors: (params?: { departmentId?: string; search?: string }) =>
     apiClient.get<DoctorDto[]>('/admin/doctors', params),
   createDoctor: (payload: {
@@ -814,20 +779,6 @@ export const adminApi = {
   updateNurse: (id: string, payload: Record<string, unknown>) =>
     apiClient.patch<NurseDto>(`/admin/nurses/${id}`, payload),
   deleteNurse: (id: string) => apiClient.delete<{ deleted: boolean }>(`/admin/nurses/${id}`),
-  getSchedules: (params?: { doctorId?: string; departmentId?: string; from?: string; to?: string }) =>
-    apiClient.get<DoctorScheduleDto[]>('/admin/schedules', params),
-  createSchedules: (payload: {
-    doctorId: string;
-    date?: string;
-    fromDate?: string;
-    toDate?: string;
-    sessions?: SessionType[];
-    maxPatients?: number;
-    avgMinutesPerPatient?: number;
-    isAvailable?: boolean;
-  }) => apiClient.post<DoctorScheduleDto | DoctorScheduleDto[]>('/admin/schedules', payload),
-  updateSchedule: (id: string, payload: Partial<DoctorScheduleDto>) =>
-    apiClient.patch<DoctorScheduleDto>(`/admin/schedules/${id}`, payload),
   getMedicines: (params?: { search?: string; includeInactive?: boolean }) =>
     apiClient.get<MedicineDto[]>('/admin/medicines', params),
   createMedicine: (payload: {
@@ -840,6 +791,8 @@ export const adminApi = {
     dosageForm?: string;
     contraindications?: MedicineContraindications;
     manufacturer?: string;
+    bhytCovered?: boolean;
+    bhytPrice?: number | null;
   }) => apiClient.post<MedicineDto>('/admin/medicines', payload),
   updateMedicine: (id: string, payload: Partial<MedicineDto>) =>
     apiClient.patch<MedicineDto>(`/admin/medicines/${id}`, payload),
@@ -856,12 +809,54 @@ export const adminApi = {
     departmentId?: string | null;
     unitPrice: number;
     description?: string;
+    bhytCovered?: boolean;
+    bhytPrice?: number | null;
   }) => apiClient.post<ServiceDto>('/admin/services', payload),
   updateService: (id: string, payload: Partial<ServiceDto>) =>
     apiClient.patch<ServiceDto>(`/admin/services/${id}`, payload),
   deleteService: (id: string) => apiClient.delete<{ deleted: boolean }>(`/admin/services/${id}`),
+};
+
+export interface AuditLogDto {
+  id: string;
+  userId: string | null;
+  userFullName: string | null;
+  userEmail: string | null;
+  userRole: string | null;
+  action: string;
+  entityType: string;
+  entityId: string | null;
+  details: Record<string, unknown>;
+  createdAt: string;
+}
+
+/**
+ * Cổng Giám đốc bệnh viện (DIRECTOR): bảng điều khiển, báo cáo số liệu tổng hợp,
+ * nhật ký hệ thống, xem và chỉnh lịch bác sĩ. Không xem chi tiết bệnh án.
+ */
+export const directorApi = {
+  getDashboard: (date?: string) => apiClient.get<AdminDashboardDto>('/director/dashboard', { date }),
+  getDepartments: () => apiClient.get<DepartmentDto[]>('/director/departments'),
+  getDoctors: (params?: { departmentId?: string; search?: string }) =>
+    apiClient.get<DoctorDto[]>('/director/doctors', params),
+  getSchedules: (params?: { doctorId?: string; departmentId?: string; from?: string; to?: string }) =>
+    apiClient.get<DoctorScheduleDto[]>('/director/schedules', params),
+  createSchedules: (payload: {
+    doctorId: string;
+    date?: string;
+    fromDate?: string;
+    toDate?: string;
+    sessions?: SessionType[];
+    maxPatients?: number;
+    avgMinutesPerPatient?: number;
+    isAvailable?: boolean;
+  }) => apiClient.post<DoctorScheduleDto | DoctorScheduleDto[]>('/director/schedules', payload),
+  updateSchedule: (id: string, payload: Partial<DoctorScheduleDto>) =>
+    apiClient.patch<DoctorScheduleDto>(`/director/schedules/${id}`, payload),
+  getAuditLogs: (params?: { action?: string; entityType?: string; userId?: string; page?: number; limit?: number }) =>
+    apiClient.getWithMeta<AuditLogDto[]>('/director/audit-logs', params),
   exportCsvReport: (type: 'appointments' | 'revenue' | 'beds' | 'patients', params?: { from?: string; to?: string }) =>
-    apiClient.downloadCsv('/admin/reports/export', `antam-${type}-report.csv`, {
+    apiClient.downloadCsv('/director/reports/export', `antam-${type}-report.csv`, {
       type,
       from: params?.from,
       to: params?.to,

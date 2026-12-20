@@ -47,11 +47,11 @@ export interface RoleGroupMeta {
 export const ROLE_GROUPS: RoleGroupMeta[] = [
   {
     id: 'DIRECTOR',
-    label: 'Giám đốc BV / Admin',
-    shortLabel: 'Giám đốc BV',
+    label: 'Quản trị hệ thống',
+    shortLabel: 'Quản trị HT',
     badgeClass: 'bg-rose-50 text-rose-700 border-rose-200',
     accentBg: 'bg-rose-600',
-    description: 'Quản trị toàn viện, cấu hình ma trận phân quyền, nhân sự và báo cáo',
+    description: 'Tài khoản nhân viên, ma trận phân quyền, khoa phòng, giường và danh mục (Giám đốc dùng cổng riêng)',
   },
   {
     id: 'CLINICAL_DOCTOR',
@@ -75,7 +75,7 @@ export const ROLE_GROUPS: RoleGroupMeta[] = [
     shortLabel: 'Điều dưỡng',
     badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
     accentBg: 'bg-emerald-600',
-    description: 'Tiếp nhận & Sinh hiệu, Y lệnh cần thực hiện, Thu ngân & Phát thuốc, Giường bệnh',
+    description: 'Tiếp nhận & Sinh hiệu, Y lệnh cần thực hiện, Phát thuốc, Giường bệnh (thu tiền thuộc cổng Thu ngân)',
   },
 ];
 
@@ -154,9 +154,9 @@ export const PERMISSION_MAP: Record<PermissionKey, PermissionDefinition> = {
   },
   CASHIER_PHARMACY: {
     key: 'CASHIER_PHARMACY',
-    title: 'Thu ngân & Phát thuốc',
-    description: 'Hiển thị mục "Thu ngân & Phát thuốc", thanh toán VietQR, xuất hóa đơn điện tử và cấp phát thuốc',
-    navLabel: 'Thu ngân & Phát thuốc',
+    title: 'Phát thuốc (Quầy dược)',
+    description: 'Hiển thị mục "Phát thuốc", cấp phát đơn đã được Thu ngân xác nhận thanh toán và trừ tồn kho',
+    navLabel: 'Phát thuốc (Quầy dược)',
   },
   BED_MANAGEMENT: {
     key: 'BED_MANAGEMENT',
@@ -396,7 +396,7 @@ export function inferDefaultRoleGroup(params: {
   specialty?: string | null;
   departmentName?: string | null;
 }): HospitalRoleGroup {
-  if (params.role === 'ADMIN') return 'DIRECTOR';
+  if (params.role === 'ADMIN' || params.role === 'DIRECTOR') return 'DIRECTOR';
   if (params.role === 'NURSE') return 'NURSE_TECH';
   const combined = `${params.specialty || ''} ${params.departmentName || ''}`.toLowerCase();
   if (CLS_SPECIALTY_KEYWORDS.some((kw) => combined.includes(kw))) {

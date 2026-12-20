@@ -28,6 +28,10 @@ export function notFound(message = 'Không tìm thấy dữ liệu yêu cầu') 
   return new AppError(404, 'NOT_FOUND', message);
 }
 
+export function tooManyAttempts(message: string, retryAfterSeconds: number) {
+  return new AppError(429, 'TOO_MANY_ATTEMPTS', message, { retryAfterSeconds });
+}
+
 export function conflict(message: string, details?: unknown, code = 'CONFLICT') {
   return new AppError(409, code, message, details);
 }

@@ -1,4 +1,11 @@
 import { Request, Response, Router } from 'express';
+import {
+  auditFromRequest,
+  describeSnapshot,
+  diffForAudit,
+  loadAuditSnapshot,
+  redactAuditInput
+} from '../authz/audit-trail';
 import { authenticate, extractAuthzContext, requireRole } from '../middleware/auth';
 import { asyncHandler } from '../middleware/errorHandler';
 import { validateBody, validateQuery } from '../middleware/validate';
@@ -146,7 +153,14 @@ router.patch(
 router.post(
   '/records/:id/publish',
   asyncHandler(async (req: Request, res: Response) => {
-    const data = await recordService.publishRecord(userId(req), paramId(req));
+    const recordId = paramId(req);
+    const data = await recordService.publishRecord(userId(req), recordId);
+    await auditFromRequest(req, {
+      action: 'MEDICAL_RECORD_PUBLISHED',
+      entityType: 'MEDICAL_RECORD',
+      entityId: recordId,
+      details: { invoiceIds: (data.invoices ?? []).map((inv: { id: string }) => inv.id) }
+    });
     return sendSuccess(res, data);
   })
 );
@@ -183,6 +197,12 @@ router.post(
   validateBody(upsertScheduleSchema),
   asyncHandler(async (req: Request, res: Response) => {
     const data = await recordService.upsertSchedule(userId(req), req.body);
+    await auditFromRequest(req, {
+      action: 'SCHEDULE_UPSERTED',
+      entityType: 'DOCTOR_SCHEDULE',
+      entityId: (data as { id?: string }).id ?? null,
+      details: { input: redactAuditInput(req.body) }
+    });
     return sendSuccess(res, data);
   })
 );
@@ -191,7 +211,15 @@ router.patch(
   '/schedules/:id',
   validateBody(updateScheduleSchema),
   asyncHandler(async (req: Request, res: Response) => {
-    const data = await recordService.updateSchedule(userId(req), paramId(req), req.body);
+    const scheduleId = paramId(req);
+    const before = await loadAuditSnapshot('DOCTOR_SCHEDULE', scheduleId);
+    const data = await recordService.updateSchedule(userId(req), scheduleId, req.body);
+    await auditFromRequest(req, {
+      action: 'SCHEDULE_UPDATED',
+      entityType: 'DOCTOR_SCHEDULE',
+      entityId: scheduleId,
+      details: { ...describeSnapshot(before), changes: diffForAudit(before, req.body) }
+    });
     return sendSuccess(res, data);
   })
 );

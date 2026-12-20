@@ -11,7 +11,7 @@ router.post(
   '/login',
   validateBody(authService.loginSchema),
   asyncHandler(async (req: Request, res: Response) => {
-    const result = await authService.login(req.body);
+    const result = await authService.login(req.body, { ipAddress: req.ip });
     return sendSuccess(res, result, 200);
   })
 );
@@ -57,8 +57,17 @@ router.patch(
   authenticate,
   validateBody(authService.updateProfileSchema),
   asyncHandler(async (req: Request, res: Response) => {
-    const user = await authService.updateProfile(req.user!.userId, req.body);
-    return sendSuccess(res, { user }, 200);
+    const result = await authService.updateProfile(req.user!.userId, req.body);
+    return sendSuccess(res, result, 200);
+  })
+);
+
+router.post(
+  '/logout',
+  authenticate,
+  asyncHandler(async (req: Request, res: Response) => {
+    await authService.logout(req.user!.userId);
+    return sendSuccess(res, { loggedOut: true }, 200);
   })
 );
 

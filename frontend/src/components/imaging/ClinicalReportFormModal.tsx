@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Check, Printer, Save, ScanLine, ShieldCheck, X } from 'lucide-react';
 import type {
@@ -552,7 +553,7 @@ export const ClinicalReportFormModal: React.FC<ClinicalReportFormModalProps> = (
     onSaveReport(updated);
   };
 
-  return (
+  return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 backdrop-blur-xs p-2 sm:p-4"
       role="dialog"
@@ -1060,6 +1061,7 @@ export const ClinicalReportFormModal: React.FC<ClinicalReportFormModalProps> = (
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 };

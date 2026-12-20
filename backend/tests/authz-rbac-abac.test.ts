@@ -18,6 +18,30 @@ describe('Hybrid RBAC + ABAC Policy Engine & Audit Trail', () => {
       expect(decision.requiresAudit).toBe(true);
     });
 
+    it('splits System Admin and Director: neither reads medical records; only Director reads reports/audit logs', () => {
+      const adminSubject = { userId: 'u-admin', role: 'ADMIN' as const, isActive: true };
+      const directorSubject = { userId: 'u-dir', role: 'DIRECTOR' as const, isActive: true };
+
+      for (const subject of [adminSubject, directorSubject]) {
+        const record = evaluatePolicy(subject, 'medical_record:read', { type: 'MEDICAL_RECORD', patientId: 'pat-1' });
+        expect(record.allowed).toBe(false);
+        const history = evaluatePolicy(subject, 'patient_history:read', { type: 'PATIENT_HISTORY', patientId: 'pat-1' });
+        expect(history.allowed).toBe(false);
+        const bed = evaluatePolicy(subject, 'bed:manage', { type: 'BED' });
+        expect(bed.allowed).toBe(false);
+      }
+
+      expect(evaluatePolicy(directorSubject, 'audit_log:read', { type: 'AUDIT_LOG' }).allowed).toBe(true);
+      expect(evaluatePolicy(directorSubject, 'report:read', { type: 'REPORT' }).allowed).toBe(true);
+      expect(evaluatePolicy(directorSubject, 'doctor_schedule:manage', { type: 'DOCTOR_SCHEDULE' }).allowed).toBe(true);
+      expect(evaluatePolicy(directorSubject, 'admin:manage', { type: 'ADMIN_RESOURCE' }).allowed).toBe(false);
+
+      expect(evaluatePolicy(adminSubject, 'admin:manage', { type: 'ADMIN_RESOURCE' }).allowed).toBe(true);
+      expect(evaluatePolicy(adminSubject, 'audit_log:read', { type: 'AUDIT_LOG' }).allowed).toBe(false);
+      expect(evaluatePolicy(adminSubject, 'report:read', { type: 'REPORT' }).allowed).toBe(false);
+      expect(evaluatePolicy(adminSubject, 'doctor_schedule:manage', { type: 'DOCTOR_SCHEDULE' }).allowed).toBe(false);
+    });
+
     it('enforces RBAC permission matrix before ABAC rules', () => {
       const decision = evaluatePolicy(
         { userId: 'u-pat', role: 'PATIENT', isActive: true, patientId: 'pat-1' },
@@ -144,20 +168,20 @@ describe('Hybrid RBAC + ABAC Policy Engine & Audit Trail', () => {
 
     beforeAll(async () => {
       const [adminUser, doctorRecord, patientUsers] = await Promise.all([
-        prisma.user.findFirst({ where: { role: 'ADMIN', isActive: true } }),
+        prisma.user.findFirst({ where: { role: 'DIRECTOR', isActive: true } }),
         prisma.doctor.findFirst({ include: { user: true } }),
         prisma.patient.findMany({ include: { user: true }, take: 20 })
       ]);
 
       if (!adminUser || !doctorRecord || patientUsers.length === 0) {
-        throw new Error('Seeded ADMIN, DOCTOR, and PATIENT records are required for integration tests');
+        throw new Error('Seeded DIRECTOR, DOCTOR, and PATIENT records are required for integration tests');
       }
 
       doctorUserId = doctorRecord.userId;
       adminToken = signAuthToken({
         userId: adminUser.id,
         email: adminUser.email,
-        role: 'ADMIN'
+        role: 'DIRECTOR'
       });
       doctorToken = signAuthToken({
         userId: doctorRecord.user.id,
@@ -195,19 +219,19 @@ describe('Hybrid RBAC + ABAC Policy Engine & Audit Trail', () => {
       await prisma.$disconnect();
     });
 
-    it('blocks non-ADMIN roles from GET /api/admin/audit-logs with 403', async () => {
+    it('blocks non-DIRECTOR roles from GET /api/director/audit-logs with 403', async () => {
       const patRes = await request(app)
-        .get('/api/admin/audit-logs')
+        .get('/api/director/audit-logs')
         .set('Authorization', `Bearer ${patientToken}`);
       expect(patRes.status).toBe(403);
 
       const docRes = await request(app)
-        .get('/api/admin/audit-logs')
+        .get('/api/director/audit-logs')
         .set('Authorization', `Bearer ${doctorToken}`);
       expect(docRes.status).toBe(403);
     });
 
-    it('enforces ABAC care relationship, allows Break-the-glass with header, and logs to Admin Audit Logs', async () => {
+    it('enforces ABAC care relationship, allows Break-the-glass with header, and logs to Director Audit Logs', async () => {
       if (!unlinkedPatientId) {
         // Nếu mọi bệnh nhân mẫu đều đã khám bác sĩ này, bỏ qua phần kiểm tra unlinked
         return;
@@ -230,9 +254,9 @@ describe('Hybrid RBAC + ABAC Policy Engine & Audit Trail', () => {
       expect(breakGlassRes.body.success).toBe(true);
       expect(breakGlassRes.body.data.patient.id).toBe(unlinkedPatientId);
 
-      // 3. ADMIN tra cứu AuditLog thấy cả ACCESS_DENIED và BREAK_GLASS_ACCESS
+      // 3. Giám đốc tra cứu AuditLog thấy cả ACCESS_DENIED và BREAK_GLASS_ACCESS
       const auditRes = await request(app)
-        .get('/api/admin/audit-logs')
+        .get('/api/director/audit-logs')
         .query({ action: 'BREAK_GLASS_ACCESS', userId: doctorUserId, limit: 10 })
         .set('Authorization', `Bearer ${adminToken}`);
       expect(auditRes.status).toBe(200);

@@ -1,71 +1,25 @@
 import React, { useMemo } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
-import {
-  BarChart3,
-  Building2,
-  CalendarDays,
-  FileText,
-  LayoutDashboard,
-  Pill,
-  ShieldCheck,
-  Stethoscope,
-  Users,
-} from 'lucide-react';
+import { Building2, Pill, ShieldCheck, Users } from 'lucide-react';
 import { AppShell, type NavItem } from '@/components/layout';
-import { useAuth } from '@/contexts/AuthContext';
-import { useRbac } from '@/lib/rbac';
-import { AdminDashboardPage } from './AdminDashboardPage';
-import { AdminAppointmentsPage } from './AdminAppointmentsPage';
-import { AdminPatientsPage } from './AdminPatientsPage';
 import { AdminStaffPage } from './AdminStaffPage';
 import { AdminFacilitiesPage } from './AdminFacilitiesPage';
-import { AdminRecordsPage } from './AdminRecordsPage';
 import { AdminCatalogPage } from './AdminCatalogPage';
-import { AdminReportsPage } from './AdminReportsPage';
 import { AdminPermissionsPage } from './AdminPermissionsPage';
 
+/**
+ * Cổng Quản trị hệ thống: tài khoản nhân viên, phân quyền, khoa, phòng, giường (hạ tầng)
+ * và danh mục thuốc, dịch vụ. Không có bảng điều khiển, báo cáo, bệnh án hay thao tác giường.
+ */
 export const AdminRoutes: React.FC = () => {
-  const { user } = useAuth();
-  const { hasPermission } = useRbac();
-
-  const canReports = hasPermission(user, 'HOSPITAL_REPORTS');
-
-  const adminNavItems = useMemo<NavItem[]>(() => {
-    const items: NavItem[] = [
+  const adminNavItems = useMemo<NavItem[]>(
+    () => [
       {
         to: '/admin',
-        label: 'Tổng quan bệnh viện',
-        shortLabel: 'Tổng quan',
-        icon: <LayoutDashboard className="h-5 w-5" />,
-        end: true,
-        group: 'Vận hành',
-      },
-      {
-        to: '/admin/appointments',
-        label: 'Lịch hẹn',
-        shortLabel: 'Lịch hẹn',
-        icon: <CalendarDays className="h-5 w-5" />,
-        group: 'Vận hành',
-      },
-      {
-        to: '/admin/patients',
-        label: 'Bệnh nhân',
-        shortLabel: 'Bệnh nhân',
+        label: 'Tài khoản nhân viên',
+        shortLabel: 'Tài khoản',
         icon: <Users className="h-5 w-5" />,
-        group: 'Vận hành',
-      },
-      {
-        to: '/admin/records',
-        label: 'Hồ sơ bệnh án',
-        shortLabel: 'Bệnh án',
-        icon: <FileText className="h-5 w-5" />,
-        group: 'Vận hành',
-      },
-      {
-        to: '/admin/staff',
-        label: 'Bác sĩ & Điều dưỡng',
-        shortLabel: 'Nhân sự',
-        icon: <Stethoscope className="h-5 w-5" />,
+        end: true,
         group: 'Tổ chức & Nhân sự',
       },
       {
@@ -77,58 +31,35 @@ export const AdminRoutes: React.FC = () => {
       },
       {
         to: '/admin/facilities',
-        label: 'Khoa & Phòng',
+        label: 'Khoa, Phòng & Giường',
         shortLabel: 'Khoa/Phòng',
         icon: <Building2 className="h-5 w-5" />,
-        group: 'Tổ chức & Nhân sự',
+        group: 'Hạ tầng & Danh mục',
       },
-    ];
-
-    if (canReports) {
-      items.push(
-        {
-          to: '/admin/catalog',
-          label: 'Danh mục Thuốc & DV',
-          shortLabel: 'Danh mục',
-          icon: <Pill className="h-5 w-5" />,
-          group: 'Danh mục & Báo cáo',
-        },
-        {
-          to: '/admin/reports',
-          label: 'Báo cáo & Doanh thu',
-          shortLabel: 'Báo cáo',
-          icon: <BarChart3 className="h-5 w-5" />,
-          group: 'Danh mục & Báo cáo',
-        }
-      );
-    }
-
-    return items;
-  }, [canReports]);
-
-  const adminMobileNavItems = useMemo<NavItem[]>(
-    () => adminNavItems.slice(0, 5),
-    [adminNavItems]
+      {
+        to: '/admin/catalog',
+        label: 'Danh mục Thuốc & DV',
+        shortLabel: 'Danh mục',
+        icon: <Pill className="h-5 w-5" />,
+        group: 'Hạ tầng & Danh mục',
+      },
+    ],
+    []
   );
 
   return (
     <AppShell
-      portalTitle="Giám đốc Bệnh viện"
+      portalTitle="Quản trị Hệ thống"
       portalSubtitle="Hệ thống Quản trị An Tâm"
       navItems={adminNavItems}
-      mobileNavItems={adminMobileNavItems}
+      mobileNavItems={adminNavItems}
     >
       <Routes>
-        <Route index element={<AdminDashboardPage />} />
-        <Route path="appointments" element={<AdminAppointmentsPage />} />
-        <Route path="patients" element={<AdminPatientsPage />} />
-        <Route path="staff" element={<AdminStaffPage />} />
+        <Route index element={<AdminStaffPage />} />
+        <Route path="staff" element={<Navigate to="/admin" replace />} />
         <Route path="permissions" element={<AdminPermissionsPage />} />
         <Route path="facilities" element={<AdminFacilitiesPage />} />
-        <Route path="records" element={<AdminRecordsPage />} />
-        <Route path="records/:recordId" element={<AdminRecordsPage />} />
-        {canReports && <Route path="catalog" element={<AdminCatalogPage />} />}
-        {canReports && <Route path="reports" element={<AdminReportsPage />} />}
+        <Route path="catalog" element={<AdminCatalogPage />} />
         <Route path="*" element={<Navigate to="/admin" replace />} />
       </Routes>
     </AppShell>

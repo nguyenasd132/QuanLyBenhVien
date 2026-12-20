@@ -5,6 +5,7 @@ import {
   CalendarPlus,
   CreditCard,
   FileText,
+  FolderOpen,
   HeartPulse,
   HelpCircle,
   Home,
@@ -17,6 +18,7 @@ import { MyAppointmentsPage } from './MyAppointmentsPage';
 import { HealthProfilePage } from './HealthProfilePage';
 import { ExamResultsPage } from './ExamResultsPage';
 import { BillingPage } from './BillingPage';
+import { MyDocumentsPage } from './MyDocumentsPage';
 import { DoctorsDirectoryView, HelpCenterView } from '@/pages/public';
 
 const patientNavItems: NavItem[] = [
@@ -54,6 +56,13 @@ const patientNavItems: NavItem[] = [
     label: 'Kết quả khám',
     shortLabel: 'Kết quả',
     icon: <FileText className="h-4 w-4" />,
+    group: 'Hồ sơ & Tài chính',
+  },
+  {
+    to: '/patient/documents',
+    label: 'Giấy tờ của tôi',
+    shortLabel: 'Giấy tờ',
+    icon: <FolderOpen className="h-4 w-4" />,
     group: 'Hồ sơ & Tài chính',
   },
   {
@@ -121,6 +130,7 @@ export const PatientRoutes: React.FC = () => {
         <Route path="profile" element={<HealthProfilePage />} />
         <Route path="records" element={<ExamResultsPage />} />
         <Route path="billing" element={<BillingPage />} />
+        <Route path="documents" element={<MyDocumentsPage />} />
         <Route path="doctors" element={<DoctorsDirectoryView embedded />} />
         <Route path="help" element={<HelpCenterView />} />
         <Route path="*" element={<Navigate to="/patient" replace />} />

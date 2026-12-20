@@ -237,7 +237,7 @@ test.describe('Kịch bản 09 (TV4-06 & TV4-07): Thanh toán QR -> Thu ngân ->
         await expect(page.getByText('Chuyển khoản VietQR An Tâm (Mô phỏng)')).toBeVisible();
         await expect(page.getByText('Vietcombank - CN TP.HCM')).toBeVisible();
         await expect(page.getByText(`ANTAM ${rxInvoiceCode}`)).toBeVisible();
-        await page.getByRole('button', { name: /Đã hiểu, chờ điều dưỡng xác nhận/ }).click();
+        await page.getByRole('button', { name: /Đã hiểu, chờ thu ngân xác nhận/ }).click();
 
         await expect(rxCard.getByRole('button', { name: 'Xem thông tin QR' })).toBeVisible();
       }
@@ -246,18 +246,23 @@ test.describe('Kịch bản 09 (TV4-06 & TV4-07): Thanh toán QR -> Thu ngân ->
     await visualStep(
       page,
       testInfo,
-      'Bước 3: Điều dưỡng đăng nhập, kiểm tra BMI trên NurseReceptionPage rồi mở NurseCashierPage',
+      'Bước 3: Điều dưỡng kiểm tra BMI, sau đó Thu ngân đăng nhập cổng /cashier',
       '09-03-nurse-cashier-pending-qr',
       async () => {
         await page.context().clearCookies();
         await page.evaluate(() => window.localStorage.clear());
         await loginWithDemoCard(page, 'Phạm Thị Mai');
         await expect(page).toHaveURL(/\/nurse/);
+        await page.getByRole('button', { name: /Tất cả phòng/ }).click();
         await expect(page.getByText(/BMI: 22\.5/).first()).toBeVisible();
 
-        await page.getByRole('link', { name: /Thu ngân & Phát thuốc/i }).click();
-        await expect(page).toHaveURL(/\/nurse\/cashier$/);
+        await page.context().clearCookies();
+        await page.evaluate(() => window.localStorage.clear());
+        await loginWithDemoCard(page, 'Trần Thị Lan');
+        await expect(page).toHaveURL(/\/cashier$/);
         await page.getByPlaceholder('Tìm mã hóa đơn, tên BN...').fill(rxInvoiceCode);
+        // Đóng danh sách gợi ý thả xuống để không che thẻ bên dưới
+        await page.keyboard.press('Escape');
         await expect(page.getByTestId(`cashier-invoice-${rxInvoiceCode}`)).toBeVisible();
       }
     );
@@ -265,13 +270,13 @@ test.describe('Kịch bản 09 (TV4-06 & TV4-07): Thanh toán QR -> Thu ngân ->
     await visualStep(
       page,
       testInfo,
-      'Bước 4: Thu ngân Điều dưỡng xác nhận thanh toán QR nguyên tử -> mở khóa đơn thuốc',
+      'Bước 4: Thu ngân xác nhận thanh toán QR nguyên tử -> mở khóa đơn thuốc',
       '09-04-nurse-confirm-payment',
       async () => {
+        // Quầy thu 3 cột: người bệnh được chọn sẵn, hóa đơn đã được tick gộp vào lần thu
         const invCard = page.getByTestId(`cashier-invoice-${rxInvoiceCode}`);
-        await invCard.getByRole('button', { name: 'Xác nhận Thanh toán' }).click();
-
-        await expect(page.getByText('Xác nhận Thanh toán Hóa đơn')).toBeVisible();
+        await expect(invCard.getByRole('checkbox')).toBeChecked();
+        await page.getByRole('button', { name: 'VietQR' }).click();
         await page.getByPlaceholder(/Đã đối chiếu biên lai/).fill('Đã nhận CK VietQR E2E');
         await page.getByRole('button', { name: /Xác nhận đã thu/ }).click();
 
@@ -282,11 +287,18 @@ test.describe('Kịch bản 09 (TV4-06 & TV4-07): Thanh toán QR -> Thu ngân ->
     await visualStep(
       page,
       testInfo,
-      'Bước 5: Chuyển sang tab Quầy dược -> Xác nhận Phát thuốc trừ tồn kho',
+      'Bước 5: Điều dưỡng mở Quầy dược -> Xác nhận Phát thuốc trừ tồn kho',
       '09-05-nurse-dispense-rx',
       async () => {
-        await page.getByRole('button', { name: /Cấp phát Thuốc \(Quầy dược\)/i }).click();
+        await page.context().clearCookies();
+        await page.evaluate(() => window.localStorage.clear());
+        await loginWithDemoCard(page, 'Phạm Thị Mai');
+        await expect(page).toHaveURL(/\/nurse/);
+        await page.getByRole('link', { name: /Phát thuốc \(Quầy dược\)/i }).click();
+        await expect(page).toHaveURL(/\/nurse\/pharmacy$/);
         await page.getByPlaceholder('Tìm mã đơn thuốc, bệnh nhân...').fill(prescriptionCode);
+        // Đóng danh sách gợi ý thả xuống để không che thẻ bên dưới
+        await page.keyboard.press('Escape');
 
         const rxCard = page.getByTestId(`cashier-rx-${prescriptionCode}`);
         await expect(rxCard).toBeVisible();
@@ -365,13 +377,13 @@ test.describe('Kịch bản 09 (TV4-06 & TV4-07): Thanh toán QR -> Thu ngân ->
     await visualStep(
       page,
       testInfo,
-      'Bước 3: Trưởng bệnh viện mở AdminDashboardPage kiểm tra đồng bộ số liệu toàn viện',
+      'Bước 3: Giám đốc bệnh viện mở DirectorDashboardPage kiểm tra đồng bộ số liệu toàn viện',
       '09-08-admin-dashboard-sync',
       async () => {
         await page.context().clearCookies();
         await page.evaluate(() => window.localStorage.clear());
-        await loginWithDemoCard(page, 'Giám đốc BV');
-        await expect(page).toHaveURL(/\/admin/);
+        await loginWithDemoCard(page, 'Giám đốc');
+        await expect(page).toHaveURL(/\/director/);
         await expect(page.getByText(/Giường đang sử dụng|Công suất giường/i).first()).toBeVisible();
       }
     );

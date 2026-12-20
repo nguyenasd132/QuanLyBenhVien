@@ -83,11 +83,11 @@ function getPreviewPortalConfig(role: ManagedRoleTab): {
         },
         {
           key: 'CASHIER_PHARMACY',
-          label: 'Thu ngân & Phát thuốc',
+          label: 'Phát thuốc (Quầy dược)',
           icon: <Banknote className="h-4 w-4" />,
-          summaryTitle: 'Quầy Thu ngân & Dược',
-          summaryDesc: 'Thu viện phí, đối soát chuyển khoản VietQR, xuất hóa đơn điện tử và cấp phát đơn thuốc.',
-          highlights: ['Thanh toán VietQR', 'Xuất hóa đơn điện tử', 'Cấp phát thuốc'],
+          summaryTitle: 'Quầy Dược',
+          summaryDesc: 'Cấp phát đơn thuốc đã được Thu ngân (Phòng Tài chính Kế toán) xác nhận thanh toán, tự trừ tồn kho.',
+          highlights: ['Kiểm tra đã thanh toán', 'Cấp phát thuốc', 'Trừ tồn kho'],
         },
         {
           key: 'BED_MANAGEMENT',
@@ -681,7 +681,7 @@ export const AdminPermissionsPage: React.FC = () => {
             {(
               [
                 { id: 'ALL', label: 'Tất cả' },
-                { id: 'DIRECTOR', label: 'Giám đốc BV' },
+                { id: 'DIRECTOR', label: 'Quản trị hệ thống' },
                 { id: 'CLINICAL_DOCTOR', label: 'BS Lâm sàng' },
                 { id: 'CLS_SPECIALTY_DOCTOR', label: 'BS CLS / Chuyên khoa' },
                 { id: 'NURSE_TECH', label: 'Điều dưỡng' },

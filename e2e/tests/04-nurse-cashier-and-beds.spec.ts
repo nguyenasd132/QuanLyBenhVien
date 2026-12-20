@@ -1,21 +1,22 @@
 import { expect, test } from '@playwright/test';
 import { loginWithDemoCard, visualStep } from './helpers/visual-step';
 
-test.describe('Kịch bản 04: Điều dưỡng Thu ngân, Quầy dược & Sơ đồ Giường bệnh', () => {
-  test('Chuyển tab Thu ngân/Phát thuốc và lọc danh sách Giường bệnh nội trú theo khoa/trạng thái', async ({
+test.describe('Kịch bản 04: Điều dưỡng Quầy dược & Sơ đồ Giường bệnh', () => {
+  test('Mở Quầy dược và lọc danh sách Giường bệnh nội trú theo khoa/trạng thái', async ({
     page
   }, testInfo) => {
-    await visualStep(page, testInfo, 'Bước 1: Đăng nhập Điều dưỡng -> mở Thu ngân & Phát thuốc', '04-nurse-cashier', async () => {
+    await visualStep(page, testInfo, 'Bước 1: Đăng nhập Điều dưỡng -> mở Phát thuốc (Quầy dược)', '04-nurse-cashier', async () => {
       await loginWithDemoCard(page, 'Phạm Thị Mai');
       await expect(page).toHaveURL(/\/nurse/);
 
-      await page.getByRole('link', { name: /Thu ngân & Phát thuốc/i }).click();
-      await expect(page).toHaveURL(/\/nurse\/cashier$/);
-      await expect(page.getByText('Thu ngân Viện phí & Cấp phát Thuốc')).toBeVisible();
+      // Thu tiền đã chuyển sang cổng Thu ngân riêng; điều dưỡng chỉ còn Quầy dược.
+      await expect(page.getByRole('link', { name: /Thu ngân/i })).toHaveCount(0);
+      await page.getByRole('link', { name: /Phát thuốc \(Quầy dược\)/i }).click();
+      await expect(page).toHaveURL(/\/nurse\/pharmacy$/);
+      await expect(page.getByRole('heading', { name: 'Cấp phát Thuốc (Quầy dược)' })).toBeVisible();
     });
 
-    await visualStep(page, testInfo, 'Bước 2: Chuyển sang tab "Cấp phát Thuốc (Quầy dược)" & lọc đơn thuốc', '04-nurse-dispensing-tab', async () => {
-      await page.getByRole('button', { name: /Cấp phát Thuốc \(Quầy dược\)/i }).click();
+    await visualStep(page, testInfo, 'Bước 2: Lọc đơn thuốc tại Quầy dược', '04-nurse-dispensing-tab', async () => {
       await page.getByRole('button', { name: 'Tất cả' }).click();
       await expect(page.getByText(/Đơn thuốc|Không có đơn thuốc/i).first()).toBeVisible();
     });

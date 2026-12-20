@@ -1,4 +1,4 @@
-export type Role = 'PATIENT' | 'DOCTOR' | 'NURSE' | 'ADMIN';
+export type Role = 'PATIENT' | 'DOCTOR' | 'NURSE' | 'ADMIN' | 'CASHIER' | 'DIRECTOR';
 export type Gender = 'MALE' | 'FEMALE' | 'OTHER';
 export type SessionType = 'MORNING' | 'AFTERNOON';
 export type BookingType = 'ONLINE' | 'WALK_IN' | 'FOLLOW_UP';
@@ -228,6 +228,8 @@ export interface JwtPayload {
   userId: string;
   email: string;
   role: Role;
+  /** Phiên bản token (User.tokenVersion) để thu hồi phiên khi đăng xuất/đổi mật khẩu */
+  tv?: number;
 }
 
 export interface TriageDataJson {
@@ -265,6 +267,24 @@ export interface InvoiceItemJson {
   quantity: number;
   unitPrice: number;
   lineTotal: number;
+  /** Dòng thuộc danh mục BHYT */
+  bhytCovered?: boolean;
+  /** Đơn giá BHYT thanh toán (≤ đơn giá bán) */
+  bhytUnitPrice?: number | null;
+  /** Số tiền quỹ BHYT chi trả cho dòng này */
+  bhytPayAmount?: number;
+  /** Chỉ định CLS (labOrders[].id) mà dòng này thu tiền — dùng cho hóa đơn CLS_SERVICE */
+  labOrderId?: string | null;
+}
+
+export interface BedSegmentJson {
+  bedId: string;
+  bedNumber: string;
+  roomName: string;
+  dailyRate: number;
+  bhytDailyRate: number | null;
+  from: string;
+  to: string | null;
 }
 
 export interface BedAssignmentHistoryJson {

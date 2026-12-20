@@ -1,5 +1,5 @@
 /**
- * Kiểm thử tích hợp cho /api/admin (TV5) — CẦN DB PostgreSQL đã seed (`npm run db:seed` hoặc lệnh seed của dự án).
+ * Kiểm thử tích hợp cho /api/admin (Quản trị hệ thống) và /api/director (Giám đốc) (TV5) — CẦN DB PostgreSQL đã seed (`npm run db:seed` hoặc lệnh seed của dự án).
  * Chạy: `npx vitest run tests/admin.api.test.ts`
  * Nguyên tắc:
  * - Số liệu dashboard được so với truy vấn DB trực tiếp (không hard-code), trừ ca "baseline" chỉ chạy khi
@@ -19,6 +19,7 @@ const STAMP = Date.now().toString().slice(-8);
 const MISSING_UUID = '00000000-0000-4000-8000-000000000000';
 
 let adminToken = '';
+let directorToken = '';
 let patientToken = '';
 
 const created = {
@@ -33,6 +34,7 @@ const created = {
 
 const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
 const admin = () => bearer(adminToken);
+const director = () => bearer(directorToken);
 
 async function login(email: string): Promise<string> {
   const res = await request(app).post('/api/auth/login').send({ email, password: '123456' });
@@ -50,6 +52,7 @@ function binaryParser(res: any, cb: (err: Error | null, body: Buffer) => void) {
 describe('Admin API (/api/admin)', () => {
   beforeAll(async () => {
     adminToken = await login('admin@antam.vn');
+    directorToken = await login('director@antam.vn');
     patientToken = await login('minhanh.patient@antam.vn');
   });
 
@@ -78,21 +81,59 @@ describe('Admin API (/api/admin)', () => {
 
   describe('phân quyền', () => {
     it('không có token -> 401', async () => {
-      const res = await request(app).get('/api/admin/dashboard');
-      expect(res.status).toBe(401);
+      expect((await request(app).get('/api/director/dashboard')).status).toBe(401);
+      expect((await request(app).get('/api/admin/departments')).status).toBe(401);
     });
 
-    it('tài khoản bệnh nhân -> 403 trên mọi nhóm route admin', async () => {
-      for (const path of ['/api/admin/dashboard', '/api/admin/patients', '/api/admin/reports/export?type=beds']) {
+    it('tài khoản bệnh nhân -> 403 trên mọi nhóm route quản trị và giám đốc', async () => {
+      for (const path of ['/api/director/dashboard', '/api/director/reports/export?type=beds', '/api/admin/departments']) {
         const res = await request(app).get(path).set(bearer(patientToken));
         expect(res.status).toBe(403);
       }
+    });
+
+    it('Quản trị hệ thống không xem bảng điều khiển, báo cáo, nhật ký hay lịch bác sĩ', async () => {
+      for (const path of [
+        '/api/director/dashboard',
+        '/api/director/reports/export?type=beds',
+        '/api/director/audit-logs',
+        '/api/director/schedules'
+      ]) {
+        expect((await request(app).get(path).set(admin())).status).toBe(403);
+      }
+    });
+
+    it('Giám đốc không quản lý tài khoản, khoa phòng, giường hay danh mục', async () => {
+      for (const path of ['/api/admin/departments', '/api/admin/beds', '/api/admin/medicines', '/api/admin/doctors']) {
+        expect((await request(app).get(path).set(director())).status).toBe(403);
+      }
+      const create = await request(app)
+        .post('/api/admin/departments')
+        .set(director())
+        .send({ code: `D${STAMP}`, name: 'Không được tạo' });
+      expect(create.status).toBe(403);
+    });
+
+    it('không còn route xem chi tiết bệnh án, hồ sơ bệnh nhân hay thao tác giường ở cổng quản trị', async () => {
+      for (const path of [
+        '/api/admin/patients',
+        '/api/admin/medical-records',
+        '/api/admin/appointments',
+        '/api/admin/admission-requests',
+        '/api/director/patients',
+        '/api/director/medical-records'
+      ]) {
+        const token = path.startsWith('/api/director') ? director() : admin();
+        expect((await request(app).get(path).set(token)).status).toBe(404);
+      }
+      const admit = await request(app).post(`/api/admin/beds/${MISSING_UUID}/admit`).set(admin()).send({});
+      expect(admit.status).toBe(404);
     });
   });
 
   describe('GET /dashboard (TC-10)', () => {
     it('số liệu giường khớp DB: occupied/total và % công suất', async () => {
-      const res = await request(app).get('/api/admin/dashboard').set(admin());
+      const res = await request(app).get('/api/director/dashboard').set(director());
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
 
@@ -115,7 +156,7 @@ describe('Admin API (/api/admin)', () => {
     });
 
     it.runIf(process.env.SEED_BASELINE === '1')('DB vừa seed: 156/200 giường = 78%', async () => {
-      const res = await request(app).get('/api/admin/dashboard').set(admin());
+      const res = await request(app).get('/api/director/dashboard').set(director());
       const beds = res.body.data.kpis.bedOccupancy;
       expect(beds.total).toBe(200);
       expect(beds.occupied).toBe(156);
@@ -123,14 +164,14 @@ describe('Admin API (/api/admin)', () => {
     });
 
     it('lịch hẹn hôm nay: tổng các nhóm trạng thái bằng tổng', async () => {
-      const res = await request(app).get('/api/admin/dashboard').set(admin());
+      const res = await request(app).get('/api/director/dashboard').set(director());
       const a = res.body.data.kpis.todayAppointments;
       expect(a.upcoming + a.inProgress + a.completed + a.cancelled).toBe(a.total);
       expect(res.body.data.todayAppointmentsList.length).toBeLessThanOrEqual(500);
     });
 
     it('biểu đồ 7 ngày có đủ 7 điểm, tăng dần và kết thúc ở ngày của dashboard', async () => {
-      const res = await request(app).get('/api/admin/dashboard').set(admin());
+      const res = await request(app).get('/api/director/dashboard').set(director());
       const series: any[] = res.body.data.visitsComparison7Days;
       expect(series).toHaveLength(7);
       expect(series[6].date).toBe(res.body.data.date);
@@ -138,7 +179,7 @@ describe('Admin API (/api/admin)', () => {
     });
 
     it('doanh thu khớp tổng hóa đơn PAID trong DB và hai loại cộng lại bằng tổng', async () => {
-      const res = await request(app).get('/api/admin/dashboard').set(admin());
+      const res = await request(app).get('/api/director/dashboard').set(director());
       const r = res.body.data.revenueSummary;
       const paid = await prisma.invoice.aggregate({ where: { status: 'PAID' }, _sum: { totalAmount: true } });
       expect(r.totalPaid).toBe(paid._sum.totalAmount ?? 0);
@@ -146,10 +187,10 @@ describe('Admin API (/api/admin)', () => {
     });
 
     it('?date= xem lại ngày khác; ngày sai -> 400', async () => {
-      const ok = await request(app).get('/api/admin/dashboard?date=2026-11-25').set(admin());
+      const ok = await request(app).get('/api/director/dashboard?date=2026-11-25').set(director());
       expect(ok.status).toBe(200);
       expect(ok.body.data.date).toBe('2026-11-25');
-      const bad = await request(app).get('/api/admin/dashboard?date=hom-nay').set(admin());
+      const bad = await request(app).get('/api/director/dashboard?date=hom-nay').set(director());
       expect(bad.status).toBe(400);
     });
   });
@@ -157,8 +198,8 @@ describe('Admin API (/api/admin)', () => {
   describe('GET /reports/export (CSV, TC-10)', () => {
     it('báo cáo giường: Content-Type CSV, có BOM UTF-8, đủ dòng bằng số giường + 1 dòng tiêu đề', async () => {
       const res = await request(app)
-        .get('/api/admin/reports/export?type=beds')
-        .set(admin())
+        .get('/api/director/reports/export?type=beds')
+        .set(director())
         .buffer(true)
         .parse(binaryParser);
       expect(res.status).toBe(200);
@@ -178,8 +219,8 @@ describe('Admin API (/api/admin)', () => {
     it('cả 4 loại báo cáo đều xuất được và có BOM', async () => {
       for (const type of ['appointments', 'revenue', 'beds', 'patients']) {
         const res = await request(app)
-          .get(`/api/admin/reports/export?type=${type}`)
-          .set(admin())
+          .get(`/api/director/reports/export?type=${type}`)
+          .set(director())
           .buffer(true)
           .parse(binaryParser);
         expect(res.status).toBe(200);
@@ -187,91 +228,35 @@ describe('Admin API (/api/admin)', () => {
       }
     });
 
-    it('type lạ hoặc from > to -> 400', async () => {
-      expect((await request(app).get('/api/admin/reports/export?type=users').set(admin())).status).toBe(400);
-      expect((await request(app).get('/api/admin/reports/export').set(admin())).status).toBe(400);
-      const res = await request(app)
-        .get('/api/admin/reports/export?type=appointments&from=2026-12-10&to=2026-12-01')
-        .set(admin());
-      expect(res.status).toBe(400);
-    });
-  });
-
-  describe('tra cứu toàn viện (phân trang + lọc)', () => {
-    it('GET /appointments: meta đúng, trang 2 không trùng trang 1, lọc theo trạng thái và ngày', async () => {
-      const p1 = await request(app).get('/api/admin/appointments?limit=5&page=1').set(admin());
-      expect(p1.status).toBe(200);
-      expect(p1.body.meta.page).toBe(1);
-      expect(p1.body.meta.limit).toBe(5);
-      expect(p1.body.data.length).toBeLessThanOrEqual(5);
-      expect(p1.body.meta.total).toBeGreaterThanOrEqual(p1.body.data.length);
-
-      if (p1.body.meta.total > 5) {
-        const p2 = await request(app).get('/api/admin/appointments?limit=5&page=2').set(admin());
-        const ids1 = new Set(p1.body.data.map((a: any) => a.id));
-        expect(p2.body.data.every((a: any) => !ids1.has(a.id))).toBe(true);
-      }
-
-      const done = await request(app).get('/api/admin/appointments?status=COMPLETED&limit=20').set(admin());
-      expect(done.body.data.every((a: any) => a.status === 'COMPLETED')).toBe(true);
-
-      if (p1.body.data.length > 0) {
-        const day = p1.body.data[0].appointmentDate as string;
-        const byDate = await request(app).get(`/api/admin/appointments?date=${day}&limit=50`).set(admin());
-        expect(byDate.body.data.every((a: any) => a.appointmentDate === day)).toBe(true);
-      }
-    });
-
-    it('limit > 100 hoặc trạng thái lạ -> 400', async () => {
-      expect((await request(app).get('/api/admin/appointments?limit=1000').set(admin())).status).toBe(400);
-      expect((await request(app).get('/api/admin/appointments?status=DONE').set(admin())).status).toBe(400);
-    });
-
-    it('GET /patients: tìm theo mã bệnh nhân; GET /patients/:id trả đủ hồ sơ + lịch sử', async () => {
-      const list = await request(app).get('/api/admin/patients?limit=5').set(admin());
-      expect(list.status).toBe(200);
-      expect(list.body.data.length).toBeGreaterThan(0);
-      const first = list.body.data[0];
-
-      const found = await request(app).get(`/api/admin/patients?search=${first.patientCode}`).set(admin());
-      expect(found.body.data.some((p: any) => p.id === first.id)).toBe(true);
-
-      const detail = await request(app).get(`/api/admin/patients/${first.id}`).set(admin());
-      expect(detail.status).toBe(200);
-      expect(detail.body.data.patient.id).toBe(first.id);
-      expect(Array.isArray(detail.body.data.appointments)).toBe(true);
-      expect(Array.isArray(detail.body.data.records)).toBe(true);
-      expect(Array.isArray(detail.body.data.invoices)).toBe(true);
-    });
-
-    it('GET /patients/:id: id không tồn tại -> 404, id sai định dạng -> 400', async () => {
-      expect((await request(app).get(`/api/admin/patients/${MISSING_UUID}`).set(admin())).status).toBe(404);
-      expect((await request(app).get('/api/admin/patients/abc').set(admin())).status).toBe(400);
-    });
-
-    it('GET /medical-records: có phân trang và mỗi bệnh án có trường prescription (đơn thuốc hoặc null)', async () => {
-      const res = await request(app).get('/api/admin/medical-records?limit=5').set(admin());
-      expect(res.status).toBe(200);
-      expect(res.body.meta.limit).toBe(5);
-      for (const r of res.body.data) {
-        expect(typeof r.recordCode).toBe('string');
-        expect('prescription' in r).toBe(true);
-      }
-      const drafts = await request(app).get('/api/admin/medical-records?status=DRAFT&limit=20').set(admin());
-      expect(drafts.body.data.every((r: any) => r.status === 'DRAFT')).toBe(true);
-    });
-
-    it('GET /medical-records/:id: trả đúng bệnh án; id không tồn tại -> 404, sai định dạng -> 400', async () => {
-      const list = await request(app).get('/api/admin/medical-records?limit=1').set(admin());
-      const first = list.body.data[0];
-      if (first) {
-        const res = await request(app).get(`/api/admin/medical-records/${first.id}`).set(admin());
+    it('báo cáo không chứa thông tin định danh người bệnh; báo cáo người bệnh là số liệu tổng hợp', async () => {
+      const header = async (type: string) => {
+        const res = await request(app)
+          .get(`/api/director/reports/export?type=${type}`)
+          .set(director())
+          .buffer(true)
+          .parse(binaryParser);
         expect(res.status).toBe(200);
-        expect(res.body.data.id).toBe(first.id);
-        expect(res.body.data.recordCode).toBe(first.recordCode);
+        return (res.body as Buffer).toString('utf8').replace(/^\uFEFF/, '').split('\r\n')[0];
+      };
+      for (const type of ['appointments', 'revenue', 'beds']) {
+        const h = await header(type);
+        expect(h).not.toContain('Bệnh nhân');
+        expect(h).not.toContain('Mã bệnh nhân');
+        expect(h).not.toContain('Số điện thoại');
       }
-      expect((await request(app).get(`/api/admin/medical-records/${MISSING_UUID}`).set(admin())).status).toBe(404);
-      expect((await request(app).get('/api/admin/medical-records/abc').set(admin())).status).toBe(400);
+      const patients = await header('patients');
+      expect(patients).toContain('Số người bệnh mới');
+      expect(patients).not.toContain('CCCD');
+      expect(patients).not.toContain('Họ tên');
+    });
+
+    it('type lạ hoặc from > to -> 400', async () => {
+      expect((await request(app).get('/api/director/reports/export?type=users').set(director())).status).toBe(400);
+      expect((await request(app).get('/api/director/reports/export').set(director())).status).toBe(400);
+      const res = await request(app)
+        .get('/api/director/reports/export?type=appointments&from=2026-12-10&to=2026-12-01')
+        .set(director());
+      expect(res.status).toBe(400);
     });
   });
 
@@ -410,30 +395,39 @@ describe('Admin API (/api/admin)', () => {
         .post('/api/admin/doctors')
         .set(admin())
         .send({ email, fullName: 'Bác sĩ Kiểm Thử', doctorCode: `bsx${STAMP}`, departmentId: dept!.id, specialty: 'Nội tổng quát' });
-      expect(created1.status).toBe(201);
-      expect(created1.body.data.doctorCode).toBe(`BSX${STAMP}`);
-      expect(created1.body.data.isActive).toBe(true);
-      const doctorId = created1.body.data.id as string;
+      // Không còn mật khẩu mặc định 123456: thiếu mật khẩu -> 400
+      expect(created1.status).toBe(400);
+
+      const created1b = await request(app)
+        .post('/api/admin/doctors')
+        .set(admin())
+        .send({ email, password: 'BacSi#2026', fullName: 'Bác sĩ Kiểm Thử', doctorCode: `bsx${STAMP}`, departmentId: dept!.id, specialty: 'Nội tổng quát' });
+      expect(created1b.status).toBe(201);
+      expect(created1b.body.data.doctorCode).toBe(`BSX${STAMP}`);
+      expect(created1b.body.data.isActive).toBe(true);
+      const doctorId = created1b.body.data.id as string;
       created.doctorIds.push(doctorId);
-      created.userIds.push(created1.body.data.userId as string);
+      created.userIds.push(created1b.body.data.userId as string);
 
       // Email trùng (khác hoa/thường) -> 409
       const dup = await request(app)
         .post('/api/admin/doctors')
         .set(admin())
-        .send({ email: email.toUpperCase(), fullName: 'Trùng email', doctorCode: `bsy${STAMP}`, departmentId: dept!.id, specialty: 'Nội' });
+        .send({ email: email.toUpperCase(), password: 'BacSi#2026', fullName: 'Trùng email', doctorCode: `bsy${STAMP}`, departmentId: dept!.id, specialty: 'Nội' });
       expect(dup.status).toBe(409);
 
-      // Mật khẩu mặc định 123456 đăng nhập được với vai trò DOCTOR
-      const loginRes = await request(app).post('/api/auth/login').send({ email, password: '123456' });
+      // Mật khẩu admin đặt khi tạo đăng nhập được với vai trò DOCTOR; 123456 thì không
+      const weakLogin = await request(app).post('/api/auth/login').send({ email, password: '123456' });
+      expect(weakLogin.status).toBe(401);
+      const loginRes = await request(app).post('/api/auth/login').send({ email, password: 'BacSi#2026' });
       expect(loginRes.status).toBe(200);
       expect(loginRes.body.data.user.role).toBe('DOCTOR');
 
       // Phân lịch cho ngày mai, cả hai buổi
       const tomorrow = addDays(getTodayDateString(), 1);
       const sched = await request(app)
-        .post('/api/admin/schedules')
-        .set(admin())
+        .post('/api/director/schedules')
+        .set(director())
         .send({ doctorId, date: tomorrow });
       expect(sched.status).toBe(201);
       expect(sched.body.data).toHaveLength(2);
@@ -441,30 +435,30 @@ describe('Admin API (/api/admin)', () => {
 
       // Gọi lại với maxPatients mới: cập nhật, không tạo trùng
       const again = await request(app)
-        .post('/api/admin/schedules')
-        .set(admin())
+        .post('/api/director/schedules')
+        .set(director())
         .send({ doctorId, date: tomorrow, maxPatients: 12 });
       expect(again.status).toBe(201);
       const listed = await request(app)
-        .get(`/api/admin/schedules?doctorId=${doctorId}&from=${tomorrow}&to=${tomorrow}`)
-        .set(admin());
+        .get(`/api/director/schedules?doctorId=${doctorId}&from=${tomorrow}&to=${tomorrow}`)
+        .set(director());
       expect(listed.body.data).toHaveLength(2);
       expect(listed.body.data.every((s: any) => s.maxPatients === 12)).toBe(true);
 
       // Quy tắc chặn
       const past = await request(app)
-        .post('/api/admin/schedules')
-        .set(admin())
+        .post('/api/director/schedules')
+        .set(director())
         .send({ doctorId, date: addDays(getTodayDateString(), -1) });
       expect(past.status).toBe(400);
       const zero = await request(app)
-        .patch(`/api/admin/schedules/${listed.body.data[0].id}`)
-        .set(admin())
+        .patch(`/api/director/schedules/${listed.body.data[0].id}`)
+        .set(director())
         .send({ maxPatients: 0 });
       expect(zero.status).toBe(400);
       const toggle = await request(app)
-        .patch(`/api/admin/schedules/${listed.body.data[0].id}`)
-        .set(admin())
+        .patch(`/api/director/schedules/${listed.body.data[0].id}`)
+        .set(director())
         .send({ isAvailable: false });
       expect(toggle.status).toBe(200);
       expect(toggle.body.data.isAvailable).toBe(false);
@@ -488,7 +482,7 @@ describe('Admin API (/api/admin)', () => {
       const res = await request(app)
         .post('/api/admin/nurses')
         .set(admin())
-        .send({ email, fullName: 'Điều dưỡng Kiểm Thử', nurseCode: `ddx${STAMP}`, departmentId: dept!.id, shift: 'Ca sáng' });
+        .send({ email, password: 'DieuDuong#2026', fullName: 'Điều dưỡng Kiểm Thử', nurseCode: `ddx${STAMP}`, departmentId: dept!.id, shift: 'Ca sáng' });
       expect(res.status).toBe(201);
       created.nurseIds.push(res.body.data.id as string);
       created.userIds.push(res.body.data.userId as string);

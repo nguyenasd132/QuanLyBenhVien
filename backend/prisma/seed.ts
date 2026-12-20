@@ -1,7 +1,9 @@
 import crypto from 'crypto';
 import { PrismaClient, Role, SessionType } from '@prisma/client';
 import bcrypt from 'bcryptjs';
+import { seedBilling } from './seed-billing';
 import { seedTeam } from './seed-team';
+import { seedToday } from './seed-today';
 
 const prisma = new PrismaClient();
 
@@ -33,12 +35,25 @@ function computeEst(session: SessionType, stt: number, avg = 12): string {
 }
 
 async function main() {
+  // Dữ liệu mẫu có nhiều tài khoản (kể cả ADMIN) dùng chung mật khẩu 123456.
+  // Khi chạy thật chỉ seed nếu cố ý bật SEED_DEMO=true (ví dụ máy demo đồ án).
+  if (process.env.NODE_ENV === 'production' && process.env.SEED_DEMO !== 'true') {
+    console.log('NODE_ENV=production và SEED_DEMO khác "true": bỏ qua dữ liệu mẫu (tài khoản demo mật khẩu 123456).');
+    return;
+  }
+  if (process.env.SEED_DEMO === 'true' && process.env.NODE_ENV === 'production') {
+    console.warn('[SECURITY] Đang nạp dữ liệu demo ở môi trường production: các tài khoản mẫu có mật khẩu 123456.');
+  }
+
   const existingAdmin = await prisma.user.findUnique({
     where: { email: 'admin@antam.vn' }
   });
   if (existingAdmin) {
     console.log('Seed data already exists — skipping seed.');
     await seedTeam(prisma, process.env.SEED_ANCHOR_DATE || getTodayVn());
+    await seedBilling(prisma);
+    // CSDL đã seed từ hôm trước: bổ sung lịch hẹn/hóa đơn cho hôm nay để các màn hình không trống
+    await seedToday(prisma, getTodayVn());
     return;
   }
 
@@ -199,7 +214,7 @@ async function main() {
     { dept: deptKhac, prefix: 'KHAC', totalBeds: 40, occupied: 28, maintenance: 1, floor: 'Tầng 7' }
   ];
 
-  // 3. Admin User
+  // 3. Quản trị hệ thống (ADMIN) và Giám đốc bệnh viện (DIRECTOR)
   await prisma.user.create({
     data: {
       email: 'admin@antam.vn',
@@ -207,6 +222,15 @@ async function main() {
       fullName: 'Minh Anh',
       phone: '0901000001',
       role: Role.ADMIN
+    }
+  });
+  await prisma.user.create({
+    data: {
+      email: 'director@antam.vn',
+      passwordHash,
+      fullName: 'TS.BS Trần Quốc Bảo',
+      phone: '0901000002',
+      role: Role.DIRECTOR
     }
   });
 
@@ -513,7 +537,8 @@ async function main() {
         email: ep.email,
         passwordHash,
         fullName: ep.name,
-        phone: '0909555000',
+        // Mỗi bệnh nhân một SĐT riêng (tránh đăng nhập OTP nhầm tài khoản)
+        phone: `09095${ep.code.replace(/\D/g, '').slice(-5)}`,
         role: Role.PATIENT,
         patientProfile: {
           create: {
@@ -1178,13 +1203,12 @@ async function main() {
       const key = `${doc.id}|${dateStr}|${session}`;
       const nextStt = (doctorSessionCounters.get(key) || 0) + 1;
 
-      // Ensure patient doesn't collide with same doc/date/session
+      // 1 bệnh nhân chỉ có 1 lịch / bác sĩ / ngày (không phân biệt buổi)
       const already = await prisma.appointment.findFirst({
         where: {
           patientId: pat.id,
           doctorId: doc.id,
-          appointmentDate: toDateOnly(dateStr),
-          session
+          appointmentDate: toDateOnly(dateStr)
         }
       });
       if (already) continue;
@@ -2700,8 +2724,11 @@ async function main() {
     }
   });
 
-  // Doctor Huy (Nhi khoa) AFTERNOON: Phạm Quốc Bảo (FOLLOW_UP, BOOKED)
-  const todayHuyAftKey = `${docHuy.id}|${today}|AFTERNOON`;
+  // Doctor Huy (Nhi khoa): Phạm Quốc Bảo tái khám NGÀY MAI buổi chiều (FOLLOW_UP, BOOKED).
+  // Không đặt cùng ngày với lượt khám sáng nay: 1 bệnh nhân chỉ có 1 lịch hiệu lực / bác sĩ / ngày.
+  const followUpDate = addDays(today, 1);
+  const todayHuyAftKey = `${docHuy.id}|${followUpDate}|AFTERNOON`;
+  const baoFollowUpStt = (doctorSessionCounters.get(todayHuyAftKey) || 0) + 1;
   await prisma.appointment.create({
     data: {
       appointmentCode: 'LH-TODAY-016',
@@ -2709,17 +2736,17 @@ async function main() {
       doctorId: docHuy.id,
       departmentId: docHuy.departmentId,
       scheduleId: scheduleMap.get(todayHuyAftKey)!,
-      appointmentDate: toDateOnly(today),
+      appointmentDate: toDateOnly(followUpDate),
       session: 'AFTERNOON',
-      queueNumber: 1,
-      estimatedTime: computeEst('AFTERNOON', 1),
+      queueNumber: baoFollowUpStt,
+      estimatedTime: computeEst('AFTERNOON', baoFollowUpStt),
       bookingType: 'FOLLOW_UP',
       bookingFlow: 'FOLLOW_UP',
       status: 'BOOKED',
       chiefComplaint: 'Tái khám đánh giá đáp ứng điều trị hô hấp'
     }
   });
-  doctorSessionCounters.set(todayHuyAftKey, 1);
+  doctorSessionCounters.set(todayHuyAftKey, baoFollowUpStt);
 
   // 13c. Historical Medical Records (2-3 days ago) for rich Patient History & Admin lookup
   const twoDaysAgoStr = addDays(today, -2);
@@ -3485,6 +3512,9 @@ async function main() {
 
   // 15. Tài khoản thành viên nhóm + dữ liệu demo
   await seedTeam(prisma, today);
+
+  // 16. Thu ngân, danh mục BHYT, đơn giá giường, đợt nội trú & tạm ứng
+  await seedBilling(prisma);
 
   console.log(
     'Seed completed successfully! (20 tables: 200 beds, 7 doctors, 2 nurses, PACS X-ray/CT/MRI studies & MinIO/S3 assets ready)'

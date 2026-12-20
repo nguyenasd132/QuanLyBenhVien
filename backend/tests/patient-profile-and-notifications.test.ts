@@ -2,6 +2,10 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { app } from '../src/app';
 import { prisma } from '../src/config/prisma';
+import { uniquePhone } from './helpers/unique-phone';
+
+const PHONE_0905123456 = uniquePhone();
+const PHONE_0909888777 = uniquePhone();
 
 const STAMP = Date.now();
 let patientToken = '';
@@ -93,7 +97,7 @@ describe('Patient Health Profile & Notifications API (TV2-05)', () => {
       .set('Authorization', `Bearer ${patientToken}`)
       .send({
         fullName: 'Nguyễn Hồ Sơ Đã Sửa',
-        phone: '0905123456',
+        phone: PHONE_0905123456,
         dateOfBirth: '1997-08-20',
         gender: 'FEMALE',
         bloodType: 'O+',
@@ -108,7 +112,7 @@ describe('Patient Health Profile & Notifications API (TV2-05)', () => {
         emergencyContact: {
           name: 'Trần Văn Bảo',
           relationship: 'Chồng',
-          phone: '0909888777'
+          phone: PHONE_0909888777
         }
       });
 
@@ -119,7 +123,7 @@ describe('Patient Health Profile & Notifications API (TV2-05)', () => {
     expect(putRes.body.data.allergies).toHaveLength(2);
     expect(putRes.body.data.allergies[0].name).toBe('Penicillin');
     expect(putRes.body.data.chronicConditions[0].name).toBe('Viêm xoang mạn');
-    expect(putRes.body.data.emergencyContact?.phone).toBe('0909888777');
+    expect(putRes.body.data.emergencyContact?.phone).toBe(PHONE_0909888777);
 
     const patchRes = await request(app)
       .patch('/api/patient/profile')

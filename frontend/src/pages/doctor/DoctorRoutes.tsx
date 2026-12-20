@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import {
+  BedDouble,
   CalendarClock,
   ListOrdered,
   Lock,
@@ -17,6 +18,7 @@ import { DoctorExamPage } from './DoctorExamPage';
 import { DoctorPatientsPage } from './DoctorPatientsPage';
 import { DoctorPacsPage } from './DoctorPacsPage';
 import { DoctorSchedulePage } from './DoctorSchedulePage';
+import { DoctorInpatientPage } from './DoctorInpatientPage';
 
 const NoDoctorModulesView: React.FC<{ roleLabel: string }> = ({ roleLabel }) => (
   <div className="max-w-lg mx-auto py-12">
@@ -75,6 +77,14 @@ export const DoctorRoutes: React.FC = () => {
         label: 'Bệnh nhân của tôi',
         shortLabel: 'Bệnh nhân',
         icon: <Users className="h-5 w-5" />,
+      });
+    }
+    if (canExam || canMyPatients) {
+      items.push({
+        to: '/doctor/inpatient',
+        label: 'Điều trị nội trú & giấy tờ',
+        shortLabel: 'Nội trú',
+        icon: <BedDouble className="h-5 w-5" />,
       });
     }
     if (canInputPacs) {
@@ -142,6 +152,7 @@ export const DoctorRoutes: React.FC = () => {
             </>
           )}
           {canMyPatients && <Route path="patients" element={<DoctorPatientsPage />} />}
+          {(canExam || canMyPatients) && <Route path="inpatient" element={<DoctorInpatientPage />} />}
           {canInputPacs && <Route path="pacs" element={<DoctorPacsPage />} />}
           {canSchedule && <Route path="schedules" element={<DoctorSchedulePage />} />}
           <Route

@@ -22,13 +22,15 @@ describe('Routes Auth & RBAC Middleware (/api)', () => {
   let doctorToken: string;
   let nurseToken: string;
   let adminToken: string;
+  let directorToken: string;
 
   beforeAll(async () => {
-    [patientToken, doctorToken, nurseToken, adminToken] = await Promise.all([
+    [patientToken, doctorToken, nurseToken, adminToken, directorToken] = await Promise.all([
       getRealOrFallbackToken('minhanh.patient@antam.vn', 'PATIENT', '00000000-0000-0000-0000-000000000011'),
       getRealOrFallbackToken('long.doctor@antam.vn', 'DOCTOR', '00000000-0000-0000-0000-000000000012'),
       getRealOrFallbackToken('mai.nurse@antam.vn', 'NURSE', '00000000-0000-0000-0000-000000000013'),
-      getRealOrFallbackToken('admin@antam.vn', 'ADMIN', '00000000-0000-0000-0000-000000000014')
+      getRealOrFallbackToken('admin@antam.vn', 'ADMIN', '00000000-0000-0000-0000-000000000014'),
+      getRealOrFallbackToken('director@antam.vn', 'DIRECTOR', '00000000-0000-0000-0000-000000000015')
     ]);
   });
 
@@ -60,9 +62,9 @@ describe('Routes Auth & RBAC Middleware (/api)', () => {
       { method: 'get' as const, path: '/api/patient/appointments' },
       { method: 'get' as const, path: '/api/doctor/queue' },
       { method: 'get' as const, path: '/api/nurse/beds' },
-      { method: 'get' as const, path: '/api/nurse/payments' },
+      { method: 'get' as const, path: '/api/cashier/payments' },
       { method: 'post' as const, path: '/api/nurse/appointments/walk-in' },
-      { method: 'get' as const, path: '/api/admin/dashboard' }
+      { method: 'get' as const, path: '/api/director/dashboard' }
     ];
 
     it.each(protectedEndpoints)(
@@ -94,9 +96,10 @@ describe('Routes Auth & RBAC Middleware (/api)', () => {
       const targets = [
         '/api/doctor/queue',
         '/api/nurse/beds',
-        '/api/nurse/payments',
+        '/api/cashier/payments',
         '/api/nurse/patients',
-        '/api/admin/dashboard'
+        '/api/admin/departments',
+        '/api/director/dashboard'
       ];
 
       for (const path of targets) {
@@ -107,7 +110,7 @@ describe('Routes Auth & RBAC Middleware (/api)', () => {
     });
 
     it('blocks DOCTOR from PATIENT, NURSE, and ADMIN endpoints', async () => {
-      const targets = ['/api/patient/appointments', '/api/nurse/beds', '/api/admin/dashboard'];
+      const targets = ['/api/patient/appointments', '/api/nurse/beds', '/api/admin/departments', '/api/director/dashboard'];
 
       for (const path of targets) {
         const res = await request(app).get(path).set('Authorization', `Bearer ${doctorToken}`);
@@ -117,7 +120,7 @@ describe('Routes Auth & RBAC Middleware (/api)', () => {
     });
 
     it('blocks NURSE from PATIENT, DOCTOR, and ADMIN endpoints', async () => {
-      const targets = ['/api/patient/appointments', '/api/doctor/queue', '/api/admin/dashboard'];
+      const targets = ['/api/patient/appointments', '/api/doctor/queue', '/api/admin/departments', '/api/director/dashboard'];
 
       for (const path of targets) {
         const res = await request(app).get(path).set('Authorization', `Bearer ${nurseToken}`);
@@ -126,11 +129,37 @@ describe('Routes Auth & RBAC Middleware (/api)', () => {
       }
     });
 
-    it('blocks ADMIN from PATIENT, DOCTOR, and NURSE endpoints', async () => {
-      const targets = ['/api/patient/appointments', '/api/doctor/queue', '/api/nurse/beds'];
+    it('blocks ADMIN from PATIENT, DOCTOR, NURSE, and DIRECTOR endpoints', async () => {
+      const targets = [
+        '/api/patient/appointments',
+        '/api/doctor/queue',
+        '/api/nurse/beds',
+        '/api/director/dashboard',
+        '/api/imaging/studies',
+        '/api/imaging/assets'
+      ];
 
       for (const path of targets) {
         const res = await request(app).get(path).set('Authorization', `Bearer ${adminToken}`);
+        expect(res.status).toBe(403);
+        expect(res.body.error.code).toBe('FORBIDDEN');
+      }
+    });
+
+    it('blocks DIRECTOR from PATIENT, DOCTOR, NURSE, CASHIER, and ADMIN endpoints', async () => {
+      const targets = [
+        '/api/patient/appointments',
+        '/api/doctor/queue',
+        '/api/nurse/beds',
+        '/api/cashier/payments',
+        '/api/admin/departments',
+        '/api/inpatient/stays',
+        '/api/imaging/studies',
+        '/api/imaging/assets'
+      ];
+
+      for (const path of targets) {
+        const res = await request(app).get(path).set('Authorization', `Bearer ${directorToken}`);
         expect(res.status).toBe(403);
         expect(res.body.error.code).toBe('FORBIDDEN');
       }
@@ -143,7 +172,8 @@ describe('Routes Auth & RBAC Middleware (/api)', () => {
         { token: patientToken, path: '/api/patient/appointments' },
         { token: doctorToken, path: '/api/doctor/queue' },
         { token: nurseToken, path: '/api/nurse/procedures' },
-        { token: adminToken, path: '/api/admin/dashboard' }
+        { token: adminToken, path: '/api/admin/departments' },
+        { token: directorToken, path: '/api/director/dashboard' }
       ];
 
       for (const check of ownPortalChecks) {

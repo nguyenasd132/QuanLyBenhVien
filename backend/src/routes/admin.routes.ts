@@ -1,4 +1,18 @@
 import { Request, Response, Router } from 'express';
+import {
+  accountAction,
+  AuditChanges,
+  AuditEntityType,
+  AuditSnapshot,
+  auditFromRequest,
+  describeSnapshot,
+  diffForAudit,
+  hasPasswordReset,
+  hasPriceChange,
+  loadAuditSnapshot,
+  priceChanges,
+  redactAuditInput
+} from '../authz/audit-trail';
 import { authenticate, requirePermission, requireRole } from '../middleware/auth';
 import { asyncHandler } from '../middleware/errorHandler';
 import { validateBody, validateQuery } from '../middleware/validate';
@@ -9,18 +23,11 @@ import {
   createMedicineSchema,
   createNurseSchema,
   createRoomSchema,
-  createSchedulesSchema,
   createServiceSchema,
-  dashboardQuerySchema,
-  exportReportQuerySchema,
   idParamSchema,
-  listAppointmentsQuerySchema,
   listBedsQuerySchema,
   listMedicinesQuerySchema,
-  listPatientsQuerySchema,
-  listRecordsQuerySchema,
   listRoomsQuerySchema,
-  listSchedulesQuerySchema,
   listServicesQuerySchema,
   listStaffQuerySchema,
   updateBedSchema,
@@ -29,89 +36,111 @@ import {
   updateMedicineSchema,
   updateNurseSchema,
   updateRoomSchema,
-  updateScheduleSchema,
-  updateServiceSchema
+  updateServiceSchema,
+  createCashierSchema,
+  updateCashierSchema,
+  listCashiersQuerySchema
 } from '../schemas/admin.schemas';
-import { z } from 'zod';
 import * as adminService from '../services/admin.service';
+import * as cashierAdminService from '../services/admin-cashier.service';
 import * as bedService from '../services/bed.service';
-import { sendError, sendSuccess } from '../utils/response';
+import { sendSuccess } from '../utils/response';
 
 const router = Router();
 
-router.use(authenticate, requireRole('ADMIN'));
+/**
+ * Cổng Quản trị hệ thống (ADMIN): tài khoản nhân viên, khoa, phòng, giường (hạ tầng),
+ * danh mục thuốc và dịch vụ. Thao tác nhập/chuyển/xuất giường thuộc cổng Điều dưỡng;
+ * bảng điều khiển, báo cáo, nhật ký và lịch bác sĩ thuộc cổng Giám đốc (/api/director).
+ */
+router.use(authenticate, requireRole('ADMIN'), requirePermission('admin:manage'));
 
 /** Lấy và kiểm tra :id (UUID); ZodError sẽ được errorHandler trả về 400. */
 const getId = (req: Request) => idParamSchema.parse(req.params).id;
 
-const searchBedPatientsQuerySchema = z.object({
-  search: z.string().trim().optional(),
-  excludeAdmitted: z.enum(['true', 'false']).optional()
-});
+/* ---------- Ghi nhật ký thao tác quản trị ---------- */
 
-/* Dashboard*/
-router.get(
-  '/dashboard',
-  validateQuery(dashboardQuerySchema),
-  asyncHandler(async (req: Request, res: Response) =>
-    sendSuccess(res, await adminService.getDashboard((req.query as { date?: string }).date))
-  )
-);
+type ActionPicker = (before: AuditSnapshot | null, changes: AuditChanges, body: unknown) => string;
 
-/* Tra cứu toàn viện và xuất báo cáo CSV*/
-router.get(
-  '/appointments',
-  validateQuery(listAppointmentsQuerySchema),
-  asyncHandler(async (req: Request, res: Response) => {
-    const { data, meta } = await adminService.listAppointments(req.query as never);
-    return sendSuccess(res, data, 200, meta);
-  })
-);
+/** POST tạo mới: ghi log sau khi tạo thành công, kèm dữ liệu đã bỏ mật khẩu. */
+function auditedCreate<T extends { id: string }>(
+  entityType: AuditEntityType,
+  action: string,
+  run: (req: Request) => Promise<T>
+) {
+  return asyncHandler(async (req: Request, res: Response) => {
+    const result = await run(req);
+    await auditFromRequest(req, {
+      action,
+      entityType,
+      entityId: result.id,
+      details: { ...describeSnapshot(result as unknown as AuditSnapshot), input: redactAuditInput(req.body) }
+    });
+    return sendSuccess(res, result, 201);
+  });
+}
 
-router.get(
-  '/patients',
-  validateQuery(listPatientsQuerySchema),
-  asyncHandler(async (req: Request, res: Response) => {
-    const { data, meta } = await adminService.listPatients(req.query as never);
-    return sendSuccess(res, data, 200, meta);
-  })
-);
+/** PATCH sửa: chụp bản ghi trước khi sửa để lưu giá trị cũ → mới của từng trường. */
+function auditedUpdate<T>(
+  entityType: AuditEntityType,
+  pickAction: ActionPicker,
+  run: (req: Request, id: string) => Promise<T>,
+  present: (result: T) => unknown = (result) => result
+) {
+  return asyncHandler(async (req: Request, res: Response) => {
+    const id = getId(req);
+    const before = await loadAuditSnapshot(entityType, id);
+    const result = await run(req, id);
+    const changes = diffForAudit(before, req.body);
+    const details: Record<string, unknown> = { ...describeSnapshot(before), changes };
+    if (hasPasswordReset(req.body)) details.passwordReset = true;
+    if (hasPriceChange(changes)) details.priceChanges = priceChanges(changes);
+    await auditFromRequest(req, {
+      action: pickAction(before, changes, req.body),
+      entityType,
+      entityId: id,
+      details
+    });
+    return sendSuccess(res, present(result));
+  });
+}
 
-router.get(
-  '/patients/:id',
-  asyncHandler(async (req: Request, res: Response) =>
-    sendSuccess(res, await adminService.getPatientDetail(getId(req)))
-  )
-);
+/** DELETE (xóa mềm/ngưng hoặc xóa cứng): chỉ ghi khi bản ghi thật sự đổi trạng thái. */
+function auditedDelete<T>(
+  entityType: AuditEntityType,
+  action: string,
+  run: (id: string) => Promise<T>
+) {
+  return asyncHandler(async (req: Request, res: Response) => {
+    const id = getId(req);
+    const before = await loadAuditSnapshot(entityType, id);
+    const result = await run(id);
+    if (before && before.isActive !== false) {
+      await auditFromRequest(req, { action, entityType, entityId: id, details: describeSnapshot(before) });
+    }
+    return sendSuccess(res, result);
+  });
+}
 
-router.get(
-  '/medical-records',
-  validateQuery(listRecordsQuerySchema),
-  asyncHandler(async (req: Request, res: Response) => {
-    const { data, meta } = await adminService.listMedicalRecords(req.query as never);
-    return sendSuccess(res, data, 200, meta);
-  })
-);
+const fixed =
+  (action: string): ActionPicker =>
+  () =>
+    action;
 
-router.get(
-  '/medical-records/:id',
-  asyncHandler(async (req: Request, res: Response) =>
-    sendSuccess(res, await adminService.getMedicalRecordDetail(getId(req)))
-  )
-);
+/** Sửa danh mục: tách riêng mã thao tác khi có đổi giá để Giám đốc lọc nhanh. */
+const catalogAction =
+  (prefix: string): ActionPicker =>
+  (before, changes, body) => {
+    if ((body as { isActive?: unknown })?.isActive === false && before?.isActive !== false) {
+      return `${prefix}_DEACTIVATED`;
+    }
+    return hasPriceChange(changes) ? `${prefix}_PRICE_CHANGED` : `${prefix}_UPDATED`;
+  };
 
-router.get(
-  '/reports/export',
-  validateQuery(exportReportQuerySchema),
-  asyncHandler(async (req: Request, res: Response) => {
-    const { filename, content } = await adminService.exportReportCsv(req.query as never);
-    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-    res.setHeader('Cache-Control', 'no-store');
-    return res.status(200).send(content);
-  })
-);
+const staffAction: ActionPicker = (before, _changes, body) => accountAction(before, body);
 
+
+/* Khoa */
 router.get(
   '/departments',
   asyncHandler(async (_req: Request, res: Response) =>
@@ -122,24 +151,18 @@ router.get(
 router.post(
   '/departments',
   validateBody(createDepartmentSchema),
-  asyncHandler(async (req: Request, res: Response) =>
-    sendSuccess(res, await adminService.createDepartment(req.body), 201)
-  )
+  auditedCreate('DEPARTMENT', 'DEPARTMENT_CREATED', (req) => adminService.createDepartment(req.body))
 );
 
 router.patch(
   '/departments/:id',
   validateBody(updateDepartmentSchema),
-  asyncHandler(async (req: Request, res: Response) =>
-    sendSuccess(res, await adminService.updateDepartment(getId(req), req.body))
-  )
+  auditedUpdate('DEPARTMENT', catalogAction('DEPARTMENT'), (req, id) => adminService.updateDepartment(id, req.body))
 );
 
 router.delete(
   '/departments/:id',
-  asyncHandler(async (req: Request, res: Response) =>
-    sendSuccess(res, await adminService.deleteDepartment(getId(req)))
-  )
+  auditedDelete('DEPARTMENT', 'DEPARTMENT_DEACTIVATED', (id) => adminService.deleteDepartment(id))
 );
 
 /* Phòng khám / Phòng bệnh*/
@@ -154,31 +177,29 @@ router.get(
 router.post(
   '/rooms',
   validateBody(createRoomSchema),
-  asyncHandler(async (req: Request, res: Response) =>
-    sendSuccess(res, await adminService.createRoom(req.body), 201)
-  )
+  auditedCreate('ROOM', 'ROOM_CREATED', (req) => adminService.createRoom(req.body))
 );
 
 router.patch(
   '/rooms/:id',
   validateBody(updateRoomSchema),
-  asyncHandler(async (req: Request, res: Response) =>
-    sendSuccess(res, await adminService.updateRoom(getId(req), req.body))
-  )
+  auditedUpdate('ROOM', catalogAction('ROOM'), (req, id) => adminService.updateRoom(id, req.body))
 );
 
 router.delete(
   '/rooms/:id',
-  asyncHandler(async (req: Request, res: Response) =>
-    sendSuccess(res, await adminService.deleteRoom(getId(req)))
-  )
+  auditedDelete('ROOM', 'ROOM_DEACTIVATED', (id) => adminService.deleteRoom(id))
 );
 
+/* Giường bệnh (hạ tầng): thêm, sửa, xóa, bảo trì. Không hiện thông tin người bệnh. */
 router.get(
   '/beds',
   validateQuery(listBedsQuerySchema),
   asyncHandler(async (req: Request, res: Response) =>
-    sendSuccess(res, await adminService.listBeds(req.query as never))
+    sendSuccess(
+      res,
+      (await adminService.listBeds(req.query as never)).map((bed) => ({ ...bed, currentPatient: null }))
+    )
   )
 );
 
@@ -186,114 +207,33 @@ router.get(
   '/beds/overview',
   validateQuery(bedService.listBedsQuerySchema),
   asyncHandler(async (req: Request, res: Response) =>
-    sendSuccess(res, await bedService.listBedsWithStats(req.query as bedService.ListBedsQuery))
+    sendSuccess(
+      res,
+      await bedService.listBedsWithStats(req.query as bedService.ListBedsQuery, { hidePatients: true })
+    )
   )
-);
-
-router.get(
-  '/beds/patients',
-  validateQuery(searchBedPatientsQuerySchema),
-  asyncHandler(async (req: Request, res: Response) => {
-    const { search, excludeAdmitted } = req.query as z.infer<typeof searchBedPatientsQuerySchema>;
-    return sendSuccess(res, await bedService.searchPatientsFuzzy(search, excludeAdmitted === 'true'));
-  })
 );
 
 router.post(
   '/beds',
   validateBody(createBedSchema),
-  asyncHandler(async (req: Request, res: Response) =>
-    sendSuccess(res, await adminService.createBed(req.body), 201)
-  )
-);
-
-router.post(
-  '/beds/auto-admit',
-  validateBody(bedService.autoAdmitBedSchema),
-  asyncHandler(async (req: Request, res: Response) =>
-    sendSuccess(res, await bedService.autoAdmitPatient(req.user!.userId, req.body))
-  )
-);
-
-router.post(
-  '/beds/:id/admit',
-  validateBody(bedService.admitBedSchema),
-  asyncHandler(async (req: Request, res: Response) =>
-    sendSuccess(res, await bedService.admitPatientToBed(req.user!.userId, getId(req), req.body))
-  )
-);
-
-router.post(
-  '/beds/:id/transfer',
-  validateBody(bedService.transferBedSchema),
-  asyncHandler(async (req: Request, res: Response) =>
-    sendSuccess(res, await bedService.transferPatientBed(req.user!.userId, getId(req), req.body))
-  )
-);
-
-router.post(
-  '/beds/:id/discharge',
-  validateBody(bedService.dischargeBedSchema),
-  asyncHandler(async (req: Request, res: Response) =>
-    sendSuccess(res, await bedService.dischargePatientFromBed(req.user!.userId, getId(req), req.body))
-  )
-);
-
-router.patch(
-  '/beds/:id/status',
-  validateBody(bedService.updateBedStatusSchema),
-  asyncHandler(async (req: Request, res: Response) =>
-    sendSuccess(res, await bedService.updateBedStatus(getId(req), req.body))
-  )
+  auditedCreate('BED', 'BED_CREATED', (req) => adminService.createBed(req.body))
 );
 
 router.patch(
   '/beds/:id',
   validateBody(updateBedSchema),
-  asyncHandler(async (req: Request, res: Response) =>
-    sendSuccess(res, await adminService.updateBed(getId(req), req.body))
+  auditedUpdate(
+    'BED',
+    fixed('BED_UPDATED'),
+    (req, id) => adminService.updateBed(id, req.body),
+    (bed) => ({ ...bed, currentPatient: null })
   )
 );
 
 router.delete(
   '/beds/:id',
-  asyncHandler(async (req: Request, res: Response) =>
-    sendSuccess(res, await adminService.deleteBed(getId(req)))
-  )
-);
-
-/* Chỉ định nhập viện từ Bác sĩ */
-router.get(
-  '/admission-requests',
-  validateQuery(bedService.listAdmissionRequestsQuerySchema),
-  asyncHandler(async (req: Request, res: Response) =>
-    sendSuccess(
-      res,
-      await bedService.listAdmissionRequests(req.query as bedService.ListAdmissionRequestsQuery)
-    )
-  )
-);
-
-router.post(
-  '/admission-requests/:id/assign',
-  validateBody(bedService.assignAdmissionRequestSchema),
-  asyncHandler(async (req: Request, res: Response) =>
-    sendSuccess(
-      res,
-      await bedService.assignAdmissionRequest(req.user!.userId, getId(req), req.body)
-    )
-  )
-);
-
-router.post(
-  '/admission-requests/:id/cancel',
-  validateBody(bedService.cancelAdmissionRequestSchema),
-  asyncHandler(async (req: Request, res: Response) =>
-    sendSuccess(
-      res,
-      await bedService.cancelAdmissionRequest(req.user!.userId, getId(req), req.body)
-    )
-  )
+  auditedDelete('BED', 'BED_DELETED', (id) => adminService.deleteBed(id))
 );
 
 /* Danh mục Thuốc & tồn kho*/
@@ -309,24 +249,18 @@ router.get(
 router.post(
   '/medicines',
   validateBody(createMedicineSchema),
-  asyncHandler(async (req: Request, res: Response) =>
-    sendSuccess(res, await adminService.createMedicine(req.body), 201)
-  )
+  auditedCreate('MEDICINE', 'MEDICINE_CREATED', (req) => adminService.createMedicine(req.body))
 );
 
 router.patch(
   '/medicines/:id',
   validateBody(updateMedicineSchema),
-  asyncHandler(async (req: Request, res: Response) =>
-    sendSuccess(res, await adminService.updateMedicine(getId(req), req.body))
-  )
+  auditedUpdate('MEDICINE', catalogAction('MEDICINE'), (req, id) => adminService.updateMedicine(id, req.body))
 );
 
 router.delete(
   '/medicines/:id',
-  asyncHandler(async (req: Request, res: Response) =>
-    sendSuccess(res, await adminService.deleteMedicine(getId(req)))
-  )
+  auditedDelete('MEDICINE', 'MEDICINE_DEACTIVATED', (id) => adminService.deleteMedicine(id))
 );
 
 /* Danh mục Dịch vụ kỹ thuật*/
@@ -341,27 +275,21 @@ router.get(
 router.post(
   '/services',
   validateBody(createServiceSchema),
-  asyncHandler(async (req: Request, res: Response) =>
-    sendSuccess(res, await adminService.createService(req.body), 201)
-  )
+  auditedCreate('SERVICE', 'SERVICE_CREATED', (req) => adminService.createService(req.body))
 );
 
 router.patch(
   '/services/:id',
   validateBody(updateServiceSchema),
-  asyncHandler(async (req: Request, res: Response) =>
-    sendSuccess(res, await adminService.updateService(getId(req), req.body))
-  )
+  auditedUpdate('SERVICE', catalogAction('SERVICE'), (req, id) => adminService.updateService(id, req.body))
 );
 
 router.delete(
   '/services/:id',
-  asyncHandler(async (req: Request, res: Response) =>
-    sendSuccess(res, await adminService.deleteService(getId(req)))
-  )
+  auditedDelete('SERVICE', 'SERVICE_DEACTIVATED', (id) => adminService.deleteService(id))
 );
 
-/* Nhân sự & Lịch trực*/
+/* Nhân sự */
 /* GET để xem; POST/PATCH/DELETE để tạo, sửa, ngưng hoạt động (xóa mềm).  */
 router.get(
   '/doctors',
@@ -379,105 +307,61 @@ router.get(
   )
 );
 
+/* Nhân viên thu ngân */
 router.get(
-  '/schedules',
-  validateQuery(listSchedulesQuerySchema),
+  '/cashiers',
+  validateQuery(listCashiersQuerySchema),
   asyncHandler(async (req: Request, res: Response) =>
-    sendSuccess(res, await adminService.listSchedules(req.query as never))
+    sendSuccess(res, await cashierAdminService.listCashiers(req.query as never))
   )
+);
+router.post(
+  '/cashiers',
+  validateBody(createCashierSchema),
+  auditedCreate('CASHIER', 'ACCOUNT_CREATED', (req) => cashierAdminService.createCashier(req.body))
+);
+router.patch(
+  '/cashiers/:id',
+  validateBody(updateCashierSchema),
+  auditedUpdate('CASHIER', staffAction, (req, id) => cashierAdminService.updateCashier(id, req.body))
+);
+router.delete(
+  '/cashiers/:id',
+  auditedDelete('CASHIER', 'ACCOUNT_LOCKED', (id) => cashierAdminService.deactivateCashier(id))
 );
 
 router.post(
   '/doctors',
   validateBody(createDoctorSchema),
-  asyncHandler(async (req: Request, res: Response) =>
-    sendSuccess(res, await adminService.createDoctor(req.body), 201)
-  )
+  auditedCreate('DOCTOR', 'ACCOUNT_CREATED', (req) => adminService.createDoctor(req.body))
 );
 
 router.patch(
   '/doctors/:id',
   validateBody(updateDoctorSchema),
-  asyncHandler(async (req: Request, res: Response) =>
-    sendSuccess(res, await adminService.updateDoctor(getId(req), req.body))
-  )
+  auditedUpdate('DOCTOR', staffAction, (req, id) => adminService.updateDoctor(id, req.body))
 );
 
 router.delete(
   '/doctors/:id',
-  asyncHandler(async (req: Request, res: Response) =>
-    sendSuccess(res, await adminService.deleteDoctor(getId(req)))
-  )
+  auditedDelete('DOCTOR', 'ACCOUNT_LOCKED', (id) => adminService.deleteDoctor(id))
 );
 
 router.post(
   '/nurses',
   validateBody(createNurseSchema),
-  asyncHandler(async (req: Request, res: Response) =>
-    sendSuccess(res, await adminService.createNurse(req.body), 201)
-  )
+  auditedCreate('NURSE', 'ACCOUNT_CREATED', (req) => adminService.createNurse(req.body))
 );
 
 router.patch(
   '/nurses/:id',
   validateBody(updateNurseSchema),
-  asyncHandler(async (req: Request, res: Response) =>
-    sendSuccess(res, await adminService.updateNurse(getId(req), req.body))
-  )
+  auditedUpdate('NURSE', staffAction, (req, id) => adminService.updateNurse(id, req.body))
 );
 
 router.delete(
   '/nurses/:id',
-  asyncHandler(async (req: Request, res: Response) =>
-    sendSuccess(res, await adminService.deleteNurse(getId(req)))
-  )
+  auditedDelete('NURSE', 'ACCOUNT_LOCKED', (id) => adminService.deleteNurse(id))
 );
-
-router.post(
-  '/schedules',
-  validateBody(createSchedulesSchema),
-  asyncHandler(async (req: Request, res: Response) =>
-    sendSuccess(res, await adminService.createSchedules(req.body), 201)
-  )
-);
-
-router.patch(
-  '/schedules/:id',
-  validateBody(updateScheduleSchema),
-  asyncHandler(async (req: Request, res: Response) =>
-    sendSuccess(res, await adminService.updateSchedule(getId(req), req.body))
-  )
-);
-
-const listAuditLogsQuerySchema = z.object({
-  action: z.string().trim().optional(),
-  entityType: z.string().trim().optional(),
-  userId: z.string().trim().optional(),
-  page: z.coerce.number().int().min(1).optional(),
-  limit: z.coerce.number().int().min(1).max(100).optional()
-});
-
-/* Nhật ký kiểm toán phân quyền (RBAC + ABAC + Break-the-glass) */
-router.get(
-  '/audit-logs',
-  requirePermission('audit_log:read'),
-  validateQuery(listAuditLogsQuerySchema),
-  asyncHandler(async (req: Request, res: Response) => {
-    const { data, meta } = await adminService.listAuditLogs(req.query as never);
-    return sendSuccess(res, data, 200, meta);
-  })
-);
-
-
-/* Chưa cài đặt*/
-function notImplemented(_req: Request, res: Response) {
-  return sendError(
-    res,
-    501,
-    'NOT_IMPLEMENTED',
-    'Chức năng Cổng Trưởng bệnh viện / Quản lý (TV5) chưa được cài đặt — xem backend/API_CONTRACT.md'
-  );
-}
-router.all('*', notImplemented);
 
 export default router;

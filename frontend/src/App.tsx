@@ -10,6 +10,8 @@ import { PatientRoutes } from '@/pages/patient';
 import { DoctorRoutes } from '@/pages/doctor';
 import { NurseRoutes } from '@/pages/nurse';
 import { AdminRoutes } from '@/pages/admin';
+import { DirectorRoutes } from '@/pages/director';
+import { CashierRoutes } from '@/pages/cashier';
 
 const FullPageLoading: React.FC = () => (
   <div className="min-h-screen bg-[#EEF4FB] flex flex-col items-center justify-center p-6">
@@ -126,10 +128,26 @@ export function App() {
         }
       />
       <Route
+        path="/cashier/*"
+        element={
+          <RequireRole allowedRoles={['CASHIER']}>
+            <CashierRoutes />
+          </RequireRole>
+        }
+      />
+      <Route
         path="/admin/*"
         element={
           <RequireRole allowedRoles={['ADMIN']}>
             <AdminRoutes />
+          </RequireRole>
+        }
+      />
+      <Route
+        path="/director/*"
+        element={
+          <RequireRole allowedRoles={['DIRECTOR']}>
+            <DirectorRoutes />
           </RequireRole>
         }
       />

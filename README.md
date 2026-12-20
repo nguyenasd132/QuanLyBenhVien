@@ -16,16 +16,18 @@
 
 ## 1. Tính năng
 
-Hệ thống có 4 cổng theo vai trò:
+Hệ thống có 6 cổng theo vai trò:
 
 | Vai trò | Chức năng chính |
 | :--- | :--- |
 | **Bệnh nhân** (`PATIENT`) | Đăng ký/đăng nhập (kể cả OTP), đặt lịch theo chuyên khoa / bác sĩ / ngày và nhận số thứ tự kèm mã QR check-in; đổi hoặc hủy lịch; hồ sơ sức khỏe (dị ứng, bệnh nền, BHYT); xem kết quả khám, đơn thuốc; thanh toán QR; nhận thông báo; đánh giá lượt khám |
-| **Bác sĩ** (`DOCTOR`) | Hàng đợi khám theo buổi, ghi bệnh án, chỉ định cận lâm sàng, xem kết quả xét nghiệm/chẩn đoán hình ảnh, kê đơn có **cảnh báo dị ứng tự động**, công bố kết quả cho bệnh nhân |
-| **Điều dưỡng** (`NURSE`) | Tiếp nhận & check-in (quét QR), đo sinh hiệu/phân luồng, thu ngân (QR, tiền mặt) và đối soát thanh toán, phát thuốc (trừ kho), quản lý giường bệnh (nhập/chuyển/xuất viện, bảo trì) |
-| **Quản trị** (`ADMIN`) | Dashboard KPI, so sánh 7 ngày, công suất giường, quản lý danh mục & nhân sự, tra cứu toàn viện, xuất báo cáo CSV |
+| **Bác sĩ** (`DOCTOR`) | Hàng đợi khám theo buổi, ghi bệnh án, chỉ định cận lâm sàng (bệnh nhân phải thanh toán trước khi thực hiện), xem kết quả xét nghiệm/chẩn đoán hình ảnh, kê đơn có **cảnh báo dị ứng tự động**, công bố kết quả cho bệnh nhân |
+| **Điều dưỡng** (`NURSE`) | Tiếp nhận & check-in (quét QR), đo sinh hiệu/phân luồng, phát thuốc tại quầy dược (trừ kho), quản lý giường bệnh (nhập/chuyển/xuất viện, bảo trì) |
+| **Thu ngân** (`CASHIER`) | Thu viện phí, thu trước dịch vụ cận lâm sàng, xác nhận/từ chối thanh toán QR, tạm ứng nội trú, quyết toán khi ra viện và hoàn tạm ứng dư |
+| **Quản trị hệ thống** (`ADMIN`) | Tạo và khóa tài khoản nhân viên, phân quyền, quản lý khoa, phòng, giường (hạ tầng: thêm, sửa, xóa) và danh mục thuốc, dịch vụ, giá. Không xem bệnh án, không thao tác nhập/chuyển/xuất giường |
+| **Giám đốc bệnh viện** (`DIRECTOR`) | Bảng điều khiển KPI, so sánh 7 ngày, công suất giường, doanh thu, báo cáo CSV (đã ẩn thông tin người bệnh), nhật ký hệ thống, xem và điều chỉnh lịch bác sĩ khi cần. Chỉ xem số liệu tổng hợp, không xem chi tiết bệnh án |
 
-Điểm nổi bật: chống trùng số thứ tự bằng ràng buộc cơ sở dữ liệu, tính BHYT trên hóa đơn, lưu trữ ảnh DICOM (PACS) và tệp y tế, phân quyền theo vai trò (RBAC).
+Điểm nổi bật: chống trùng số thứ tự bằng ràng buộc cơ sở dữ liệu, tính BHYT theo từng dòng thuốc/dịch vụ (cờ BHYT, giá trần BHYT, kiểm tra hạn thẻ), tiền giường theo ngày (Thông tư 39/2018), lưu trữ ảnh DICOM (PACS) và tệp y tế, phân quyền theo vai trò (RBAC).
 
 **Giao diện Cổng Bệnh nhân**
 
@@ -46,7 +48,7 @@ Hệ thống có 4 cổng theo vai trò:
 ```
 .
 ├── backend/      API Express (src/routes, src/services, prisma/ schema + migration + seed, tests/)
-├── frontend/     Ứng dụng React (4 cổng theo vai trò)
+├── frontend/     Ứng dụng React (6 cổng theo vai trò)
 ├── e2e/          Kiểm thử giao diện Playwright
 ├── docs/         Hình ảnh minh họa
 └── docker-compose.yml
@@ -71,11 +73,23 @@ Copy-Item .env.example .env      # Windows
 ```
 > Nếu máy đã có PostgreSQL chiếm cổng `5432`: đặt `POSTGRES_PORT=5433` và đổi cổng trong `DATABASE_URL` thành `5433`.
 
+Mở `.env` và đặt các biến bắt buộc (Docker Compose sẽ dừng với thông báo lỗi nếu thiếu):
+
+```ini
+POSTGRES_PASSWORD=<mật khẩu mạnh, chỉ chữ và số>   # tài khoản chủ CSDL, chỉ dùng khi chạy migration
+APP_DB_PASSWORD=<mật khẩu mạnh khác, chỉ chữ và số> # tài khoản antam_app mà backend dùng khi chạy
+SEED_DEMO=true                                       # nạp dữ liệu demo; để false hoặc bỏ dòng này khi chạy thật
+```
+
+> Backend chạy bằng tài khoản `antam_app`: chỉ đọc/ghi dữ liệu, không tạo/xóa bảng, không sửa/xóa nhật ký hệ thống. Tài khoản này được tạo tự động khi khởi tạo volume mới (`db/init/10-create-app-role.sh`). Nếu volume `postgres_data` đã có từ trước, tạo tài khoản một lần bằng: `docker compose up -d postgres && docker compose exec postgres sh /docker-entrypoint-initdb.d/10-create-app-role.sh`.
+>
+> Cổng PostgreSQL chỉ mở cho chính máy chạy Docker (`127.0.0.1`), không mở ra mạng ngoài.
+
 **3. Khởi chạy** (mở Docker Desktop trước)
 ```bash
 docker compose up --build -d
 ```
-Lệnh này dựng toàn bộ hệ thống: PostgreSQL, MinIO, Orthanc, backend (tự migrate + nạp dữ liệu mẫu) và frontend. Kiểm tra bằng `docker ps`:
+Lệnh này dựng toàn bộ hệ thống: PostgreSQL, MinIO, Orthanc, backend (tự migrate, và nạp dữ liệu mẫu nếu `SEED_DEMO=true`) và frontend. Kiểm tra bằng `docker ps`:
 
 ![Các container Docker Compose](docs/images/setup/step-docker-ps.png)
 
@@ -94,15 +108,18 @@ Tắt hệ thống: `docker compose down`. Xóa dữ liệu để nạp lại t�
 
 ## 4. Tài khoản demo
 
-Mật khẩu chung: `123456`. Trang đăng nhập có sẵn các thẻ **Đăng nhập nhanh** cho từng tài khoản.
+Chỉ có khi đặt `SEED_DEMO=true`. Mật khẩu chung: `123456`. Trang đăng nhập có sẵn các thẻ **Đăng nhập nhanh** cho từng tài khoản.
+
+> Đây là tài khoản demo, **không dùng khi chạy thật**. Khi chạy thật (`NODE_ENV=production`) dữ liệu mẫu không được nạp trừ khi bật `SEED_DEMO=true`. Tài khoản nhân sự do admin tạo bắt buộc phải đặt mật khẩu; bệnh nhân vãng lai do điều dưỡng tạo đăng nhập bằng OTP qua SĐT. Mỗi số điện thoại chỉ gắn với một tài khoản.
 
 | Vai trò | Họ tên | Email |
 | :--- | :--- | :--- |
 | `PATIENT` | Dương Vũ Khánh Duy | `khanhduy.patient@antam.vn` |
 | `DOCTOR` | BS. Phạm Trần Quốc Thịnh | `quocthinh.doctor@antam.vn` |
 | `NURSE` | ĐD. Nguyễn Văn Tuấn | `vantuan.nurse@antam.vn` |
-| `ADMIN` | Dương Trung Nguyên | `trungnguyen.admin@antam.vn` |
-| `ADMIN` | Châu Kiến Lâm | `kienlam.admin@antam.vn` |
+| `CASHIER` | TN. Trần Thị Lan | `thungan.lan@antam.vn` |
+| `DIRECTOR` (Giám đốc) | Dương Trung Nguyên | `trungnguyen.admin@antam.vn` |
+| `ADMIN` (Quản trị hệ thống) | Châu Kiến Lâm | `kienlam.admin@antam.vn` |
 
 Dữ liệu mẫu (lịch hẹn, bệnh án, hóa đơn, giường bệnh, lịch sử 2 tuần) được dựng theo **ngày chạy seed**, nên luôn có hàng đợi và số liệu của "hôm nay".
 

@@ -12,7 +12,8 @@
     "prisma:generate": "prisma generate",
     "prisma:validate": "prisma validate",
     "prisma:migrate": "prisma migrate deploy",
-    "prisma:seed": "tsx prisma/seed.ts"
+    "prisma:seed": "tsx prisma/seed.ts",
+    "seed:today": "tsx prisma/seed-today.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
@@ -25,7 +26,7 @@
     "express": "^4.21.2",
     "helmet": "^8.0.0",
     "jsonwebtoken": "^9.0.2",
-    "zod": "^3.24.2"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/bcryptjs": "^2.4.6",
@@ -38,9 +39,11 @@
     "supertest": "^7.1.0",
     "tsx": "^4.19.3",
     "typescript": "^5.8.2",
-    "vitest": "^3.1.1"
+    "vitest": "^5.1.2"
   },
   "overrides": {
-    "rollup": "4.68.4"
+    "rollup": "4.68.4",
+    "effect": "^3.22.6",
+    "deepmerge-ts": "^8.0.2"
   }
 }

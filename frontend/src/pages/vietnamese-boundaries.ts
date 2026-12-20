@@ -16,21 +16,24 @@ export { BillingPage as TrangThanhToan } from './patient/BillingPage';
 
 export { NurseReceptionPage as TrangTiepNhanSinhHieu } from './nurse/NurseReceptionPage';
 export { NurseOrdersPage as TrangYLenhDieuDuong } from './nurse/NurseOrdersPage';
-export { NurseCashierPage as TrangThuNganPhatThuoc } from './nurse/NurseCashierPage';
+export { NursePharmacyPage as TrangPhatThuoc } from './nurse/NursePharmacyPage';
 export { NurseBedsPage as TrangQuanLyGiuong } from './nurse/NurseBedsPage';
+
+export { CashierPaymentsPage as TrangThuNgan } from './cashier/CashierPaymentsPage';
+export { CashierInpatientPage as TrangTamUngQuyetToanNoiTru } from './cashier/CashierInpatientPage';
 
 export { DoctorQueuePage as TrangHangDoiBacSi } from './doctor/DoctorQueuePage';
 export { DoctorExamPage as TrangKhamBenhKeDon } from './doctor/DoctorExamPage';
 export { DoctorSchedulePage as TrangLichTrucBacSi } from './doctor/DoctorSchedulePage';
 
-export { AdminDashboardPage as TrangTongQuanGiamDoc } from './admin/AdminDashboardPage';
+export { DirectorDashboardPage as TrangTongQuanGiamDoc } from './director/DirectorDashboardPage';
+export { DirectorReportsPage as TrangBaoCaoDoanhThu } from './director/DirectorReportsPage';
+export { DirectorSchedulesPage as TrangLichBacSiGiamDoc } from './director/DirectorSchedulesPage';
+export { DirectorAuditLogsPage as TrangNhatKyHeThong } from './director/DirectorAuditLogsPage';
+
 export { AdminFacilitiesPage as TrangCoSoVatChat } from './admin/AdminFacilitiesPage';
-export { AdminStaffPage as TrangNhanSuLichTruc } from './admin/AdminStaffPage';
+export { AdminStaffPage as TrangNhanSuQuanTri } from './admin/AdminStaffPage';
 export { AdminCatalogPage as TrangDanhMucThuocDichVu } from './admin/AdminCatalogPage';
-export { AdminAppointmentsPage as TrangLichHenToanVien } from './admin/AdminAppointmentsPage';
-export { AdminPatientsPage as TrangBenhNhanToanVien } from './admin/AdminPatientsPage';
-export { AdminRecordsPage as TrangBenhAnToanVien } from './admin/AdminRecordsPage';
-export { AdminReportsPage as TrangBaoCaoDoanhThu } from './admin/AdminReportsPage';
 
 export { DicomPacsViewerModal as TrinhXemDicomPacs } from '@/components/imaging/DicomPacsViewerModal';
 export { ClinicalReportFormModal as PhieuKetQuaCls } from '@/components/imaging/ClinicalReportFormModal';

@@ -17,4 +17,5 @@ RUN npm run build
 
 EXPOSE 4000
 
-CMD ["sh", "-c", "npx prisma migrate deploy && node dist/server.js"]
+# Migration chạy bằng tài khoản chủ CSDL (MIGRATE_DATABASE_URL); backend chạy bằng DATABASE_URL (antam_app)
+CMD ["sh", "-c", "DATABASE_URL=\"${MIGRATE_DATABASE_URL:-$DATABASE_URL}\" npx prisma migrate deploy && exec node dist/server.js"]

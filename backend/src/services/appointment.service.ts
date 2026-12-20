@@ -7,17 +7,9 @@ import {
 } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../config/prisma';
-import {
-  AllergyItem,
-  AppointmentReviewDto,
-  BookingFlow,
-  ChecklistData,
-  Gender,
-  TriageDataJson,
-  VitalsData
-} from '../types';
-import { parseAllergies } from '../utils/allergy';
+import { AppointmentReviewDto, BookingFlow } from '../types';
 import { verifyBhytCard } from '../utils/bhyt';
+import { BhytRoutingCode, computeBhytBenefit, defaultRouting } from '../utils/bhyt-routing';
 import { generateHospitalCode } from '../utils/codes';
 import {
   computeEstimatedTime,
@@ -27,6 +19,19 @@ import {
   toDateOnly
 } from '../utils/date';
 import { badRequest, conflict, notFound } from '../utils/errors';
+import {
+  AppointmentCoreDto,
+  mapAppointmentCoreFields,
+  NursingProcedureDto
+} from './appointment.formatter';
+import { parseTriageData } from './record.formatter';
+
+/** Lịch còn hiệu lực chưa khám xong: chặn đặt thêm lịch cùng bác sĩ trong cùng ngày. */
+export const ACTIVE_VISIT_STATUSES: AppointmentStatus[] = [
+  AppointmentStatus.BOOKED,
+  AppointmentStatus.CHECKED_IN,
+  AppointmentStatus.IN_PROGRESS
+];
 
 const APPOINTMENT_INCLUDE = {
   patient: {
@@ -85,76 +90,24 @@ interface LockedScheduleRow {
   is_available: boolean;
 }
 
-export interface NursingProcedureDto {
-  id: string;
-  appointmentId: string;
-  nurseId: string;
-  nurseName: string;
-  vitals: VitalsData;
-  checklistData: ChecklistData;
-  triageNotes: string | null;
-  recordedAt: string;
-}
 
-export interface AppointmentDto {
-  id: string;
-  appointmentCode: string;
-  patientId: string;
-  patientCode: string;
-  patientName: string;
-  patientPhone: string | null;
-  patientGender: Gender | null;
-  patientDateOfBirth: string | null;
-  patientInsuranceNumber: string | null;
-  patientAllergies: AllergyItem[];
-  doctorId: string;
-  doctorCode: string;
-  doctorName: string;
-  doctorTitle: string | null;
-  specialty: string;
-  departmentId: string;
-  departmentName: string;
-  roomName: string | null;
-  scheduleId: string | null;
-  appointmentDate: string;
-  session: SessionType;
-  queueNumber: number;
-  estimatedTime: string;
-  timeSlot: string | null;
-  bhytApplied: boolean;
-  bhytCoverageRate: number;
-  clinicalStage: string | null;
-  liveCurrentStt: number | null;
-  waitingPosition: number | null;
-  bookingType: BookingType;
-  bookingFlow: string | null;
-  status: AppointmentStatus;
-  isPriority: boolean;
-  chiefComplaint: string | null;
-  cancelReason: string | null;
-  checkedInAt: string | null;
-  startedAt: string | null;
-  completedAt: string | null;
-  createdAt: string;
-  hasNursingProcedure: boolean;
-  hasMedicalRecord: boolean;
-  nursingProcedure?: NursingProcedureDto | null;
-  medicalRecordId?: string | null;
+export interface AppointmentDto extends AppointmentCoreDto {
+  bhytCardRate: number;
   review?: AppointmentReviewDto | null;
 }
 
 export const createAppointmentSchema = z.object({
   doctorId: z
-    .string({ required_error: 'Vui lòng chọn bác sĩ' })
+    .string({ error: 'Vui lòng chọn bác sĩ' })
     .trim()
     .min(1, 'Vui lòng chọn bác sĩ'),
   departmentId: z.string().trim().min(1).optional(),
   date: z
-    .string({ required_error: 'Vui lòng chọn ngày khám' })
+    .string({ error: 'Vui lòng chọn ngày khám' })
     .trim()
     .regex(/^\d{4}-\d{2}-\d{2}$/, 'Ngày khám phải theo định dạng YYYY-MM-DD'),
   session: z.enum(['MORNING', 'AFTERNOON'], {
-    errorMap: () => ({ message: 'Buổi khám phải là MORNING hoặc AFTERNOON' })
+    error: 'Buổi khám phải là MORNING hoặc AFTERNOON'
   }),
   bookingFlow: z
     .enum(['BY_DEPARTMENT', 'BY_DOCTOR', 'BY_DATE', 'WALK_IN', 'FOLLOW_UP'])
@@ -166,6 +119,8 @@ export const createAppointmentSchema = z.object({
     .optional()
     .or(z.literal(''))
     .transform((v) => (v ? v : undefined)),
+  /** Đối tượng khám: BHYT hoặc dịch vụ. `useBhyt` giữ lại để tương thích (true = BHYT). */
+  visitType: z.enum(['BHYT', 'SERVICE']).optional(),
   useBhyt: z.boolean().optional(),
   insuranceNumber: z
     .string()
@@ -185,11 +140,11 @@ export const createAppointmentSchema = z.object({
 
 export const rescheduleAppointmentSchema = z.object({
   date: z
-    .string({ required_error: 'Vui lòng chọn ngày khám mới' })
+    .string({ error: 'Vui lòng chọn ngày khám mới' })
     .trim()
     .regex(/^\d{4}-\d{2}-\d{2}$/, 'Ngày khám phải theo định dạng YYYY-MM-DD'),
   session: z.enum(['MORNING', 'AFTERNOON'], {
-    errorMap: () => ({ message: 'Buổi khám phải là MORNING hoặc AFTERNOON' })
+    error: 'Buổi khám phải là MORNING hoặc AFTERNOON'
   }),
   doctorId: z.string().trim().min(1).optional()
 });
@@ -232,13 +187,6 @@ function parseStrictDate(raw: string, label: string): Date {
   return parsed;
 }
 
-function parseTriageData(value: Prisma.JsonValue | null | undefined): TriageDataJson | null {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    return null;
-  }
-  return value as unknown as TriageDataJson;
-}
-
 function sessionKey(doctorId: string, dateStr: string, session: SessionType): string {
   return `${doctorId}|${dateStr}|${session}`;
 }
@@ -264,51 +212,8 @@ export function mapAppointmentToDto(
     : null;
 
   return {
-    id: appt.id,
-    appointmentCode: appt.appointmentCode,
-    patientId: appt.patientId,
-    patientCode: appt.patient.patientCode,
-    patientName: appt.patient.user.fullName,
-    patientPhone: appt.patient.user.phone,
-    patientGender: appt.patient.gender,
-    patientDateOfBirth: appt.patient.dateOfBirth
-      ? formatDateOnly(appt.patient.dateOfBirth)
-      : null,
-    patientInsuranceNumber: appt.patient.insuranceNumber ?? null,
-    patientAllergies: parseAllergies(appt.patient.allergies),
-    doctorId: appt.doctorId,
-    doctorCode: appt.doctor.doctorCode,
-    doctorName: appt.doctor.user.fullName,
-    doctorTitle: appt.doctor.title,
-    specialty: appt.doctor.specialty,
-    departmentId: appt.departmentId,
-    departmentName: appt.department.name,
-    roomName: appt.doctor.room?.name ?? null,
-    scheduleId: appt.scheduleId,
-    appointmentDate: formatDateOnly(appt.appointmentDate),
-    session: appt.session,
-    queueNumber: appt.queueNumber,
-    estimatedTime: appt.estimatedTime,
-    timeSlot: appt.timeSlot ?? null,
-    bhytApplied: appt.bhytApplied,
-    bhytCoverageRate: appt.bhytCoverageRate,
-    clinicalStage: appt.clinicalStage ?? null,
-    liveCurrentStt,
-    waitingPosition,
-    bookingType: appt.bookingType,
-    bookingFlow: appt.bookingFlow,
-    status: appt.status,
-    isPriority: appt.isPriority,
-    chiefComplaint: appt.chiefComplaint,
-    cancelReason: appt.cancelReason,
-    checkedInAt: appt.checkedInAt ? appt.checkedInAt.toISOString() : null,
-    startedAt: appt.startedAt ? appt.startedAt.toISOString() : null,
-    completedAt: appt.completedAt ? appt.completedAt.toISOString() : null,
-    createdAt: appt.createdAt.toISOString(),
-    hasNursingProcedure: Boolean(nursingProcedure),
-    hasMedicalRecord: Boolean(appt.medicalRecord),
-    nursingProcedure,
-    medicalRecordId: appt.medicalRecord?.id ?? null,
+    ...mapAppointmentCoreFields(appt, nursingProcedure, liveCurrentStt, waitingPosition),
+    bhytCardRate: appt.bhytCardRate,
     review: appt.review
       ? {
           id: appt.review.id,
@@ -477,7 +382,14 @@ export async function createAppointmentForPatient(
   const created = await prisma.$transaction(async (tx) => {
     const patient = await tx.patient.findUnique({
       where: { id: patientId },
-      select: { id: true, userId: true, insuranceNumber: true }
+      select: {
+        id: true,
+        userId: true,
+        insuranceNumber: true,
+        insuranceValidFrom: true,
+        insuranceValidTo: true,
+        registeredFacilityCode: true
+      }
     });
     if (!patient) {
       throw notFound('Không tìm thấy hồ sơ bệnh nhân');
@@ -485,17 +397,27 @@ export async function createAppointmentForPatient(
 
     let bhytApplied = false;
     let bhytCoverageRate = 0;
-    if (input.useBhyt) {
+    let bhytCardRate = 0;
+    let bhytRouting: BhytRoutingCode | null = null;
+    const wantsBhyt = input.visitType ? input.visitType === 'BHYT' : Boolean(input.useBhyt);
+    if (wantsBhyt) {
       const cardToVerify = (input.insuranceNumber || patient.insuranceNumber || '').trim();
       if (!cardToVerify) {
         throw badRequest('Vui lòng nhập mã thẻ BHYT để kiểm tra quyền lợi');
       }
-      const bhytResult = verifyBhytCard(cardToVerify);
+      const bhytResult = verifyBhytCard(cardToVerify, {
+        validFrom: patient.insuranceValidFrom,
+        validTo: patient.insuranceValidTo,
+        at: dateStr
+      });
       if (!bhytResult.valid) {
         throw badRequest(bhytResult.message);
       }
       bhytApplied = true;
-      bhytCoverageRate = bhytResult.coverageRate;
+      bhytCardRate = bhytResult.coverageRate;
+      // Tuyến mặc định khi đặt lịch; quầy tiếp đón đối chiếu giấy chuyển tuyến / cấp cứu sau.
+      bhytRouting = defaultRouting(patient.registeredFacilityCode);
+      bhytCoverageRate = computeBhytBenefit({ cardRate: bhytCardRate, routing: bhytRouting }).effectiveRate;
       if (bhytResult.cardNumber !== patient.insuranceNumber) {
         await tx.patient.update({
           where: { id: patient.id },
@@ -536,14 +458,20 @@ export async function createAppointmentForPatient(
         patientId: patient.id,
         doctorId: doctor.id,
         appointmentDate,
-        session: input.session,
-        status: { not: AppointmentStatus.CANCELLED }
+        // Cùng buổi: trùng nếu chưa hủy (khớp ràng buộc DB). Khác buổi trong cùng ngày: trùng nếu lịch kia
+        // còn đang chờ/đang khám. Lịch đã khám xong thì vẫn cho hẹn tái khám buổi chiều (ví dụ đọc kết quả CLS).
+        OR: [
+          { session: input.session, status: { not: AppointmentStatus.CANCELLED } },
+          { status: { in: ACTIVE_VISIT_STATUSES } }
+        ]
       },
-      select: { id: true, appointmentCode: true, queueNumber: true }
+      select: { id: true, appointmentCode: true, queueNumber: true, session: true }
     });
     if (duplicate) {
       throw conflict(
-        'Bạn đã có lịch hẹn với bác sĩ này trong buổi khám đã chọn',
+        duplicate.session === input.session
+          ? 'Bạn đã có lịch hẹn với bác sĩ này trong buổi khám đã chọn'
+          : `Bạn đã có lịch hẹn với bác sĩ này trong ngày (buổi ${duplicate.session === 'MORNING' ? 'sáng' : 'chiều'}, ${duplicate.appointmentCode}). Vui lòng đổi lịch thay vì đặt thêm.`,
         { existingAppointmentId: duplicate.id, appointmentCode: duplicate.appointmentCode },
         'DUPLICATE_BOOKING'
       );
@@ -596,6 +524,9 @@ export async function createAppointmentForPatient(
         timeSlot: input.timeSlot ?? null,
         bhytApplied,
         bhytCoverageRate,
+        visitType: bhytApplied ? 'BHYT' : 'SERVICE',
+        bhytRouting,
+        bhytCardRate,
         clinicalStage: 'PENDING_RECEPTION',
         bookingType: options.bookingType ?? BookingType.ONLINE,
         bookingFlow: options.bookingFlow ?? input.bookingFlow ?? 'BY_DEPARTMENT',
@@ -735,7 +666,7 @@ export async function getPatientAppointmentById(
 export async function cancelAppointment(
   userId: string,
   appointmentId: string,
-  input: CancelAppointmentInput = {}
+  input: CancelAppointmentInput = { reason: undefined }
 ): Promise<AppointmentDto> {
   const patient = await resolvePatientByUserId(userId);
 
@@ -886,14 +817,16 @@ export async function rescheduleAppointment(
         patientId: patient.id,
         doctorId: doctor.id,
         appointmentDate: targetDate,
-        session: input.session,
-        status: { not: AppointmentStatus.CANCELLED }
+        OR: [
+          { session: input.session, status: { not: AppointmentStatus.CANCELLED } },
+          { status: { in: ACTIVE_VISIT_STATUSES } }
+        ]
       },
       select: { id: true, appointmentCode: true }
     });
     if (duplicate) {
       throw conflict(
-        'Bạn đã có lịch hẹn với bác sĩ này trong buổi khám đã chọn',
+        'Bạn đã có lịch hẹn khác với bác sĩ này trong ngày đã chọn',
         { existingAppointmentId: duplicate.id, appointmentCode: duplicate.appointmentCode },
         'DUPLICATE_BOOKING'
       );

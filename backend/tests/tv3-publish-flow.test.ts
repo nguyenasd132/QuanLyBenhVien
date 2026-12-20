@@ -15,6 +15,7 @@ const STAMP = Date.now();
 let doctorToken = '';
 let doctorId = '';
 let nurseToken = '';
+let cashierToken = '';
 let patientToken = '';
 let patientUserId = '';
 let patientId = '';
@@ -34,6 +35,7 @@ let consultationFee = 0;
 
 const asDoctor = () => ({ Authorization: `Bearer ${doctorToken}` });
 const asNurse = () => ({ Authorization: `Bearer ${nurseToken}` });
+const asCashier = () => ({ Authorization: `Bearer ${cashierToken}` });
 const asPatient = () => ({ Authorization: `Bearer ${patientToken}` });
 
 describe('TV3 publish & follow-up flow (vitals -> exam & allergy -> invoices -> cashier)', () => {
@@ -49,6 +51,13 @@ describe('TV3 publish & follow-up flow (vitals -> exam & allergy -> invoices -> 
       .post('/api/auth/login')
       .send({ email: 'mai.nurse@antam.vn', password: '123456' });
     nurseToken = nurse.body.data.token;
+
+    const cashierLogin = await request(app).post('/api/auth/login').send({
+      email: 'thungan.lan@antam.vn',
+      password: '123456'
+    });
+    expect(cashierLogin.status).toBe(200);
+    cashierToken = cashierLogin.body.data.token;
 
     const reg = await request(app).post('/api/auth/register').send({
       email: `tv3.flow.${STAMP}@antam.vn`,
@@ -262,7 +271,7 @@ describe('TV3 publish & follow-up flow (vitals -> exam & allergy -> invoices -> 
   });
 
   // ---------------------------------------------------------------- Thu ngân (TV4)
-  it('patient pays the prescription invoice by QR, nurse confirms and dispenses (TV4)', async () => {
+  it('patient pays the prescription invoice by QR, cashier confirms, nurse dispenses (TV4)', async () => {
     const rxInvoice = invoices.find((i) => i.invoiceType === 'PRESCRIPTION')!;
     const pay = await request(app)
       .post('/api/patient/payments')
@@ -271,9 +280,9 @@ describe('TV3 publish & follow-up flow (vitals -> exam & allergy -> invoices -> 
     expect(pay.status).toBe(201);
 
     const confirm = await request(app)
-      .post(`/api/nurse/payments/${pay.body.data.payment.id}/confirm`)
+      .post(`/api/cashier/payments/${pay.body.data.payment.id}/confirm`)
       .send({})
-      .set(asNurse());
+      .set(asCashier());
     expect(confirm.status).toBe(200);
     expect((await prisma.prescription.findUniqueOrThrow({ where: { id: prescriptionId } })).status).toBe('PAID');
 

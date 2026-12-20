@@ -1,6 +1,13 @@
 import type { Server } from 'http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import app from '../src/app';
+import { uniquePhone } from './helpers/unique-phone';
+
+const PHONE_0901112233 = uniquePhone();
+const PHONE_0904445566 = uniquePhone();
+const PHONE_0901112299 = uniquePhone();
+const PHONE_0909888777 = uniquePhone();
+const PHONE_0901234567 = uniquePhone();
 
 const BASE_URL = (process.env.API_BASE_URL || 'http://localhost:4000').replace(/\/$/, '');
 const SLOWMO_MS = Number(process.env.SLOWMO_MS ?? '0');
@@ -207,7 +214,7 @@ describe('BỘ KIỂM THỬ TOÀN DIỆN TV2 (TV2-01 → TV2-06)', () => {
             fullName: 'Nguyễn Kiểm Thử A',
             email: patientAEmail,
             password: patientPassword,
-            phone: '0901112233'
+            phone: PHONE_0901112233
           }
         });
         expect(regA.status).toBe(201);
@@ -220,7 +227,7 @@ describe('BỘ KIỂM THỬ TOÀN DIỆN TV2 (TV2-01 → TV2-06)', () => {
             fullName: 'Trần Kiểm Thử B',
             email: patientBEmail,
             password: patientPassword,
-            phone: '0904445566'
+            phone: PHONE_0904445566
           }
         });
         expect(regB.status).toBe(201);
@@ -244,12 +251,12 @@ describe('BỘ KIỂM THỬ TOÀN DIỆN TV2 (TV2-01 → TV2-06)', () => {
           token: patientAToken,
           body: {
             fullName: 'Nguyễn Kiểm Thử A (Updated)',
-            phone: '0901112299'
+            phone: PHONE_0901112299
           }
         });
         expect(updateRes.status).toBe(200);
         expect(updateRes.data.user.fullName).toBe('Nguyễn Kiểm Thử A (Updated)');
-        expect(updateRes.data.user.phone).toBe('0901112299');
+        expect(updateRes.data.user.phone).toBe(PHONE_0901112299);
         console.log('   ✔ Cập nhật thông tin tài khoản thành công');
       },
       TEST_TIMEOUT
@@ -526,7 +533,7 @@ describe('BỘ KIỂM THỬ TOÀN DIỆN TV2 (TV2-01 → TV2-06)', () => {
         );
         const updatePayload = {
           fullName: 'Nguyễn Kiểm Thử A (Đã cập nhật)',
-          phone: '0909888777',
+          phone: PHONE_0909888777,
           dateOfBirth: '2004-05-15',
           gender: 'MALE',
           address: '280 An Dương Vương, Quận 5, TP.HCM',
@@ -542,7 +549,7 @@ describe('BỘ KIỂM THỬ TOÀN DIỆN TV2 (TV2-01 → TV2-06)', () => {
           emergencyContact: {
             name: 'Nguyễn Văn Phụ Huynh',
             relationship: 'Bố',
-            phone: '0901234567'
+            phone: PHONE_0901234567
           }
         };
 

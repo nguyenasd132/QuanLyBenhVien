@@ -3,36 +3,27 @@ import { useSearchParams } from 'react-router-dom';
 import {
   BedDouble,
   Building2,
-  Database,
   DoorOpen,
-  Download,
   Edit3,
   HardDrive,
-  Layers,
   Plus,
   RefreshCw,
-  ScanLine,
   Server,
   ShieldCheck,
 } from 'lucide-react';
 import { adminApi, apiClient, imagingApi } from '@/lib/api';
-import { formatCurrencyVND, formatDateTimeVN, formatDateVN } from '@/lib/format';
+import { formatCurrencyVND } from '@/lib/format';
 import { InpatientWardBoard } from '@/components/beds/InpatientWardBoard';
 import {
-  DicomPacsViewerModal,
   formatBytes,
-  MODALITY_META,
 } from '@/components/imaging/DicomPacsViewerModal';
 import type {
   BedDto,
   BedStatus,
   DepartmentDto,
-  ImagingStudyDto,
   PacsClusterStatusDto,
   RoomDto,
   RoomType,
-  StorageAssetCategory,
-  StorageAssetDto,
 } from '@/types';
 import {
   Badge,
@@ -51,14 +42,6 @@ import {
   Textarea,
   useToast,
 } from '@/components/ui';
-
-const ASSET_CATEGORY_LABELS: Record<StorageAssetCategory, { label: string; variant: 'violet' | 'blue' | 'emerald' | 'amber' | 'slate' }> = {
-  DICOM_STUDY: { label: 'Phim DICOM PACS', variant: 'violet' },
-  E_INVOICE_PDF: { label: 'Hóa đơn điện tử PDF', variant: 'emerald' },
-  BHYT_CARD_IMAGE: { label: 'Ảnh thẻ BHYT', variant: 'blue' },
-  MEDICAL_REPORT: { label: 'Báo cáo y khoa', variant: 'amber' },
-  BACKUP_ARCHIVE: { label: 'Sao lưu hệ thống', variant: 'slate' },
-};
 
 const ROOM_TYPE_LABELS: Record<RoomType, string> = {
   EXAMINATION: 'Phòng khám',
@@ -90,9 +73,6 @@ export const AdminFacilitiesPage: React.FC = () => {
 
   // Orthanc PACS & MinIO/S3 Infrastructure state
   const [clusterStatus, setClusterStatus] = useState<PacsClusterStatusDto | null>(null);
-  const [pacsStudies, setPacsStudies] = useState<ImagingStudyDto[]>([]);
-  const [storageAssets, setStorageAssets] = useState<StorageAssetDto[]>([]);
-  const [viewerStudy, setViewerStudy] = useState<ImagingStudyDto | null>(null);
 
   // Department Modal
   const [deptModalOpen, setDeptModalOpen] = useState<boolean>(false);
@@ -115,6 +95,8 @@ export const AdminFacilitiesPage: React.FC = () => {
     roomType: 'EXAMINATION' as RoomType,
     floor: 'Tầng 2',
     departmentId: '',
+    bedDailyRate: '0',
+    bhytBedDailyRate: '',
     isActive: true,
   });
 
@@ -144,20 +126,16 @@ export const AdminFacilitiesPage: React.FC = () => {
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [deptsRes, roomsRes, bedsRes, clusterRes, studiesRes, assetsRes] = await Promise.all([
+      const [deptsRes, roomsRes, bedsRes, clusterRes] = await Promise.all([
         adminApi.getDepartments(),
         adminApi.getRooms({ departmentId: deptFilter || undefined }),
         adminApi.getBeds({ departmentId: deptFilter || undefined }),
         imagingApi.getClusterStatus().catch(() => null),
-        imagingApi.listStudies().catch(() => [] as ImagingStudyDto[]),
-        imagingApi.listAssets().catch(() => [] as StorageAssetDto[]),
       ]);
       setDepartments(deptsRes);
       setRooms(roomsRes);
       setBeds(bedsRes);
       setClusterStatus(clusterRes);
-      setPacsStudies(studiesRes);
-      setStorageAssets(assetsRes);
       setHasLoaded(true);
     } catch (err) {
       toast.error(
@@ -218,6 +196,8 @@ export const AdminFacilitiesPage: React.FC = () => {
           roomType: roomForm.roomType,
           floor: roomForm.floor || null,
           departmentId: roomForm.departmentId,
+          bedDailyRate: Number(roomForm.bedDailyRate) || 0,
+          bhytBedDailyRate: roomForm.bhytBedDailyRate ? Number(roomForm.bhytBedDailyRate) : null,
           isActive: roomForm.isActive,
         });
         toast.success('Đã cập nhật phòng');
@@ -228,6 +208,8 @@ export const AdminFacilitiesPage: React.FC = () => {
           roomType: roomForm.roomType,
           floor: roomForm.floor || undefined,
           departmentId: roomForm.departmentId,
+          bedDailyRate: Number(roomForm.bedDailyRate) || 0,
+          bhytBedDailyRate: roomForm.bhytBedDailyRate ? Number(roomForm.bhytBedDailyRate) : null,
         });
         toast.success('Đã tạo phòng mới');
       }
@@ -361,6 +343,8 @@ export const AdminFacilitiesPage: React.FC = () => {
                   roomType: 'EXAMINATION',
                   floor: 'Tầng 2',
                   departmentId: departments[0]?.id || '',
+                  bedDailyRate: '0',
+                  bhytBedDailyRate: '',
                   isActive: true,
                 });
                 setRoomModalOpen(true);
@@ -418,7 +402,7 @@ export const AdminFacilitiesPage: React.FC = () => {
             {
               id: 'PACS_STORAGE',
               label: 'Hạ tầng PACS & MinIO/S3',
-              count: storageAssets.length,
+              count: clusterStatus?.minio.totalAssets ?? 0,
               icon: <Server className="h-4 w-4" />,
             },
           ]}
@@ -567,6 +551,8 @@ export const AdminFacilitiesPage: React.FC = () => {
                       roomType: r.roomType,
                       floor: r.floor || '',
                       departmentId: r.departmentId,
+                      bedDailyRate: String(r.bedDailyRate ?? 0),
+                      bhytBedDailyRate: r.bhytBedDailyRate != null ? String(r.bhytBedDailyRate) : '',
                       isActive: r.isActive,
                     });
                     setRoomModalOpen(true);
@@ -594,6 +580,8 @@ export const AdminFacilitiesPage: React.FC = () => {
               roomType: rm.roomType,
               floor: rm.floor || '',
               departmentId: rm.departmentId,
+              bedDailyRate: String(rm.bedDailyRate ?? 0),
+              bhytBedDailyRate: rm.bhytBedDailyRate != null ? String(rm.bhytBedDailyRate) : '',
               isActive: rm.isActive,
             });
             setRoomModalOpen(true);
@@ -651,14 +639,13 @@ export const AdminFacilitiesPage: React.FC = () => {
                 <div className="p-2.5 rounded-xl bg-white border border-indigo-100">
                   <p className="text-[11px] text-slate-500">Tổng ca chụp</p>
                   <p className="text-lg font-extrabold text-indigo-700">
-                    {clusterStatus?.orthanc.totalStudies ?? pacsStudies.length}
+                    {clusterStatus?.orthanc.totalStudies ?? 0}
                   </p>
                 </div>
                 <div className="p-2.5 rounded-xl bg-white border border-indigo-100">
                   <p className="text-[11px] text-slate-500">Tổng lát cắt</p>
                   <p className="text-lg font-extrabold text-slate-900">
-                    {clusterStatus?.orthanc.totalSlices ??
-                      pacsStudies.reduce((s, x) => s + x.sliceCount, 0)}
+                    {clusterStatus?.orthanc.totalSlices ?? 0}
                   </p>
                 </div>
                 <div className="p-2.5 rounded-xl bg-white border border-indigo-100">
@@ -703,16 +690,13 @@ export const AdminFacilitiesPage: React.FC = () => {
                 <div className="p-2.5 rounded-xl bg-white border border-emerald-100">
                   <p className="text-[11px] text-slate-500">Tổng đối tượng</p>
                   <p className="text-lg font-extrabold text-emerald-700">
-                    {clusterStatus?.minio.totalAssets ?? storageAssets.length}
+                    {clusterStatus?.minio.totalAssets ?? 0}
                   </p>
                 </div>
                 <div className="p-2.5 rounded-xl bg-white border border-emerald-100">
                   <p className="text-[11px] text-slate-500">Dung lượng lưu trữ</p>
                   <p className="text-lg font-extrabold text-slate-900">
-                    {formatBytes(
-                      clusterStatus?.minio.totalSizeBytes ??
-                        storageAssets.reduce((s, a) => s + a.sizeBytes, 0)
-                    )}
+                    {formatBytes(clusterStatus?.minio.totalSizeBytes ?? 0)}
                   </p>
                 </div>
                 <div className="p-2.5 rounded-xl bg-white border border-emerald-100 col-span-2 sm:col-span-1">
@@ -725,160 +709,12 @@ export const AdminFacilitiesPage: React.FC = () => {
             </Card>
           </div>
 
-          {/* PACS Studies Gallery */}
-          <Card>
-            <CardHeader className="py-3 px-4 border-b border-[#C7D6EA]">
-              <div className="flex items-center justify-between w-full">
-                <CardTitle className="text-sm sm:text-base flex items-center gap-2">
-                  <ScanLine className="h-4 w-4 text-[#1D5BB8]" />
-                  Danh mục ca chụp DICOM trên Orthanc PACS ({pacsStudies.length})
-                </CardTitle>
-                <span className="text-xs font-mono text-slate-500">
-                  Endpoint: {clusterStatus?.orthanc.dicomWebEndpoint || 'http://orthanc:8042/dicom-web'}
-                </span>
-              </div>
-            </CardHeader>
-            <CardContent className="p-4">
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                {pacsStudies.map((study) => {
-                  const mMeta = MODALITY_META[study.modality];
-                  return (
-                    <div
-                      key={study.id}
-                      className="rounded-2xl border border-[#C7D6EA] overflow-hidden bg-white flex flex-col"
-                    >
-                      <div className="relative h-32 bg-[#040812] flex items-center justify-center p-2">
-                        <img
-                          src={study.previewUrl}
-                          alt={study.title}
-                          className="max-h-full w-auto object-contain"
-                        />
-                        <div className="absolute top-2 left-2">
-                          <Badge variant={mMeta.badgeVariant} size="sm">
-                            {mMeta.shortLabel}
-                          </Badge>
-                        </div>
-                        <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded bg-slate-900/85 border border-slate-700 text-[10px] font-mono text-sky-300 inline-flex items-center gap-1">
-                          <Layers className="h-3 w-3" /> {study.sliceCount} lát
-                        </span>
-                      </div>
-                      <div className="p-3 space-y-1.5 flex-1 flex flex-col justify-between">
-                        <div>
-                          <div className="flex items-center justify-between text-[11px]">
-                            <span className="font-mono font-bold text-[#1D5BB8]">{study.studyCode}</span>
-                            <span className="text-slate-500">{formatDateVN(study.capturedAt)}</span>
-                          </div>
-                          <p className="text-xs font-bold text-slate-900 mt-0.5">{study.title}</p>
-                          <p className="text-[11px] text-slate-600">
-                            BN: <strong>{study.patientName}</strong> ({study.patientCode})
-                          </p>
-                        </div>
-                        <Button
-                          variant="outline"
-                          size="xs"
-                          className="w-full"
-                          leftIcon={<ScanLine className="h-3.5 w-3.5" />}
-                          onClick={() => setViewerStudy(study)}
-                        >
-                          Mở Trình xem DICOM
-                        </Button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* MinIO / S3 Stored Objects Table */}
-          <Card>
-            <CardHeader className="py-3 px-4 border-b border-[#C7D6EA]">
-              <CardTitle className="text-sm sm:text-base flex items-center gap-2">
-                <Database className="h-4 w-4 text-emerald-600" />
-                Danh sách tệp đối tượng trên MinIO / S3 ({storageAssets.length})
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="p-0">
-              <Table
-                data={storageAssets}
-                rowKey={(a) => a.id}
-                emptyState={<EmptyState title="Chưa có tệp nào trong bucket MinIO/S3" />}
-                columns={[
-                  {
-                    key: 'category',
-                    header: 'Phân loại',
-                    render: (a) => {
-                      const info = ASSET_CATEGORY_LABELS[a.category];
-                      return (
-                        <Badge variant={info.variant} size="sm">
-                          {info.label}
-                        </Badge>
-                      );
-                    },
-                  },
-                  {
-                    key: 'objectKey',
-                    header: 'Tên tệp & Object Key (MinIO S3)',
-                    render: (a) => (
-                      <div>
-                        <p className="text-xs font-bold text-slate-900">{a.originalName}</p>
-                        <p className="text-[11px] font-mono text-slate-500">
-                          s3://{a.bucket}/{a.objectKey}
-                        </p>
-                      </div>
-                    ),
-                  },
-                  {
-                    key: 'patient',
-                    header: 'Bệnh nhân',
-                    render: (a) => (
-                      <span className="text-xs text-slate-700">
-                        {a.patientName ? `${a.patientName} (${a.patientCode})` : 'Hệ thống'}
-                      </span>
-                    ),
-                  },
-                  {
-                    key: 'size',
-                    header: 'Dung lượng',
-                    render: (a) => (
-                      <span className="font-mono text-xs font-semibold text-slate-800">
-                        {formatBytes(a.sizeBytes)}
-                      </span>
-                    ),
-                  },
-                  {
-                    key: 'created',
-                    header: 'Thời điểm lưu',
-                    render: (a) => (
-                      <span className="text-xs text-slate-600">{formatDateTimeVN(a.createdAt)}</span>
-                    ),
-                  },
-                  {
-                    key: 'download',
-                    header: 'Presigned URL',
-                    render: (a) => (
-                      <a
-                        href={a.presignedUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 text-xs font-semibold"
-                      >
-                        <Download className="h-3.5 w-3.5" /> Tải (15m)
-                      </a>
-                    ),
-                  },
-                ]}
-              />
-            </CardContent>
-          </Card>
+          <p className="text-xs text-slate-600">
+            Quản trị hệ thống chỉ theo dõi tình trạng máy chủ PACS và kho lưu trữ. Phim chụp và tệp của
+            người bệnh chỉ bác sĩ, điều dưỡng và chính người bệnh được xem.
+          </p>
         </div>
       )}
-
-      <DicomPacsViewerModal
-        open={Boolean(viewerStudy)}
-        study={viewerStudy}
-        onClose={() => setViewerStudy(null)}
-      />
 
       {/* Dept Modal */}
       <Modal
@@ -977,6 +813,27 @@ export const AdminFacilitiesPage: React.FC = () => {
               value={roomForm.floor}
               onChange={(e) => setRoomForm((f) => ({ ...f, floor: e.target.value }))}
             />
+            {roomForm.roomType === 'INPATIENT_WARD' && (
+              <>
+                <Input
+                  label="Đơn giá ngày giường (VNĐ/ngày)"
+                  type="number"
+                  min={0}
+                  step={10000}
+                  value={roomForm.bedDailyRate}
+                  onChange={(e) => setRoomForm((f) => ({ ...f, bedDailyRate: e.target.value }))}
+                />
+                <Input
+                  label="Giá ngày giường BHYT (VNĐ/ngày)"
+                  type="number"
+                  min={0}
+                  placeholder="Để trống = không thuộc danh mục BHYT"
+                  value={roomForm.bhytBedDailyRate}
+                  onChange={(e) => setRoomForm((f) => ({ ...f, bhytBedDailyRate: e.target.value }))}
+                  hint="VD: 255.300đ — giường nội khoa loại 1, BV hạng I (TT 22/2023)"
+                />
+              </>
+            )}
           </div>
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={() => setRoomModalOpen(false)}>

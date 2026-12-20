@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ChevronDown,
@@ -438,7 +439,7 @@ export const DicomPacsViewerModal: React.FC<DicomPacsViewerModalProps> = ({
         ? 'grid-cols-1 md:grid-cols-2 grid-rows-1'
         : 'grid-cols-1 grid-rows-2';
 
-  return (
+  return createPortal(
     <div
       className="fixed inset-0 z-50 flex flex-col bg-[#080D1A] text-slate-100 select-none"
       role="dialog"
@@ -1153,6 +1154,7 @@ export const DicomPacsViewerModal: React.FC<DicomPacsViewerModalProps> = ({
           />
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 };

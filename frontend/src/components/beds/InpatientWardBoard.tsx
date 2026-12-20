@@ -6,7 +6,6 @@ import {
   BedDouble,
   Building2,
   CheckCircle2,
-  ClipboardCheck,
   DoorOpen,
   Edit3,
   LayoutGrid,
@@ -20,7 +19,6 @@ import {
   Trash2,
   UserPlus,
   Wrench,
-  XCircle,
 } from 'lucide-react';
 import { adminApi, nurseApi } from '@/lib/api';
 import { formatDateTimeVN, formatDateVN } from '@/lib/format';
@@ -42,13 +40,18 @@ import {
   CardTitle,
   EmptyState,
   Input,
-  Modal,
-  Select,
   Spinner,
   Table,
-  Textarea,
   useToast,
 } from '@/components/ui';
+import { AdmitBedModal } from '@/components/beds/AdmitBedModal';
+import { AutoAdmitModal } from '@/components/beds/AutoAdmitModal';
+import { AssignAdmissionModal } from '@/components/beds/AssignAdmissionModal';
+import { CancelAdmissionModal } from '@/components/beds/CancelAdmissionModal';
+import { TransferBedModal } from '@/components/beds/TransferBedModal';
+import { DischargeBedModal } from '@/components/beds/DischargeBedModal';
+import { AdmissionRequestQueue } from '@/components/beds/AdmissionRequestQueue';
+import type { AdmissionQueueTab, ViewMode } from '@/components/beds/wardTypes';
 
 export interface InpatientWardBoardProps {
   portal: 'NURSE' | 'ADMIN';
@@ -61,8 +64,6 @@ export interface InpatientWardBoardProps {
   refreshSignal?: number;
 }
 
-type ViewMode = 'FLOOR_PLAN' | 'LIST' | 'TABLE';
-type AdmissionQueueTab = 'PENDING' | 'ASSIGNED' | 'ALL';
 
 interface RoomGroup {
   roomId: string;
@@ -170,20 +171,26 @@ export const InpatientWardBoard: React.FC<InpatientWardBoardProps> = ({
     }
   }, [initialDepartmentId]);
 
+  /**
+   * Cổng Quản trị hệ thống chỉ quản lý hạ tầng giường (thêm, sửa, xóa) và chỉ xem sơ đồ.
+   * Nhập viện, chuyển giường, xuất viện, bảo trì và xếp yêu cầu nhập viện do Điều dưỡng thực hiện.
+   */
+  const canOperate = portal === 'NURSE';
+
   const api = useMemo(
     () =>
       portal === 'ADMIN'
         ? {
             getBeds: adminApi.getBedsOverview,
-            searchPatients: adminApi.searchBedPatients,
-            admitBed: adminApi.admitBed,
-            autoAdmitBed: adminApi.autoAdmitBed,
-            transferBed: adminApi.transferBed,
-            dischargeBed: adminApi.dischargeBed,
-            updateBedStatus: adminApi.updateBedStatus,
-            getAdmissionRequests: adminApi.getAdmissionRequests,
-            assignAdmissionRequest: adminApi.assignAdmissionRequest,
-            cancelAdmissionRequest: adminApi.cancelAdmissionRequest,
+            searchPatients: nurseApi.getPatients,
+            admitBed: nurseApi.admitBed,
+            autoAdmitBed: nurseApi.autoAdmitBed,
+            transferBed: nurseApi.transferBed,
+            dischargeBed: nurseApi.dischargeBed,
+            updateBedStatus: nurseApi.updateBedStatus,
+            getAdmissionRequests: () => Promise.resolve([] as AdmissionRequestDto[]),
+            assignAdmissionRequest: nurseApi.assignAdmissionRequest,
+            cancelAdmissionRequest: nurseApi.cancelAdmissionRequest,
           }
         : {
             getBeds: nurseApi.getBeds,
@@ -769,7 +776,7 @@ export const InpatientWardBoard: React.FC<InpatientWardBoardProps> = ({
           className="flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-[#C7D6EA]"
           onClick={(e) => e.stopPropagation()}
         >
-          {isAvailable && (
+          {canOperate && isAvailable && (
             <>
               <Button
                 variant="primary"
@@ -790,7 +797,7 @@ export const InpatientWardBoard: React.FC<InpatientWardBoardProps> = ({
               </Button>
             </>
           )}
-          {isOccupied && (
+          {canOperate && isOccupied && (
             <>
               <Button
                 variant="secondary"
@@ -810,7 +817,7 @@ export const InpatientWardBoard: React.FC<InpatientWardBoardProps> = ({
               </Button>
             </>
           )}
-          {isMaint && (
+          {canOperate && isMaint && (
             <Button
               variant="success"
               size="xs"
@@ -877,197 +884,25 @@ export const InpatientWardBoard: React.FC<InpatientWardBoardProps> = ({
         </div>
       )}
 
-      {/* Doctor Admission Requests Queue */}
-      <Card className="border-[#9EC0EC] overflow-hidden" data-testid="admission-requests-panel">
-        <CardHeader className="bg-[#EDF3FB] py-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="h-9 w-9 rounded-xl bg-[#1D5BB8] text-white flex items-center justify-center shrink-0">
-              <ClipboardCheck className="h-4.5 w-4.5" />
-            </div>
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <CardTitle className="text-sm sm:text-base">
-                  Chỉ định nhập viện từ Bác sĩ
-                </CardTitle>
-                <Badge variant={pendingAdmissionCount > 0 ? 'amber' : 'emerald'} size="sm">
-                  {pendingAdmissionCount} chờ xếp phòng
-                </Badge>
-                {urgentPendingCount > 0 && (
-                  <Badge variant="rose" size="sm" dot pulse>
-                    {urgentPendingCount} khẩn cấp
-                  </Badge>
-                )}
-              </div>
-              <p className="text-xs text-slate-600 mt-0.5">
-                Xác nhận xếp phòng tự động đúng chuyên khoa hoặc chọn giường thủ công trên sơ đồ.
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(
-              [
-                { id: 'PENDING', label: `Chờ xếp phòng (${pendingAdmissionCount})` },
-                { id: 'ASSIGNED', label: 'Đã xếp phòng' },
-                { id: 'ALL', label: `Tất cả (${admissionRequests.length})` },
-              ] as const
-            ).map((tabItem) => (
-              <button
-                key={tabItem.id}
-                type="button"
-                onClick={() => setAdmissionTab(tabItem.id)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors ${
-                  admissionTab === tabItem.id
-                    ? 'bg-[#1D5BB8] border-[#1D5BB8] text-white'
-                    : 'bg-white border-[#C7D6EA] text-slate-700 hover:bg-[#DCEAFB]/60'
-                }`}
-              >
-                {tabItem.label}
-              </button>
-            ))}
-          </div>
-        </CardHeader>
-
-        <CardContent className="p-4">
-          {filteredAdmissionRequests.length === 0 ? (
-            <p className="text-xs text-slate-600 text-center py-2">
-              {admissionTab === 'PENDING'
-                ? 'Hiện không có chỉ định nhập viện nào đang chờ xếp phòng.'
-                : 'Không có hồ sơ chỉ định nhập viện trong mục này.'}
-            </p>
-          ) : (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-              {filteredAdmissionRequests.map((req) => {
-                const isPending = req.admission.status === 'PENDING';
-                const isAssigned = req.admission.status === 'ASSIGNED';
-                const isUrgent = req.admission.priority === 'URGENT';
-                const deptAvail = deptAvailMap.get(req.admission.departmentId);
-
-                return (
-                  <div
-                    key={req.recordId}
-                    data-testid={`admission-req-${req.recordCode}`}
-                    className={`rounded-2xl border p-3.5 flex flex-col justify-between gap-3 ${
-                      isPending && isUrgent
-                        ? 'bg-rose-50/50 border-rose-300'
-                        : isPending
-                          ? 'bg-white border-[#9EC0EC]'
-                          : isAssigned
-                            ? 'bg-emerald-50/40 border-emerald-300'
-                            : 'bg-slate-50 border-slate-300'
-                    }`}
-                  >
-                    <div className="space-y-1.5">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {isUrgent ? (
-                            <Badge variant="rose" size="sm" dot pulse>
-                              Khẩn cấp
-                            </Badge>
-                          ) : (
-                            <Badge variant="blue" size="sm">
-                              Thường
-                            </Badge>
-                          )}
-                          <span className="font-bold text-sm text-slate-900">
-                            {req.patientName}
-                          </span>
-                          <span className="font-mono text-xs text-slate-600">
-                            ({req.patientCode})
-                          </span>
-                        </div>
-                        <Badge
-                          variant={isPending ? 'amber' : isAssigned ? 'emerald' : 'slate'}
-                          size="sm"
-                        >
-                          {isPending
-                            ? 'Chờ xếp phòng'
-                            : isAssigned
-                              ? `Đã xếp ${req.admission.assignedBedNumber || 'giường'}`
-                              : 'Đã hủy'}
-                        </Badge>
-                      </div>
-
-                      <p className="text-xs text-slate-800">
-                        <strong>Chẩn đoán:</strong> {req.diagnosis}
-                        {req.icdCode ? ` (${req.icdCode})` : ''}
-                      </p>
-
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
-                        <span>
-                          <strong>Khoa chỉ định:</strong>{' '}
-                          <span className="text-[#1D5BB8] font-semibold">
-                            {req.admission.departmentName || 'Nội trú'}
-                          </span>
-                          {deptAvail !== undefined && ` (${deptAvail} giường trống)`}
-                        </span>
-                        <span>
-                          <strong>Bác sĩ:</strong> {req.doctorName}
-                        </span>
-                      </div>
-
-                      {req.admission.reason && (
-                        <p className="text-xs text-slate-600 bg-[#EDF3FB] border border-[#C7D6EA] rounded-xl px-2.5 py-1.5">
-                          Lý do: {req.admission.reason}
-                        </p>
-                      )}
-
-                      {isAssigned && req.admission.assignedBedNumber && (
-                        <p className="text-xs text-emerald-800 font-semibold">
-                          Phòng {req.admission.assignedRoomName} • Giường{' '}
-                          {req.admission.assignedBedNumber} (
-                          {req.admission.assignmentMode === 'AUTO' ? 'Xếp tự động' : 'Xếp thủ công'}
-                          {req.admission.assignedByName
-                            ? ` bởi ${req.admission.assignedByName}`
-                            : ''}
-                          )
-                        </p>
-                      )}
-                    </div>
-
-                    {isPending && (
-                      <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#C7D6EA]">
-                        <Button
-                          variant="primary"
-                          size="xs"
-                          loading={assigningRequestId === req.recordId}
-                          leftIcon={<Sparkles className="h-3.5 w-3.5" />}
-                          onClick={() => void handleAutoAssignAdmissionRequest(req)}
-                        >
-                          Xếp tự động (đúng khoa)
-                        </Button>
-                        <Button
-                          variant="secondary"
-                          size="xs"
-                          leftIcon={<BedDouble className="h-3.5 w-3.5" />}
-                          onClick={() => {
-                            setManualAssignReq(req);
-                            setManualAssignDeptId(req.admission.departmentId);
-                            setManualAssignNotes(req.admission.reason || req.diagnosis || '');
-                          }}
-                        >
-                          Chọn giường thủ công
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="xs"
-                          leftIcon={<XCircle className="h-3.5 w-3.5 text-rose-600" />}
-                          onClick={() => {
-                            setCancelReq(req);
-                            setCancelReason('');
-                          }}
-                        >
-                          Hủy
-                        </Button>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </CardContent>
-      </Card>
+      {/* Doctor Admission Requests Queue (chỉ cổng Điều dưỡng) */}
+      {canOperate && (
+      <AdmissionRequestQueue
+        admissionRequests={admissionRequests}
+        admissionTab={admissionTab}
+        assigningRequestId={assigningRequestId}
+        deptAvailMap={deptAvailMap}
+        filteredAdmissionRequests={filteredAdmissionRequests}
+        handleAutoAssignAdmissionRequest={handleAutoAssignAdmissionRequest}
+        pendingAdmissionCount={pendingAdmissionCount}
+        setAdmissionTab={setAdmissionTab}
+        setCancelReason={setCancelReason}
+        setCancelReq={setCancelReq}
+        setManualAssignDeptId={setManualAssignDeptId}
+        setManualAssignNotes={setManualAssignNotes}
+        setManualAssignReq={setManualAssignReq}
+        urgentPendingCount={urgentPendingCount}
+      />
+      )}
 
       {/* Banner when manual picking on floor plan */}
       {pendingManualRequest && (
@@ -1216,14 +1051,16 @@ export const InpatientWardBoard: React.FC<InpatientWardBoardProps> = ({
               leftIcon={<Search className="h-4 w-4" />}
             />
           </div>
-          <Button
-            variant="primary"
-            size="sm"
-            leftIcon={<Sparkles className="h-4 w-4" />}
-            onClick={handleOpenAutoAdmitModal}
-          >
-            Xếp phòng tự động
-          </Button>
+          {canOperate && (
+            <Button
+              variant="primary"
+              size="sm"
+              leftIcon={<Sparkles className="h-4 w-4" />}
+              onClick={handleOpenAutoAdmitModal}
+            >
+              Xếp phòng tự động
+            </Button>
+          )}
           <Button
             variant="outline"
             size="sm"
@@ -1303,7 +1140,7 @@ export const InpatientWardBoard: React.FC<InpatientWardBoardProps> = ({
               header: '',
               render: (b) => (
                 <div className="flex flex-wrap items-center gap-1.5 justify-end">
-                  {b.status === 'AVAILABLE' && (
+                  {canOperate && b.status === 'AVAILABLE' && (
                     <Button
                       variant="primary"
                       size="xs"
@@ -1313,7 +1150,7 @@ export const InpatientWardBoard: React.FC<InpatientWardBoardProps> = ({
                       Nhập viện
                     </Button>
                   )}
-                  {b.status === 'OCCUPIED' && (
+                  {canOperate && b.status === 'OCCUPIED' && (
                     <>
                       <Button
                         variant="secondary"
@@ -1761,7 +1598,7 @@ export const InpatientWardBoard: React.FC<InpatientWardBoardProps> = ({
                     )}
 
                     <div className="flex flex-col gap-2 pt-2 border-t border-[#C7D6EA]">
-                      {selectedBed.status === 'AVAILABLE' && (
+                      {canOperate && selectedBed.status === 'AVAILABLE' && (
                         <>
                           <Button
                             variant="primary"
@@ -1780,7 +1617,7 @@ export const InpatientWardBoard: React.FC<InpatientWardBoardProps> = ({
                           </Button>
                         </>
                       )}
-                      {selectedBed.status === 'OCCUPIED' && (
+                      {canOperate && selectedBed.status === 'OCCUPIED' && (
                         <>
                           <Button
                             variant="secondary"
@@ -1798,7 +1635,7 @@ export const InpatientWardBoard: React.FC<InpatientWardBoardProps> = ({
                           </Button>
                         </>
                       )}
-                      {selectedBed.status === 'MAINTENANCE' && (
+                      {canOperate && selectedBed.status === 'MAINTENANCE' && (
                         <Button
                           variant="success"
                           loading={busyBedId === selectedBed.id}
@@ -1892,378 +1729,94 @@ export const InpatientWardBoard: React.FC<InpatientWardBoardProps> = ({
       )}
 
       {/* ======================== MODAL: ADMIT TO BED (FUZZY SEARCH + SELECT) ======================== */}
-      <Modal
-        open={Boolean(admitBed)}
-        onClose={() => {
-          setAdmitBed(null);
-          setAdmitRecordId(undefined);
-        }}
-        title={`Tiếp nhận Bệnh nhân vào Giường ${admitBed?.bedNumber || ''}`}
-        description={admitBed ? `${admitBed.roomName} • ${admitBed.departmentName}` : undefined}
-        size="lg"
-      >
-        <form onSubmit={handleAdmit} className="space-y-4">
-          <div>
-            <Input
-              label="Tìm bệnh nhân"
-              placeholder="Nhập tên, mã BN hoặc SĐT..."
-              value={patientSearch}
-              onChange={(e) => setPatientSearch(e.target.value)}
-              leftIcon={<Search className="h-4 w-4" />}
-            />
-            <p className="text-xs text-slate-600 mt-1">
-              Hỗ trợ tìm mờ không dấu, mã BN, SĐT hoặc viết tắt (VD: 8251, hoang nam, phn, hoang nma)
-            </p>
-          </div>
-
-          {/* Interactive fuzzy-ranked clickable patient cards */}
-          <div className="max-h-48 overflow-y-auto scrollbar-thin rounded-xl border border-[#C7D6EA] bg-[#F8FAFD] p-2 space-y-1.5">
-            {patients.length === 0 ? (
-              <p className="text-xs text-slate-600 text-center py-3">
-                Không tìm thấy bệnh nhân chưa xếp giường khớp từ khóa.
-              </p>
-            ) : (
-              patients.slice(0, 12).map((p) => {
-                const match = patientSearch.trim() ? fuzzyMatchPatient(p, patientSearch) : null;
-                const isChosen = p.id === selectedPatientId;
-                return (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => setSelectedPatientId(p.id)}
-                    className={`w-full text-left px-3 py-2 rounded-xl border transition-all flex items-center justify-between gap-2 ${
-                      isChosen
-                        ? 'bg-[#DCEAFB] border-[#1D5BB8] shadow-sm'
-                        : 'bg-white border-[#C7D6EA] hover:bg-[#EDF3FB]'
-                    }`}
-                  >
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-mono text-xs font-bold text-[#15458E]">
-                          {p.patientCode}
-                        </span>
-                        <span className="text-xs sm:text-sm font-bold text-slate-900 truncate">
-                          {p.fullName}
-                        </span>
-                        {p.allergies && p.allergies.length > 0 && (
-                          <Badge variant="rose" size="sm">
-                            Dị ứng: {p.allergies[0].name}
-                          </Badge>
-                        )}
-                      </div>
-                      <p className="text-xs text-slate-600 truncate">
-                        {p.phone || p.email}
-                        {p.insuranceNumber ? ` • BHYT: ${p.insuranceNumber}` : ''}
-                      </p>
-                    </div>
-                    {match?.reason && (
-                      <Badge variant="blue" size="sm">
-                        {match.reason}
-                      </Badge>
-                    )}
-                  </button>
-                );
-              })
-            )}
-          </div>
-
-          {/* Synchronized accessible Select (also supports standard E2E selection assertions) */}
-          <Select
-            label="Chọn bệnh nhân nhập viện"
-            value={selectedPatientId}
-            onChange={(e) => setSelectedPatientId(e.target.value)}
-            required
-          >
-            {patients.map((p) => (
-              <option key={p.id} value={p.id}>
-                [{p.patientCode}] {p.fullName} — {p.phone || p.email}
-              </option>
-            ))}
-          </Select>
-
-          <Textarea
-            label="Ghi chú nhập viện / Chẩn đoán theo dõi"
-            placeholder="Ví dụ: Theo dõi sốt xuất huyết ngày 3..."
-            value={admitNotes}
-            onChange={(e) => setAdmitNotes(e.target.value)}
-          />
-          <div className="flex justify-end gap-2">
-            <Button
-              variant="outline"
-              onClick={() => {
-                setAdmitBed(null);
-                setAdmitRecordId(undefined);
-              }}
-            >
-              Hủy
-            </Button>
-            <Button
-              type="submit"
-              variant="primary"
-              loading={submitting}
-              disabled={!selectedPatientId}
-            >
-              Xác nhận xếp giường
-            </Button>
-          </div>
-        </form>
-      </Modal>
+      <AdmitBedModal
+        admitBed={admitBed}
+        admitNotes={admitNotes}
+        handleAdmit={handleAdmit}
+        patients={patients}
+        patientSearch={patientSearch}
+        selectedPatientId={selectedPatientId}
+        setAdmitBed={setAdmitBed}
+        setAdmitNotes={setAdmitNotes}
+        setAdmitRecordId={setAdmitRecordId}
+        setPatientSearch={setPatientSearch}
+        setSelectedPatientId={setSelectedPatientId}
+        submitting={submitting}
+      />
 
       {/* ======================== MODAL: AUTO-ADMIT BY DEPARTMENT ======================== */}
-      <Modal
-        open={autoAdmitOpen}
-        onClose={() => setAutoAdmitOpen(false)}
-        title="Xếp phòng nội trú tự động (đúng chuyên khoa)"
-        description="Hệ thống tự động chọn giường trống tốt nhất thuộc chuyên khoa chỉ định và cân bằng số giường giữa các phòng."
-        size="lg"
-      >
-        <form onSubmit={handleAutoAdmitSubmit} className="space-y-4">
-          <Input
-            label="Tìm kiếm mờ bệnh nhân"
-            placeholder="Nhập mã BN, tên không dấu, viết tắt hoặc SĐT..."
-            value={autoPatientSearch}
-            onChange={(e) => setAutoPatientSearch(e.target.value)}
-            leftIcon={<Search className="h-4 w-4" />}
-          />
-
-          <Select
-            label="Bệnh nhân nhập viện"
-            value={autoSelectedPatientId}
-            onChange={(e) => setAutoSelectedPatientId(e.target.value)}
-            required
-          >
-            {autoPatients.map((p) => (
-              <option key={p.id} value={p.id}>
-                [{p.patientCode}] {p.fullName} — {p.phone || p.email}
-              </option>
-            ))}
-          </Select>
-
-          <Select
-            label="Khoa nội trú tiếp nhận"
-            value={autoDeptId}
-            onChange={(e) => setAutoDeptId(e.target.value)}
-            required
-          >
-            {data?.byDepartment.map((d) => (
-              <option key={d.departmentId} value={d.departmentId} disabled={d.available === 0}>
-                {d.departmentName} — Còn {d.available}/{d.total} giường trống
-              </option>
-            ))}
-          </Select>
-
-          <Textarea
-            label="Ghi chú nhập viện"
-            placeholder="Ví dụ: Chỉ định nội trú theo dõi điều trị..."
-            value={autoNotes}
-            onChange={(e) => setAutoNotes(e.target.value)}
-          />
-
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setAutoAdmitOpen(false)}>
-              Hủy
-            </Button>
-            <Button
-              type="submit"
-              variant="primary"
-              loading={submitting}
-              leftIcon={<Sparkles className="h-4 w-4" />}
-              disabled={!autoSelectedPatientId || !autoDeptId}
-            >
-              Tự động tìm &amp; xếp giường
-            </Button>
-          </div>
-        </form>
-      </Modal>
+      <AutoAdmitModal
+        autoAdmitOpen={autoAdmitOpen}
+        autoDeptId={autoDeptId}
+        autoNotes={autoNotes}
+        autoPatients={autoPatients}
+        autoPatientSearch={autoPatientSearch}
+        autoSelectedPatientId={autoSelectedPatientId}
+        data={data}
+        handleAutoAdmitSubmit={handleAutoAdmitSubmit}
+        setAutoAdmitOpen={setAutoAdmitOpen}
+        setAutoDeptId={setAutoDeptId}
+        setAutoNotes={setAutoNotes}
+        setAutoPatientSearch={setAutoPatientSearch}
+        setAutoSelectedPatientId={setAutoSelectedPatientId}
+        submitting={submitting}
+      />
 
       {/* ======================== MODAL: MANUAL ASSIGN FOR DOCTOR ADMISSION REQUEST ======================== */}
-      <Modal
-        open={Boolean(manualAssignReq)}
-        onClose={() => setManualAssignReq(null)}
-        title={`Chọn giường thủ công cho ${manualAssignReq?.patientName || ''}`}
-        description={
-          manualAssignReq
-            ? `${manualAssignReq.patientCode} • Khoa chỉ định: ${manualAssignReq.admission.departmentName}`
-            : undefined
-        }
-        size="lg"
-      >
-        {manualAssignReq && (
-          <form onSubmit={handleManualAssignSubmit} className="space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 rounded-xl bg-[#EDF3FB] border border-[#C7D6EA] text-xs">
-              <span>
-                Hoặc bật chế độ chọn trực tiếp trên sơ đồ phòng bệnh để quan sát vị trí giường.
-              </span>
-              <Button
-                type="button"
-                variant="secondary"
-                size="xs"
-                onClick={() => {
-                  const req = manualAssignReq;
-                  setPendingManualRequest(req);
-                  setManualAssignReq(null);
-                  setViewMode('FLOOR_PLAN');
-                  setStatusFilter('ALL');
-                  setSearchQuery('');
-                  setSelectedDepartmentId(req.admission.departmentId);
-                  setSelectedRoomId(null);
-                }}
-              >
-                Chọn trực tiếp trên sơ đồ
-              </Button>
-            </div>
-
-            <Select
-              label="Khoa nội trú"
-              value={manualAssignDeptId}
-              onChange={(e) => setManualAssignDeptId(e.target.value)}
-            >
-              {data?.byDepartment.map((d) => (
-                <option key={d.departmentId} value={d.departmentId}>
-                  {d.departmentName} ({d.available} trống / {d.total})
-                </option>
-              ))}
-            </Select>
-
-            {loadingManualBeds ? (
-              <Spinner label="Đang tải danh sách giường trống..." />
-            ) : (
-              <Select
-                label="Chọn giường trống"
-                value={manualAssignBedId}
-                onChange={(e) => setManualAssignBedId(e.target.value)}
-                required
-              >
-                {manualAssignBeds.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.roomName} ({b.floor || b.departmentName}) — Giường {b.bedNumber}
-                  </option>
-                ))}
-              </Select>
-            )}
-
-            <Textarea
-              label="Ghi chú xếp phòng"
-              value={manualAssignNotes}
-              onChange={(e) => setManualAssignNotes(e.target.value)}
-            />
-
-            <div className="flex justify-end gap-2">
-              <Button variant="outline" onClick={() => setManualAssignReq(null)}>
-                Hủy
-              </Button>
-              <Button
-                type="submit"
-                variant="primary"
-                loading={submitting}
-                disabled={!manualAssignBedId}
-              >
-                Xác nhận xếp giường
-              </Button>
-            </div>
-          </form>
-        )}
-      </Modal>
+      <AssignAdmissionModal
+        data={data}
+        handleManualAssignSubmit={handleManualAssignSubmit}
+        loadingManualBeds={loadingManualBeds}
+        manualAssignBedId={manualAssignBedId}
+        manualAssignBeds={manualAssignBeds}
+        manualAssignDeptId={manualAssignDeptId}
+        manualAssignNotes={manualAssignNotes}
+        manualAssignReq={manualAssignReq}
+        setManualAssignBedId={setManualAssignBedId}
+        setManualAssignDeptId={setManualAssignDeptId}
+        setManualAssignNotes={setManualAssignNotes}
+        setManualAssignReq={setManualAssignReq}
+        setPendingManualRequest={setPendingManualRequest}
+        setSearchQuery={setSearchQuery}
+        setSelectedDepartmentId={setSelectedDepartmentId}
+        setSelectedRoomId={setSelectedRoomId}
+        setStatusFilter={setStatusFilter}
+        setViewMode={setViewMode}
+        submitting={submitting}
+      />
 
       {/* ======================== MODAL: CANCEL DOCTOR ADMISSION REQUEST ======================== */}
-      <Modal
-        open={Boolean(cancelReq)}
-        onClose={() => setCancelReq(null)}
-        title={`Hủy chỉ định nhập viện • ${cancelReq?.patientName || ''}`}
-        description={cancelReq ? `Hồ sơ ${cancelReq.recordCode}` : undefined}
-      >
-        <form onSubmit={handleCancelAdmissionSubmit} className="space-y-4">
-          <Textarea
-            label="Lý do hủy chỉ định"
-            placeholder="Ví dụ: Bệnh nhân xin chuyển tuyến hoặc điều trị ngoại trú theo nguyện vọng..."
-            value={cancelReason}
-            onChange={(e) => setCancelReason(e.target.value)}
-          />
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setCancelReq(null)}>
-              Đóng
-            </Button>
-            <Button type="submit" variant="danger" loading={submitting}>
-              Xác nhận hủy chỉ định
-            </Button>
-          </div>
-        </form>
-      </Modal>
+      <CancelAdmissionModal
+        cancelReason={cancelReason}
+        cancelReq={cancelReq}
+        handleCancelAdmissionSubmit={handleCancelAdmissionSubmit}
+        setCancelReason={setCancelReason}
+        setCancelReq={setCancelReq}
+        submitting={submitting}
+      />
 
       {/* ======================== MODAL: TRANSFER BED ======================== */}
-      <Modal
-        open={Boolean(transferBed)}
-        onClose={() => setTransferBed(null)}
-        title={`Chuyển giường cho ${transferBed?.currentPatient?.fullName || ''}`}
-        description={
-          transferBed
-            ? `Từ giường ${transferBed.bedNumber} (${transferBed.roomName} • ${transferBed.departmentName})`
-            : undefined
-        }
-      >
-        <form onSubmit={handleTransfer} className="space-y-4">
-          <Select
-            label="Chọn giường đích còn trống"
-            value={targetBedId}
-            onChange={(e) => setTargetBedId(e.target.value)}
-            required
-          >
-            {availableBedsForTransfer.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.departmentName} • {b.roomName} • Giường {b.bedNumber}
-              </option>
-            ))}
-          </Select>
-          <Textarea
-            label="Lý do chuyển giường"
-            placeholder="Ví dụ: Chuyển phòng theo dõi chuyên sâu..."
-            value={transferNotes}
-            onChange={(e) => setTransferNotes(e.target.value)}
-          />
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setTransferBed(null)}>
-              Hủy
-            </Button>
-            <Button
-              type="submit"
-              variant="primary"
-              loading={submitting}
-              disabled={availableBedsForTransfer.length === 0}
-            >
-              Xác nhận chuyển giường
-            </Button>
-          </div>
-        </form>
-      </Modal>
+      <TransferBedModal
+        availableBedsForTransfer={availableBedsForTransfer}
+        handleTransfer={handleTransfer}
+        setTargetBedId={setTargetBedId}
+        setTransferBed={setTransferBed}
+        setTransferNotes={setTransferNotes}
+        submitting={submitting}
+        targetBedId={targetBedId}
+        transferBed={transferBed}
+        transferNotes={transferNotes}
+      />
 
       {/* ======================== MODAL: DISCHARGE BED ======================== */}
-      <Modal
-        open={Boolean(dischargeBed)}
-        onClose={() => setDischargeBed(null)}
-        title={`Xuất viện & Trả giường ${dischargeBed?.bedNumber || ''}`}
-        description={
-          dischargeBed?.currentPatient
-            ? `Bệnh nhân: ${dischargeBed.currentPatient.fullName} (${dischargeBed.currentPatient.patientCode})`
-            : undefined
-        }
-      >
-        <form onSubmit={handleDischarge} className="space-y-4">
-          <Textarea
-            label="Ghi chú xuất viện"
-            placeholder="Tình trạng ổn định, hoàn tất thủ tục ra viện..."
-            value={dischargeNotes}
-            onChange={(e) => setDischargeNotes(e.target.value)}
-          />
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setDischargeBed(null)}>
-              Hủy
-            </Button>
-            <Button type="submit" variant="primary" loading={submitting}>
-              Xác nhận xuất viện
-            </Button>
-          </div>
-        </form>
-      </Modal>
+      <DischargeBedModal
+        dischargeBed={dischargeBed}
+        dischargeNotes={dischargeNotes}
+        handleDischarge={handleDischarge}
+        setDischargeBed={setDischargeBed}
+        setDischargeNotes={setDischargeNotes}
+        submitting={submitting}
+      />
     </div>
   );
 };

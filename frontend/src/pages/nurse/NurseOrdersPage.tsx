@@ -1,4 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { useDebouncedValue } from '@/lib/useDebouncedValue';
+import { matchesQuery, SearchCombobox, type SearchSuggestion } from '@/components/ui/SearchCombobox';
 import {
   Activity,
   CheckCircle2,
@@ -6,11 +9,10 @@ import {
   Clock,
   Pill,
   RefreshCw,
-  Search,
   Thermometer,
-  X,
 } from 'lucide-react';
 import { nurseApi } from '@/lib/api';
+import { cn } from '@/lib/cn';
 import { formatDateTimeVN, formatDateVN } from '@/lib/format';
 import type { NursingOrderItem, NursingOrderTicketDto } from '@/types';
 import {
@@ -29,6 +31,15 @@ import {
 
 type OrderFilter = 'ALL' | 'PENDING' | 'COMPLETED';
 
+/** Quy tắc 5 đúng khi dùng thuốc cho người bệnh */
+const FIVE_RIGHTS: Array<{ id: string; label: (o: NursingOrderItem, patient: string) => string }> = [
+  { id: 'patient', label: (_o, p) => `Đúng người bệnh: ${p} (đối chiếu ít nhất 2 thông tin)` },
+  { id: 'drug', label: (o) => `Đúng thuốc: ${o.medicationName || o.title}` },
+  { id: 'dose', label: (o) => `Đúng liều: ${o.dosage || 'theo y lệnh'}` },
+  { id: 'route', label: () => 'Đúng đường dùng' },
+  { id: 'time', label: () => 'Đúng thời gian (giờ thực hiện được ghi tự động)' },
+];
+
 export const NurseOrdersPage: React.FC = () => {
   const toast = useToast();
 
@@ -36,6 +47,15 @@ export const NurseOrdersPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState<OrderFilter>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
+  const debouncedSearch = useDebouncedValue(searchQuery.trim(), 300);
+  const [searchParams, setSearchParams] = useSearchParams();
+  // Mở từ Tìm nhanh (Ctrl + K): ?search=...
+  useEffect(() => {
+    const q = searchParams.get('search');
+    if (q === null) return;
+    setSearchQuery(q);
+    setSearchParams({}, { replace: true });
+  }, [searchParams, setSearchParams]);
 
   // Execute modal
   const [execState, setExecState] = useState<{
@@ -50,13 +70,14 @@ export const NurseOrdersPage: React.FC = () => {
   const [executionNotes, setExecutionNotes] = useState('');
   const [completeVisit, setCompleteVisit] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [rightsChecked, setRightsChecked] = useState<Record<string, boolean>>({});
 
   const loadOrders = useCallback(async () => {
     setLoading(true);
     try {
       const data = await nurseApi.getNursingOrders({
         status: statusFilter,
-        search: searchQuery.trim() || undefined,
+        search: debouncedSearch || undefined,
       });
       setTickets(data);
     } catch (err) {
@@ -67,11 +88,38 @@ export const NurseOrdersPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [statusFilter, searchQuery, toast]);
+  }, [statusFilter, debouncedSearch, toast]);
 
   useEffect(() => {
     void loadOrders();
   }, [loadOrders]);
+
+  // Phiếu đang chọn ở cột chi tiết bên phải
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const listRef = useRef<HTMLTableSectionElement>(null);
+  useEffect(() => {
+    setSelectedId((prev) =>
+      prev && tickets.some((t) => t.recordId === prev) ? prev : tickets[0]?.recordId ?? null
+    );
+  }, [tickets]);
+  const selectedTicket = useMemo(
+    () => tickets.find((t) => t.recordId === selectedId) ?? null,
+    [tickets, selectedId]
+  );
+
+  /** Phím mũi tên lên / xuống để chuyển phiếu trong bảng */
+  const handleListKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    const idx = tickets.findIndex((t) => t.recordId === selectedId);
+    const nextIdx = e.key === 'ArrowDown' ? Math.min(idx + 1, tickets.length - 1) : Math.max(idx - 1, 0);
+    const next = tickets[nextIdx];
+    if (!next) return;
+    setSelectedId(next.recordId);
+    const row = listRef.current?.querySelector<HTMLTableRowElement>(`[data-row-id="${next.recordId}"]`);
+    row?.focus();
+    row?.scrollIntoView({ block: 'nearest' });
+  };
 
   const counts = useMemo(() => {
     const pending = tickets.filter((t) =>
@@ -107,11 +155,16 @@ export const NurseOrdersPage: React.FC = () => {
         `Đã thực hiện ${order.medicationName || order.title}, theo dõi tại chỗ ${order.monitoringMinutes || 30} phút. Bệnh nhân tỉnh táo, thân nhiệt ổn định.`
     );
     setCompleteVisit(true);
+    setRightsChecked({});
   };
 
   const handleConfirmExecute = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!execState) return;
+    if (!FIVE_RIGHTS.every((r) => rightsChecked[r.id])) {
+      toast.error('Chưa kiểm tra đủ 5 đúng', 'Vui lòng xác nhận đủ 5 đúng trước khi thực hiện y lệnh.');
+      return;
+    }
     const parsedTemp = Number(followUpTemp);
     if (Number.isNaN(parsedTemp) || parsedTemp < 34 || parsedTemp > 43) {
       toast.error('Nhiệt độ không hợp lệ', 'Vui lòng nhập thân nhiệt đo lại từ 34°C đến 43°C.');
@@ -154,8 +207,26 @@ export const NurseOrdersPage: React.FC = () => {
 
   const parsedModalTemp = Number(followUpTemp);
 
+  /** Gợi ý thả xuống: phiếu y lệnh khớp từ khóa (chọn để lọc đúng hồ sơ đó) */
+  const searchSuggestions = useMemo<SearchSuggestion[]>(() => {
+    const q = searchQuery.trim();
+    if (!q) return [];
+    return tickets
+      .filter((t) => matchesQuery(q, t.patientName, t.patientCode, t.recordCode, t.diagnosis, t.patientPhone))
+      .map((t) => {
+        const pending = t.nursingOrders.filter((o) => o.status !== 'COMPLETED').length;
+        return {
+          id: `${t.recordId}|${t.recordCode}`,
+          title: t.patientName,
+          subtitle: [t.recordCode, t.diagnosis, t.departmentName].filter(Boolean).join(' · '),
+          tags: pending > 0 ? [{ label: `${pending} y lệnh chờ`, tone: 'amber' as const }] : [{ label: 'Đã xong', tone: 'emerald' as const }],
+          icon: <ClipboardList />,
+        };
+      });
+  }, [tickets, searchQuery]);
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <div className="flex flex-wrap items-center gap-2">
@@ -194,29 +265,18 @@ export const NurseOrdersPage: React.FC = () => {
             />
           </div>
           <div className="w-full sm:w-72">
-            <Input
+            <SearchCombobox
               placeholder="Tìm tên BN, mã HS, chẩn đoán..."
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              leftIcon={<Search className="h-4 w-4" />}
-              rightElement={
-                searchQuery ? (
-                  <button
-                    type="button"
-                    aria-label="Xóa tìm kiếm y lệnh"
-                    onClick={() => setSearchQuery('')}
-                    className="text-slate-400 hover:text-slate-600 transition-colors"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                ) : undefined
-              }
+              onValueChange={setSearchQuery}
+              suggestions={searchSuggestions}
+              onSelect={(item) => setSearchQuery(item.id.split('|')[1] ?? item.title)}
             />
           </div>
         </div>
       </Card>
 
-      {loading ? (
+      {loading && tickets.length === 0 ? (
         <Spinner label="Đang tải danh sách y lệnh cần thực hiện..." />
       ) : tickets.length === 0 ? (
         <EmptyState
@@ -225,139 +285,231 @@ export const NurseOrdersPage: React.FC = () => {
           description="Khi bác sĩ kê kèm y lệnh thực hiện tại chỗ (VD: uống 1 liều hạ sốt theo dõi 30 phút), phiếu sẽ xuất hiện tại đây."
         />
       ) : (
-        <div className="space-y-4">
-          {tickets.map((ticket) => {
-            const initTemp = ticket.initialVitals?.temperature;
-            const hasFeverInit = typeof initTemp === 'number' && initTemp >= 38;
-            const allDone = ticket.clinicalStage === 'COMPLETED';
-
-            return (
-              <Card key={ticket.recordId} padding="md">
-                <div className="space-y-4">
-                  {/* Top Info */}
-                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-slate-200">
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-xs font-extrabold text-slate-800 bg-[#EDF3FB] px-2 py-0.5 rounded-lg border border-[#C7D6EA]">
-                          {ticket.appointmentCode}
-                        </span>
-                        <Badge variant={allDone ? 'emerald' : 'amber'} dot={!allDone} pulse={!allDone}>
-                          {allDone ? 'Hoàn tất quy trình khám' : 'Y lệnh cần thực hiện'}
-                        </Badge>
-                        {hasFeverInit && (
-                          <Badge variant="rose" size="sm">
-                            <Thermometer className="h-3 w-3" /> Thân nhiệt lúc tiếp nhận: {initTemp}°C
-                          </Badge>
-                        )}
-                        <Badge
-                          variant={
-                            ticket.invoicePaidCount >= ticket.invoiceTotalCount &&
-                            ticket.invoiceTotalCount > 0
-                              ? 'emerald'
-                              : 'slate'
+        <div
+          aria-busy={loading}
+          className={cn(
+            'grid grid-cols-1 lg:grid-cols-[minmax(0,9fr)_minmax(0,11fr)] gap-4 items-start transition-opacity',
+            loading && 'opacity-60 pointer-events-none'
+          )}
+        >
+          {/* ===== Cột trái: bảng phiếu y lệnh gọn ===== */}
+          <Card className="overflow-hidden">
+            <div className="max-h-[calc(100vh-17rem)] overflow-y-auto scrollbar-thin">
+              <table className="w-full text-xs">
+                <thead className="sticky top-0 z-10 bg-[#EDF3FB] text-left text-[11px] uppercase tracking-wide text-slate-600 whitespace-nowrap">
+                  <tr>
+                    <th className="px-3 py-2 font-bold">Mã hẹn</th>
+                    <th className="px-3 py-2 font-bold">Bệnh nhân</th>
+                    <th className="px-2 py-2 font-bold text-center">Y lệnh</th>
+                    <th className="px-3 py-2 font-bold">Trạng thái</th>
+                  </tr>
+                </thead>
+                <tbody ref={listRef} onKeyDown={handleListKeyDown} className="divide-y divide-[#E3EBF6]">
+                  {tickets.map((ticket) => {
+                    const isSelected = ticket.recordId === selectedId;
+                    const initTemp = ticket.initialVitals?.temperature;
+                    const hasFeverInit = typeof initTemp === 'number' && initTemp >= 38;
+                    const allDone = ticket.clinicalStage === 'COMPLETED';
+                    const doneCount = ticket.nursingOrders.filter((o) => o.status === 'COMPLETED').length;
+                    return (
+                      <tr
+                        key={ticket.recordId}
+                        data-row-id={ticket.recordId}
+                        data-testid={`order-row-${ticket.appointmentCode}`}
+                        tabIndex={0}
+                        aria-selected={isSelected}
+                        onClick={() => setSelectedId(ticket.recordId)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setSelectedId(ticket.recordId);
                           }
-                          size="sm"
-                        >
-                          Thanh toán: {ticket.invoicePaidCount}/{ticket.invoiceTotalCount} hóa đơn
-                        </Badge>
-                      </div>
+                        }}
+                        className={cn(
+                          'cursor-pointer outline-none transition-colors focus-visible:bg-[#EDF3FB]',
+                          isSelected ? 'bg-[#DCEAFB] shadow-[inset_3px_0_0_#1D5BB8]' : 'hover:bg-[#F4F8FD]'
+                        )}
+                      >
+                        <td className="px-3 py-2 font-mono text-[11px] sm:text-xs text-slate-800 whitespace-nowrap">
+                          {ticket.appointmentCode}
+                        </td>
+                        <td className="px-3 py-2 max-w-0 w-full">
+                          <p
+                            className="truncate flex items-center gap-1"
+                            title={`${ticket.patientName} (${ticket.patientCode}) · ${ticket.departmentName}`}
+                          >
+                            {hasFeverInit && (
+                              <Thermometer className="h-3.5 w-3.5 text-rose-600 shrink-0" aria-label={`Sốt ${initTemp}°C`} />
+                            )}
+                            <span className="font-semibold text-slate-900 truncate">{ticket.patientName}</span>
+                            <span className="text-[11px] text-slate-500 shrink-0">{ticket.patientCode}</span>
+                          </p>
+                        </td>
+                        <td className="px-2 py-2 text-center tabular-nums text-slate-700 whitespace-nowrap">
+                          {doneCount}/{ticket.nursingOrders.length}
+                        </td>
+                        <td className="px-3 py-2 whitespace-nowrap">
+                          <Badge variant={allDone ? 'emerald' : 'amber'} size="sm">
+                            {allDone ? 'Hoàn tất' : 'Chờ thực hiện'}
+                          </Badge>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <div className="px-3 py-2 border-t border-[#C7D6EA] bg-white text-[11px] text-slate-500 flex justify-between">
+              <span>{tickets.length} phiếu</span>
+              <span className="hidden sm:inline">Dùng phím ↑ ↓ để chuyển phiếu</span>
+            </div>
+          </Card>
 
-                      <h3 className="text-base font-extrabold text-slate-900">
-                        {ticket.patientName}{' '}
-                        <span className="text-xs font-medium text-slate-500">
-                          ({ticket.patientCode})
-                        </span>
-                      </h3>
-                      <p className="text-xs text-slate-600">
-                        Bác sĩ chỉ định: <strong>{ticket.doctorName}</strong> •{' '}
-                        {ticket.departmentName} • Ngày khám: {formatDateVN(ticket.appointmentDate)} •
-                        Chẩn đoán: <strong>{ticket.diagnosis}</strong>
-                      </p>
+          {/* ===== Cột phải: chi tiết phiếu đang chọn ===== */}
+          {selectedTicket ? (
+            (() => {
+              const ticket = selectedTicket;
+              const initTemp = ticket.initialVitals?.temperature;
+              const hasFeverInit = typeof initTemp === 'number' && initTemp >= 38;
+              const allDone = ticket.clinicalStage === 'COMPLETED';
+              return (
+                <Card
+                  data-testid={`order-ticket-${ticket.appointmentCode}`}
+                  className="overflow-hidden flex flex-col lg:sticky lg:top-4 lg:max-h-[calc(100vh-12rem)]"
+                >
+                  {/* Đầu phiếu */}
+                  <div className="px-4 py-3 bg-[#EDF3FB] border-b border-[#C7D6EA] space-y-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-bold font-mono text-slate-900">{ticket.appointmentCode}</span>
+                      <Badge variant={allDone ? 'emerald' : 'amber'} dot={!allDone} pulse={!allDone}>
+                        {allDone ? 'Hoàn tất quy trình khám' : 'Y lệnh cần thực hiện'}
+                      </Badge>
+                      {hasFeverInit && (
+                        <Badge variant="rose" size="sm">
+                          <Thermometer className="h-3 w-3" /> Thân nhiệt lúc tiếp nhận: {initTemp}°C
+                        </Badge>
+                      )}
+                      <Badge
+                        variant={
+                          ticket.invoicePaidCount >= ticket.invoiceTotalCount && ticket.invoiceTotalCount > 0
+                            ? 'emerald'
+                            : 'slate'
+                        }
+                        size="sm"
+                      >
+                        Thanh toán: {ticket.invoicePaidCount}/{ticket.invoiceTotalCount} hóa đơn
+                      </Badge>
                     </div>
                   </div>
 
-                  {/* Nursing Orders list */}
-                  <div className="space-y-2.5">
-                    {ticket.nursingOrders.map((order) => {
-                      const isDone = order.status === 'COMPLETED';
-                      return (
-                        <div
-                          key={order.id}
-                          className={`p-3.5 rounded-2xl border flex flex-col lg:flex-row lg:items-center justify-between gap-3 ${
-                            isDone
-                              ? 'bg-emerald-50/70 border-emerald-300'
-                              : 'bg-amber-50/70 border-amber-300'
-                          }`}
-                        >
-                          <div className="space-y-1">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-900">
-                                <Pill className="h-4 w-4 text-[#1D5BB8]" />
-                                {order.title}
-                              </span>
-                              {order.monitoringMinutes && (
-                                <Badge variant="blue" size="sm">
-                                  <Clock className="h-3 w-3" /> Theo dõi tại chỗ{' '}
-                                  {order.monitoringMinutes} phút
-                                </Badge>
-                              )}
-                              <Badge variant={isDone ? 'emerald' : 'amber'} size="sm">
-                                {isDone ? 'Đã thực hiện' : 'Chờ thực hiện'}
-                              </Badge>
+                  <div className="flex-1 overflow-y-auto scrollbar-thin p-4 space-y-4">
+                    <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 text-xs sm:text-sm">
+                      <div>
+                        <dt className="text-[11px] uppercase tracking-wide text-slate-500">Bệnh nhân</dt>
+                        <dd className="font-bold text-slate-900">
+                          {ticket.patientName}{' '}
+                          <span className="font-normal text-slate-600">({ticket.patientCode})</span>
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-[11px] uppercase tracking-wide text-slate-500">Bác sĩ chỉ định</dt>
+                        <dd className="text-slate-800">
+                          {ticket.doctorName} · {ticket.departmentName}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-[11px] uppercase tracking-wide text-slate-500">Ngày khám</dt>
+                        <dd className="text-slate-800">{formatDateVN(ticket.appointmentDate)}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-[11px] uppercase tracking-wide text-slate-500">Mã hồ sơ</dt>
+                        <dd className="text-slate-800 font-mono text-xs">{ticket.recordCode}</dd>
+                      </div>
+                      <div className="sm:col-span-2">
+                        <dt className="text-[11px] uppercase tracking-wide text-slate-500">Chẩn đoán</dt>
+                        <dd className="font-semibold text-slate-800">{ticket.diagnosis}</dd>
+                      </div>
+                    </dl>
+
+                    {/* Danh sách y lệnh */}
+                    <div className="space-y-2.5">
+                      {ticket.nursingOrders.map((order) => {
+                        const isDone = order.status === 'COMPLETED';
+                        return (
+                          <div
+                            key={order.id}
+                            className={`p-3.5 rounded-xl border space-y-2 ${
+                              isDone ? 'bg-emerald-50/70 border-emerald-300' : 'bg-amber-50/70 border-amber-300'
+                            }`}
+                          >
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <div className="space-y-1 min-w-0">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-900">
+                                    <Pill className="h-4 w-4 text-[#1D5BB8]" />
+                                    {order.title}
+                                  </span>
+                                  {order.monitoringMinutes && (
+                                    <Badge variant="blue" size="sm">
+                                      <Clock className="h-3 w-3" /> Theo dõi tại chỗ {order.monitoringMinutes} phút
+                                    </Badge>
+                                  )}
+                                  <Badge variant={isDone ? 'emerald' : 'amber'} size="sm">
+                                    {isDone ? 'Đã thực hiện' : 'Chờ thực hiện'}
+                                  </Badge>
+                                </div>
+                                {order.medicationName && (
+                                  <p className="text-xs text-slate-700">
+                                    Thuốc / Vật tư: <strong>{order.medicationName}</strong>
+                                    {order.dosage ? ` — Liều dùng: ${order.dosage}` : ''}
+                                  </p>
+                                )}
+                                {order.instructions && (
+                                  <p className="text-xs text-slate-600">{order.instructions}</p>
+                                )}
+                              </div>
+                              <Button
+                                variant={isDone ? 'outline' : 'success'}
+                                size="sm"
+                                className="shrink-0"
+                                leftIcon={
+                                  isDone ? (
+                                    <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                                  ) : (
+                                    <Thermometer className="h-4 w-4" />
+                                  )
+                                }
+                                onClick={() => openExecuteModal(ticket, order)}
+                              >
+                                {isDone ? 'Xem / Cập nhật' : 'Thực hiện y lệnh & Đo lại'}
+                              </Button>
                             </div>
 
-                            {order.medicationName && (
-                              <p className="text-xs text-slate-700">
-                                Thuốc / Vật tư: <strong>{order.medicationName}</strong>
-                                {order.dosage ? ` — Liều dùng: ${order.dosage}` : ''}
-                              </p>
-                            )}
-                            {order.instructions && (
-                              <p className="text-xs text-slate-600">{order.instructions}</p>
-                            )}
-
                             {isDone && (
-                              <div className="pt-1 text-xs text-emerald-900 space-y-0.5">
-                                <p className="font-semibold flex items-center gap-1.5">
+                              <div className="text-xs text-emerald-900 space-y-0.5">
+                                <p className="font-semibold flex flex-wrap items-center gap-1.5">
                                   <Activity className="h-3.5 w-3.5" />
                                   Thân nhiệt sau theo dõi:{' '}
                                   <strong>{order.followUpTemperature ?? '—'} °C</strong>
-                                  {order.completedByNurseName
-                                    ? ` • Điều dưỡng: ${order.completedByNurseName}`
-                                    : ''}
-                                  {order.completedAt
-                                    ? ` (${formatDateTimeVN(order.completedAt)})`
-                                    : ''}
+                                  {order.completedByNurseName ? ` • Điều dưỡng: ${order.completedByNurseName}` : ''}
+                                  {order.completedAt ? ` (${formatDateTimeVN(order.completedAt)})` : ''}
                                 </p>
                                 {order.executionNotes && <p>Ghi chú: {order.executionNotes}</p>}
                               </div>
                             )}
                           </div>
-
-                          <div className="shrink-0 flex items-center gap-2">
-                            <Button
-                              variant={isDone ? 'outline' : 'success'}
-                              size="sm"
-                              leftIcon={
-                                isDone ? (
-                                  <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                                ) : (
-                                  <Thermometer className="h-4 w-4" />
-                                )
-                              }
-                              onClick={() => openExecuteModal(ticket, order)}
-                            >
-                              {isDone ? 'Xem / Cập nhật' : 'Thực hiện y lệnh & Đo lại'}
-                            </Button>
-                          </div>
-                        </div>
-                      );
-                    })}
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
-              </Card>
-            );
-          })}
+                </Card>
+              );
+            })()
+          ) : (
+            <Card padding="lg" className="text-sm text-slate-500 text-center">
+              Chọn một phiếu ở bảng bên trái để xem y lệnh.
+            </Card>
+          )}
         </div>
       )}
 
@@ -385,6 +537,23 @@ export const NurseOrdersPage: React.FC = () => {
               )}
               {execState.order.instructions && <p>{execState.order.instructions}</p>}
             </div>
+
+            <fieldset className="rounded-xl border border-[#C7D6EA] p-3 space-y-1.5">
+              <legend className="px-1 text-xs font-bold uppercase tracking-wide text-slate-700">
+                Kiểm tra 5 đúng ({FIVE_RIGHTS.filter((r) => rightsChecked[r.id]).length}/5)
+              </legend>
+              {FIVE_RIGHTS.map((r) => (
+                <label key={r.id} className="flex items-center gap-2.5 text-xs text-slate-800 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4 accent-[#1D5BB8]"
+                    checked={Boolean(rightsChecked[r.id])}
+                    onChange={(e) => setRightsChecked((prev) => ({ ...prev, [r.id]: e.target.checked }))}
+                  />
+                  {r.label(execState.order, execState.ticket.patientName)}
+                </label>
+              ))}
+            </fieldset>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
@@ -477,7 +646,12 @@ export const NurseOrdersPage: React.FC = () => {
               <Button type="button" variant="outline" onClick={() => setExecState(null)}>
                 Đóng
               </Button>
-              <Button type="submit" variant="success" loading={submitting}>
+              <Button
+                type="submit"
+                variant="success"
+                loading={submitting}
+                disabled={!FIVE_RIGHTS.every((r) => rightsChecked[r.id])}
+              >
                 Xác nhận hoàn tất quy trình khám
               </Button>
             </div>

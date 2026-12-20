@@ -29,7 +29,7 @@ const faqs = [
   },
   {
     q: 'Thanh toán QR chuyển khoản và tại quầy khác nhau thế nào?',
-    a: 'Với hóa đơn Viện phí hoặc Đơn thuốc, bạn có thể chọn "Thanh toán QR" để xem thông tin chuyển khoản VietQR mô phỏng, hoặc chọn "Thanh toán tại quầy". Cả hai đều chuyển hóa đơn sang trạng thái Chờ điều dưỡng xác nhận để đảm bảo đối soát chính xác.',
+    a: 'Với hóa đơn Viện phí hoặc Đơn thuốc, bạn có thể chọn "Thanh toán QR" để xem thông tin chuyển khoản VietQR mô phỏng, hoặc chọn "Thanh toán tại quầy". Cả hai đều chuyển hóa đơn sang trạng thái Chờ thu ngân xác nhận để đảm bảo đối soát chính xác.',
   },
   {
     q: 'Tôi cần chuẩn bị gì khi đến bệnh viện?',
@@ -125,7 +125,7 @@ export const HelpCenterView: React.FC = () => {
             {
               step: 'Bước 4',
               title: 'Thanh toán & Nhận thuốc',
-              desc: 'Chuyển khoản QR hoặc nộp tiền mặt tại quầy, điều dưỡng xác nhận và phát thuốc.',
+              desc: 'Chuyển khoản QR hoặc nộp tiền mặt tại quầy, thu ngân xác nhận, điều dưỡng phát thuốc.',
               icon: <CreditCard className="h-5 w-5 text-[#1D5BB8]" />,
             },
           ].map((item) => (

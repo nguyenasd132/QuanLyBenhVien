@@ -197,11 +197,10 @@ describe('Admin Master Catalog & Facilities CRUD API (TV5-02 / TV5-03)', () => {
     expect(srvDelete.status).toBe(200);
   });
 
-  it('reads Doctors, Nurses & Schedules (TV5-03 GET) and verifies TV5 dashboard, lookup & CSV export endpoints', async () => {
-    const [docsRes, nursesRes, schedsRes] = await Promise.all([
+  it('reads Doctors & Nurses (TV5-03 GET); dashboard, schedules and CSV export moved to the Director portal', async () => {
+    const [docsRes, nursesRes] = await Promise.all([
       request(app).get('/api/admin/doctors').set(adminAuth()),
-      request(app).get('/api/admin/nurses').set(adminAuth()),
-      request(app).get('/api/admin/schedules').set(adminAuth())
+      request(app).get('/api/admin/nurses').set(adminAuth())
     ]);
 
     expect(docsRes.status).toBe(200);
@@ -211,22 +210,27 @@ describe('Admin Master Catalog & Facilities CRUD API (TV5-02 / TV5-03)', () => {
     expect(nursesRes.status).toBe(200);
     expect(Array.isArray(nursesRes.body.data)).toBe(true);
 
-    expect(schedsRes.status).toBe(200);
-    expect(Array.isArray(schedsRes.body.data)).toBe(true);
+    const directorLogin = await request(app)
+      .post('/api/auth/login')
+      .send({ email: 'director@antam.vn', password: '123456' });
+    expect(directorLogin.status).toBe(200);
+    expect(directorLogin.body.data.user.role).toBe('DIRECTOR');
+    const directorAuth = () => ({ Authorization: `Bearer ${directorLogin.body.data.token}` });
 
-    const [dashRes, apptsRes, patientsRes, csvRes, invalidDocCreate] = await Promise.all([
-      request(app).get('/api/admin/dashboard').set(adminAuth()),
-      request(app).get('/api/admin/appointments').set(adminAuth()),
-      request(app).get('/api/admin/patients').set(adminAuth()),
-      request(app).get('/api/admin/reports/export?type=appointments').set(adminAuth()),
+    const [dashRes, schedsRes, csvRes, adminDash, invalidDocCreate] = await Promise.all([
+      request(app).get('/api/director/dashboard').set(directorAuth()),
+      request(app).get('/api/director/schedules').set(directorAuth()),
+      request(app).get('/api/director/reports/export?type=appointments').set(directorAuth()),
+      request(app).get('/api/director/dashboard').set(adminAuth()),
       request(app).post('/api/admin/doctors').set(adminAuth()).send({})
     ]);
 
     expect(dashRes.status).toBe(200);
     expect(dashRes.body.data.kpis).toBeDefined();
-    expect(apptsRes.status).toBe(200);
-    expect(patientsRes.status).toBe(200);
+    expect(schedsRes.status).toBe(200);
+    expect(Array.isArray(schedsRes.body.data)).toBe(true);
     expect(csvRes.status).toBe(200);
+    expect(adminDash.status).toBe(403);
     expect(invalidDocCreate.status).toBe(400);
   });
 });

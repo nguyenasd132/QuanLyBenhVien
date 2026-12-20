@@ -4,13 +4,18 @@
     container_name: antam-postgres
     restart: unless-stopped
     environment:
+      # Tài khoản chủ sở hữu CSDL: chỉ dùng để chạy migration. Bắt buộc đặt mật khẩu trong .env.
       POSTGRES_USER: ${POSTGRES_USER:-antam_user}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-antam_password}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Cần đặt POSTGRES_PASSWORD trong .env}
       POSTGRES_DB: ${POSTGRES_DB:-antam_hospital}
+      # Mật khẩu tài khoản antam_app mà backend dùng khi chạy (xem db/init/10-create-app-role.sh)
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Cần đặt APP_DB_PASSWORD trong .env}
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      # Chỉ mở cho chính máy chủ (pgAdmin, Prisma Studio), không mở ra mạng ngoài
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-antam_user} -d ${POSTGRES_DB:-antam_hospital}"]
       interval: 5s
@@ -66,9 +71,16 @@
     environment:
       NODE_ENV: ${NODE_ENV:-production}
       PORT: 4000
-      DATABASE_URL: postgresql://${POSTGRES_USER:-antam_user}:${POSTGRES_PASSWORD:-antam_password}@postgres:5432/${POSTGRES_DB:-antam_hospital}?schema=public
-      JWT_SECRET: ${JWT_SECRET:-antam-hospital-dev-jwt-secret-change-in-production}
-      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
+      # Backend chạy bằng tài khoản antam_app (chỉ đọc/ghi dữ liệu); migration dùng tài khoản chủ sở hữu
+      DATABASE_URL: postgresql://antam_app:${APP_DB_PASSWORD}@postgres:5432/${POSTGRES_DB:-antam_hospital}?schema=public
+      MIGRATE_DATABASE_URL: postgresql://${POSTGRES_USER:-antam_user}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-antam_hospital}?schema=public
+      # Nạp dữ liệu demo (tài khoản mẫu mật khẩu 123456): chỉ khi đặt SEED_DEMO=true
+      SEED_DEMO: ${SEED_DEMO:-false}
+      JWT_SECRET: ${JWT_SECRET:-}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-8h}
+      HOSPITAL_BHYT_CODE: ${HOSPITAL_BHYT_CODE:-79999}
+      HOSPITAL_TECH_LEVEL: ${HOSPITAL_TECH_LEVEL:-CO_BAN}
+      BHYT_SELF_REFERRAL_OUTPATIENT_RATE: ${BHYT_SELF_REFERRAL_OUTPATIENT_RATE:-50}
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:5173}
       ORTHANC_URL: ${ORTHANC_URL:-http://orthanc:8042}
       ORTHANC_USER: ${ORTHANC_USER:-antam_pacs}
@@ -81,7 +93,9 @@
     ports:
       - "${BACKEND_PORT:-4000}:4000"
     command: >
-      sh -c "npx prisma migrate deploy && npx prisma db seed && node dist/server.js"
+      sh -c 'DATABASE_URL="$$MIGRATE_DATABASE_URL" npx prisma migrate deploy &&
+             if [ "$$SEED_DEMO" = "true" ]; then DATABASE_URL="$$MIGRATE_DATABASE_URL" npx prisma db seed; fi &&
+             exec node dist/server.js'
 
   frontend:
     image: node:22-alpine

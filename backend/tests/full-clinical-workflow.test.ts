@@ -181,6 +181,14 @@ describe('Full 4-Stage Clinical Workflow & Utilities', () => {
       expect(bhytVerify.body.data.valid).toBe(true);
       expect(bhytVerify.body.data.coverageRate).toBe(80);
 
+      // Thẻ đăng ký KCB ban đầu tại An Tâm → đúng tuyến, hưởng đủ 80% (tự đến chỉ được 50% × 80% = 40%)
+      const facilityRes = await request(app)
+        .patch('/api/patient/profile')
+        .set('Authorization', `Bearer ${patientToken}`)
+        .send({ registeredFacilityCode: '79999', registeredFacilityName: 'Bệnh viện Đa khoa An Tâm' });
+      expect(facilityRes.status).toBe(200);
+      expect(facilityRes.body.data.registeredFacilityCode).toBe('79999');
+
       const bookRes = await request(app)
         .post('/api/patient/appointments')
         .set('Authorization', `Bearer ${patientToken}`)
@@ -303,13 +311,39 @@ describe('Full 4-Stage Clinical Workflow & Utilities', () => {
       expect(dispatchRes.status).toBe(200);
       const recordId = dispatchRes.body.data.id;
 
-      // Nurse CLS technician submits both results
+      // Thu tiền CLS trước: gửi phiếu tạo ngay hóa đơn CLS_SERVICE, BHYT 80% trừ theo từng dòng trong danh mục
+      const clsInvoice = await prisma.invoice.findFirstOrThrow({
+        where: { appointmentId: booked.id, invoiceType: 'CLS_SERVICE' }
+      });
+      expect(clsInvoice.status).toBe('UNPAID');
+      const clsItems = clsInvoice.items as Array<{ labOrderId?: string; bhytCovered?: boolean; bhytPayAmount?: number }>;
+      expect(clsItems).toHaveLength(2);
+      expect(clsItems.every((it) => Boolean(it.labOrderId))).toBe(true);
+      expect(clsInvoice.insuranceDiscount).toBe(
+        clsItems.reduce((sum, it) => sum + (it.bhytPayAmount ?? 0), 0)
+      );
+
+      // Nurse CLS technician sees the tickets as unpaid and cannot enter results yet
       const clsOrdersRes = await request(app)
         .get(`/api/nurse/cls/orders?search=${booked.appointmentCode}`)
         .set('Authorization', `Bearer ${nurseToken}`);
       expect(clsOrdersRes.status).toBe(200);
-      const tickets = clsOrdersRes.body.data as Array<{ orderKey: string; testName: string }>;
+      const tickets = clsOrdersRes.body.data as Array<{ orderKey: string; testName: string; paymentStatus: string }>;
       expect(tickets.length).toBeGreaterThanOrEqual(2);
+      expect(tickets.every((t) => t.paymentStatus === 'UNPAID')).toBe(true);
+
+      const blocked = await request(app)
+        .patch(`/api/nurse/cls/orders/${recordId}/${encodeURIComponent(tickets[0].orderKey)}/result`)
+        .set('Authorization', `Bearer ${nurseToken}`)
+        .send({ status: 'COMPLETED', result: 'x' });
+      expect(blocked.status).toBe(409);
+      expect(blocked.body.error.code).toBe('CLS_UNPAID');
+
+      // Patient pays the CLS invoice via VietQR, then the technician can proceed
+      const payCls = await request(app)
+        .post(`/api/patient/invoices/${clsInvoice.id}/confirm-vietqr`)
+        .set('Authorization', `Bearer ${patientToken}`);
+      expect(payCls.status).toBe(200);
 
       for (const t of tickets) {
         const isImg = t.testName.toLowerCase().includes('x-quang');
@@ -409,6 +443,7 @@ describe('Full 4-Stage Clinical Workflow & Utilities', () => {
       expect(safePublish.body.data.medicalRecord.specialtyResults.digitalSignature).toBeDefined();
       expect(safePublish.body.data.prescription).toBeDefined();
       const invoices = safePublish.body.data.invoices as Array<{ id: string; insuranceDiscount: number; totalAmount: number }>;
+      // Viện phí chỉ còn phí khám (CLS đã thu trước) + hóa đơn thuốc
       expect(invoices.length).toBe(2);
       expect(invoices.some((i) => i.insuranceDiscount > 0)).toBe(true);
 
