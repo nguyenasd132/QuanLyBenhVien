@@ -10,7 +10,7 @@ import { sendSuccess } from '../utils/response';
  * Tuyến BHYT & giấy chuyển tuyến — `/api/bhyt`.
  *  - GET  /policy                          mọi tài khoản đã đăng nhập
  *  - GET  /appointments/:id/routing        NURSE, CASHIER, DOCTOR
- *  - PUT  /appointments/:id/routing        NURSE, CASHIER (quầy tiếp đón)
+ *  - PUT  /appointments/:id/routing        NURSE (quầy tiếp đón)
  *  - POST /referrals/outgoing              DOCTOR
  *  - GET  /referrals?patientId=&direction= NURSE, CASHIER, DOCTOR
  *  - GET  /referrals/mine                  PATIENT
@@ -35,7 +35,7 @@ router.get(
 
 router.put(
   '/appointments/:id/routing',
-  requireRole('NURSE', 'CASHIER'),
+  requireRole('NURSE'),
   validateBody(referralService.setRoutingSchema),
   asyncHandler(async (req: Request, res: Response) =>
     sendSuccess(res, await referralService.setAppointmentRouting(req.user!.userId, paramId(req), req.body))

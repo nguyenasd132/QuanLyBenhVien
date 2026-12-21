@@ -24,7 +24,7 @@ export type PermissionKey =
   | 'RECEPTION_TRIAGE'
   | 'NURSING_ORDERS'
   | 'BED_MANAGEMENT'
-  | 'CASHIER_PHARMACY'
+  | 'PHARMACY_DISPENSING'
   | 'HOSPITAL_REPORTS'
   | 'MANAGE_RBAC';
 
@@ -152,8 +152,8 @@ export const PERMISSION_MAP: Record<PermissionKey, PermissionDefinition> = {
     description: 'Hiển thị mục "Y lệnh cần thực hiện", theo dõi và xác nhận hoàn thành tiêm/truyền/chăm sóc',
     navLabel: 'Y lệnh cần thực hiện',
   },
-  CASHIER_PHARMACY: {
-    key: 'CASHIER_PHARMACY',
+  PHARMACY_DISPENSING: {
+    key: 'PHARMACY_DISPENSING',
     title: 'Phát thuốc (Quầy dược)',
     description: 'Hiển thị mục "Phát thuốc", cấp phát đơn đã được Thu ngân xác nhận thanh toán và trừ tồn kho',
     navLabel: 'Phát thuốc (Quầy dược)',
@@ -205,7 +205,7 @@ export const ROLE_PERMISSION_SCOPES: Record<ManagedRoleTab, PermissionKey[]> = {
   NURSE_TECH: [
     'RECEPTION_TRIAGE',
     'NURSING_ORDERS',
-    'CASHIER_PHARMACY',
+    'PHARMACY_DISPENSING',
     'BED_MANAGEMENT',
     'VIEW_CLS_RESULTS',
     'EDIT_CLS_RESULTS',
@@ -226,7 +226,7 @@ export interface RbacState {
   staffAssignments: Record<string, HospitalRoleGroup>;
 }
 
-const RBAC_STORAGE_KEY = 'antam_hospital_rbac_v4';
+const RBAC_STORAGE_KEY = 'antam_hospital_rbac_v5';
 const RBAC_EVENT_NAME = 'antam-rbac-updated';
 
 export const DEFAULT_RBAC_MATRIX: RbacMatrix = {
@@ -314,7 +314,7 @@ export const DEFAULT_RBAC_MATRIX: RbacMatrix = {
     CLS_SPECIALTY_DOCTOR: false,
     NURSE_TECH: true,
   },
-  CASHIER_PHARMACY: {
+  PHARMACY_DISPENSING: {
     DIRECTOR: true,
     CLINICAL_DOCTOR: false,
     CLS_SPECIALTY_DOCTOR: false,
