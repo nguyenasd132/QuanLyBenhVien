@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Banknote,
   BedDouble,
   CalendarClock,
   Check,
@@ -10,6 +9,7 @@ import {
   HeartPulse,
   ListOrdered,
   Monitor,
+  Pill,
   RefreshCw,
   RotateCcw,
   ScanLine,
@@ -82,9 +82,9 @@ function getPreviewPortalConfig(role: ManagedRoleTab): {
           highlights: ['Tiêm / truyền thuốc', 'Theo dõi sau tiêm', 'Xác nhận hoàn thành'],
         },
         {
-          key: 'CASHIER_PHARMACY',
+          key: 'PHARMACY_DISPENSING',
           label: 'Phát thuốc (Quầy dược)',
-          icon: <Banknote className="h-4 w-4" />,
+          icon: <Pill className="h-4 w-4" />,
           summaryTitle: 'Quầy Dược',
           summaryDesc: 'Cấp phát đơn thuốc đã được Thu ngân (Phòng Tài chính Kế toán) xác nhận thanh toán, tự trừ tồn kho.',
           highlights: ['Kiểm tra đã thanh toán', 'Cấp phát thuốc', 'Trừ tồn kho'],

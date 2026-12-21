@@ -157,7 +157,17 @@ describe('API tuyến BHYT & giấy chuyển tuyến', () => {
     expect(res.body.data.bhytCoverageRate).toBe(0);
   });
 
-  it('bệnh nhân không được đổi tuyến; bác sĩ lập giấy chuyển tuyến đi, bệnh nhân xem được', async () => {
+  it('thu ngân và bệnh nhân không được đổi tuyến; bác sĩ lập giấy chuyển tuyến đi, bệnh nhân xem được', async () => {
+    const cashierLogin = await request(app)
+      .post('/api/auth/login')
+      .send({ email: 'thungan.lan@antam.vn', password: '123456' });
+    const cashierToken = cashierLogin.body.data.token;
+    const cashierDenied = await request(app)
+      .put(`/api/bhyt/appointments/${aptId}/routing`)
+      .set('Authorization', `Bearer ${cashierToken}`)
+      .send({ visitType: 'SERVICE' });
+    expect(cashierDenied.status).toBe(403);
+
     const patientLogin = await request(app).post('/api/auth/login').send({ email: patientEmail, password: '123456' });
     const patientToken = patientLogin.body.data.token;
     const denied = await request(app)

@@ -39,7 +39,7 @@ export const NurseRoutes: React.FC = () => {
   const roleMeta = getRoleGroupMeta(roleGroup);
   const canReception = hasPermission(user, 'RECEPTION_TRIAGE');
   const canOrders = hasPermission(user, 'NURSING_ORDERS');
-  const canCashier = hasPermission(user, 'CASHIER_PHARMACY');
+  const canPharmacy = hasPermission(user, 'PHARMACY_DISPENSING');
   const canBeds = hasPermission(user, 'BED_MANAGEMENT');
 
   // Quyền bị khóa sẽ ẩn hoàn toàn khỏi sidebar
@@ -68,7 +68,7 @@ export const NurseRoutes: React.FC = () => {
         icon: <ClipboardList className="h-5 w-5" />,
       });
     }
-    if (canCashier) {
+    if (canPharmacy) {
       items.push({
         to: '/nurse/pharmacy',
         label: 'Phát thuốc (Quầy dược)',
@@ -93,7 +93,7 @@ export const NurseRoutes: React.FC = () => {
       });
     }
     return items;
-  }, [canReception, canOrders, canCashier, canBeds]);
+  }, [canReception, canOrders, canPharmacy, canBeds]);
 
   const fallbackPath = nurseNavItems[0]?.to || null;
 
@@ -163,7 +163,7 @@ export const NurseRoutes: React.FC = () => {
           {canReception && <Route path="bhyt" element={<NurseBhytPage />} />}
           {canOrders && <Route path="orders" element={<NurseOrdersPage />} />}
           {(canOrders || canBeds) && <Route path="care" element={<NurseCarePage />} />}
-          {canCashier && <Route path="pharmacy" element={<NursePharmacyPage />} />}
+          {canPharmacy && <Route path="pharmacy" element={<NursePharmacyPage />} />}
           {canBeds && <Route path="beds" element={<NurseBedsPage />} />}
           <Route
             path="*"
