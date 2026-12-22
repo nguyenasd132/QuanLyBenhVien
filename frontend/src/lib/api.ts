@@ -516,10 +516,10 @@ export const doctorApi = {
   }) => apiClient.post<AppointmentDto>('/doctor/follow-up', payload),
   getSchedules: (params?: { from?: string; to?: string }) =>
     apiClient.get<DoctorScheduleDto[]>('/doctor/schedules', params),
+  // Bác sĩ không gửi maxPatients: số lượt mỗi buổi theo định mức Giám đốc đặt (backend từ chối nếu gửi).
   upsertSchedule: (payload: {
     date: string;
     session: SessionType;
-    maxPatients?: number;
     avgMinutesPerPatient?: number;
     isAvailable?: boolean;
     notes?: string;
@@ -527,7 +527,6 @@ export const doctorApi = {
   updateSchedule: (
     id: string,
     payload: {
-      maxPatients?: number;
       avgMinutesPerPatient?: number;
       isAvailable?: boolean;
       notes?: string;

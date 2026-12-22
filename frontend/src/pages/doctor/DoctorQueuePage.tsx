@@ -536,15 +536,18 @@ export const DoctorQueuePage: React.FC = () => {
                           >
                             Khám & Kê đơn
                           </Button>
-                          <Button
-                            variant="success"
-                            size="xs"
-                            leftIcon={<CheckCircle2 className="h-3.5 w-3.5" />}
-                            loading={busyKey === `${apt.id}-COMPLETE`}
-                            onClick={() => handleStatusChange(apt, 'COMPLETE')}
-                          >
-                            Hoàn tất
-                          </Button>
+                          {/* Đang chờ kết quả CLS thì chưa được hoàn tất (backend cũng chặn) */}
+                          {apt.clinicalStage !== 'WAITING_CLS' && (
+                            <Button
+                              variant="success"
+                              size="xs"
+                              leftIcon={<CheckCircle2 className="h-3.5 w-3.5" />}
+                              loading={busyKey === `${apt.id}-COMPLETE`}
+                              onClick={() => handleStatusChange(apt, 'COMPLETE')}
+                            >
+                              Hoàn tất
+                            </Button>
+                          )}
                         </>
                       )}
 

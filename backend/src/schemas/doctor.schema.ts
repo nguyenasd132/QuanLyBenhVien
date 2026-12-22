@@ -189,8 +189,10 @@ export const scheduleQuerySchema = z.object({
   to: dateStringSchema.optional()
 });
 
+// Bác sĩ KHÔNG được tự chọn số lượng bệnh nhân: không có trường maxPatients ở đây. Số lượt của buổi
+// lấy theo định mức Giám đốc đặt cho bác sĩ (minPatientsPerShift/maxPatientsPerShift); nếu client cũ
+// còn gửi maxPatients thì z.object bỏ qua trường lạ đó (response trả về số lượt thực tế).
 const scheduleFields = {
-  maxPatients: z.number().int().min(1).max(100).optional(),
   avgMinutesPerPatient: z.number().int().min(5).max(60).optional(),
   isAvailable: z.boolean().optional(),
   notes: optionalText(500)
@@ -205,7 +207,8 @@ export const upsertScheduleSchema = z.object({
 export const updateScheduleSchema = z
   .object(scheduleFields)
   .refine((v) => Object.values(v).some((x) => x !== undefined), {
-    message: 'Cần ít nhất 1 trường để cập nhật'
+    message:
+      'Cần ít nhất 1 trường để cập nhật (số lượt khám tối đa do Giám đốc quy định, bác sĩ không tự điều chỉnh)'
   });
 
 export type QueueQuery = z.infer<typeof queueQuerySchema>;

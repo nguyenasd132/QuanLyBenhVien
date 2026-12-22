@@ -2,6 +2,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { app } from '../src/app';
 import { prisma } from '../src/config/prisma';
+import { defaultShiftCapacity } from '../src/utils/shift-limits';
 
 /**
  * TV3-05 / TV3-07 — Luồng liên hoàn qua API thật của TV2 & TV4:
@@ -111,6 +112,8 @@ describe('TV3 publish & follow-up flow (vitals -> exam & allergy -> invoices -> 
 
   // ---------------------------------------------------------------- Lịch trực
   it('POST /doctor/schedules creates session schedules and rejects past dates', async () => {
+    // Số lượt mỗi buổi theo định mức Giám đốc đặt cho bác sĩ, không theo giá trị bác sĩ gửi lên
+    const doctor = await prisma.doctor.findUniqueOrThrow({ where: { id: doctorId } });
     for (const session of ['MORNING', 'AFTERNOON'] as const) {
       const res = await request(app)
         .post('/api/doctor/schedules')
@@ -120,7 +123,7 @@ describe('TV3 publish & follow-up flow (vitals -> exam & allergy -> invoices -> 
       expect(res.body.data).toMatchObject({
         scheduleDate: FLOW_DATE,
         session,
-        maxPatients: 10,
+        maxPatients: defaultShiftCapacity(doctor),
         isAvailable: true,
         bookedCount: 0
       });

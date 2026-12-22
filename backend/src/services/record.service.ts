@@ -41,7 +41,7 @@ import {
   SpecialtyResultsData
 } from '../types';
 import { checkPrescriptionAllergies } from '../utils/allergy';
-import { assertWithinShiftLimits, defaultShiftCapacity } from '../utils/shift-limits';
+import { defaultShiftCapacity, describeShiftLimits } from '../utils/shift-limits';
 import { generateHospitalCode } from '../utils/codes';
 import {
   addDays,
@@ -138,6 +138,23 @@ function pickNextWaiting<T extends { status: AppointmentStatus; isPriority: bool
   return sorted[0] ?? null;
 }
 
+/**
+ * Lượt khám vẫn IN_PROGRESS nhưng bệnh nhân KHÔNG ở trong phòng khám: đang đi làm cận lâm sàng,
+ * đã có kết quả CLS chờ quay lại, hoặc đã công bố và đang chờ thanh toán/thực hiện y lệnh.
+ * Các lượt này không chặn bác sĩ gọi số tiếp theo và không bị "Hoàn tất & gọi tiếp" đóng theo.
+ */
+const OUT_OF_ROOM_STAGES = ['WAITING_CLS', 'CLS_READY', 'WAITING_PAYMENT_ORDERS'];
+
+function isInRoom(apt: { status: AppointmentStatus; clinicalStage: string | null }) {
+  return apt.status === 'IN_PROGRESS' && !OUT_OF_ROOM_STAGES.includes(apt.clinicalStage ?? '');
+}
+
+/** Điều kiện Prisma tương ứng isInRoom (clinicalStage NULL cũng tính là đang trong phòng). */
+const IN_ROOM_WHERE = {
+  status: 'IN_PROGRESS',
+  OR: [{ clinicalStage: null }, { clinicalStage: { notIn: OUT_OF_ROOM_STAGES } }]
+} satisfies Prisma.AppointmentWhereInput;
+
 /** Thông báo QUEUE_CALL "đến lượt khám" cho bệnh nhân. */
 async function notifyQueueCall(tx: Tx, apt: AppointmentWithRelations) {
   const room = apt.doctor.room?.name;
@@ -189,7 +206,7 @@ export async function getQueue(doctorUserId: string, query: QueueQuery) {
   const buildSession = (session: SessionType) => {
     const schedule = schedules.find((s) => s.session === session) ?? null;
     const list = sessions.includes(session) ? appointments.filter((a) => a.session === session) : [];
-    const current = list.find((a) => a.status === 'IN_PROGRESS') ?? null;
+    const current = list.find(isInRoom) ?? null;
     const next = pickNextWaiting(list);
     const live = current?.queueNumber ?? null;
     const fmt = (a: AppointmentWithRelations) => formatAppointment(a, { liveCurrentStt: live });
@@ -213,7 +230,8 @@ export async function getQueue(doctorUserId: string, query: QueueQuery) {
 
 /**
  * POST /api/doctor/queue/call-next — gọi số tiếp theo trong buổi & gửi thông báo cho bệnh nhân.
- * Nếu đang có người khám: cần `completeCurrent: true` để hoàn tất lượt đó trước, nếu không → 409.
+ * Nếu đang có người khám TRONG PHÒNG: cần `completeCurrent: true` để hoàn tất lượt đó trước, nếu không → 409.
+ * Bệnh nhân đang đi làm CLS / chờ y lệnh (OUT_OF_ROOM_STAGES) không chặn và không bị hoàn tất theo.
  * Trả `null` khi không còn ai chờ.
  */
 export async function callNext(doctorUserId: string, input: CallNextInput) {
@@ -233,7 +251,7 @@ export async function callNext(doctorUserId: string, input: CallNextInput) {
       orderBy: { queueNumber: 'asc' }
     });
 
-    const inProgress = active.filter((a) => a.status === 'IN_PROGRESS');
+    const inProgress = active.filter(isInRoom);
     if (inProgress.length > 0) {
       if (!input.completeCurrent) {
         throw conflict(
@@ -302,14 +320,20 @@ export async function updateAppointmentStatus(
     if (!transition.from.includes(apt.status)) {
       throw conflict(`Không thể chuyển lượt khám từ trạng thái ${apt.status} sang ${transition.to}`);
     }
+    if (transition.to === 'COMPLETED' && apt.clinicalStage === 'WAITING_CLS') {
+      throw conflict(
+        `STT ${formatStt(apt.queueNumber)} đang chờ kết quả cận lâm sàng, chưa thể hoàn tất lượt khám.`,
+        { clinicalStage: apt.clinicalStage }
+      );
+    }
 
     if (transition.to === 'IN_PROGRESS') {
       const busy = await tx.appointment.findFirst({
         where: {
+          ...IN_ROOM_WHERE,
           doctorId: doctor.id,
           appointmentDate: apt.appointmentDate,
           session: apt.session,
-          status: 'IN_PROGRESS',
           id: { not: apt.id }
         }
       });
@@ -1677,6 +1701,40 @@ export async function listInpatientDepartments() {
 // ---------------------------------------------------------------------------
 
 /**
+ * Chặn đặt tái khám/chuyển khoa vượt định mức tối đa Giám đốc đặt cho bác sĩ đích
+ * (maxPatientsPerShift). Buổi trực cũ có thể còn "số lượt tối đa" lớn hơn định mức mới,
+ * nên kiểm tra thêm ở đây; giới hạn của buổi trực vẫn do createAppointmentForPatient (TV2) khóa & kiểm tra.
+ */
+async function assertDoctorShiftNotFull(doctorId: string, date: string, session: SessionType) {
+  const target = await prisma.doctor.findUnique({
+    where: { id: doctorId },
+    select: {
+      minPatientsPerShift: true,
+      maxPatientsPerShift: true,
+      user: { select: { fullName: true } }
+    }
+  });
+  if (!target || target.maxPatientsPerShift == null) return;
+
+  const booked = await prisma.appointment.count({
+    where: {
+      doctorId,
+      appointmentDate: toDateOnly(date),
+      session,
+      status: { not: 'CANCELLED' }
+    }
+  });
+  if (booked >= target.maxPatientsPerShift) {
+    throw conflict(
+      `${target.user.fullName} đã đủ ${booked} bệnh nhân trong buổi này ` +
+        `(định mức ${describeShiftLimits(target)} mỗi buổi). Vui lòng chọn buổi hoặc bác sĩ khác.`,
+      { maxPatientsPerShift: target.maxPatientsPerShift, bookedCount: booked },
+      'SESSION_FULL'
+    );
+  }
+}
+
+/**
  * POST /api/doctor/follow-up — đặt lịch tái khám (hoặc chuyển khoa nếu chọn bác sĩ khác).
  * Dùng chung luồng cấp STT có khóa `SELECT ... FOR UPDATE` của TV2 (createAppointmentForPatient)
  * để không trùng STT với lịch đặt online/walk-in.
@@ -1689,6 +1747,7 @@ export async function bookFollowUp(doctorUserId: string, input: FollowUpInput) {
   if (linked === 0) throw forbidden('Bệnh nhân không có lượt khám với bác sĩ này');
 
   const targetDoctorId = input.doctorId ?? doctor.id;
+  await assertDoctorShiftNotFull(targetDoctorId, input.date, input.session);
   const defaultComplaint =
     targetDoctorId === doctor.id
       ? `Tái khám theo chỉ định của ${doctor.user.fullName}`
@@ -1726,28 +1785,26 @@ async function countActiveAppointments(
   });
 }
 
+/** Kèm tên bác sĩ/khoa và định mức BN mỗi buổi do Giám đốc đặt (bác sĩ chỉ xem, không sửa). */
 function withDoctorInfo<T extends object>(dto: T, doctor: DoctorProfile) {
-  return { ...dto, doctorName: doctor.user.fullName, departmentName: doctor.department.name };
+  return {
+    ...dto,
+    doctorName: doctor.user.fullName,
+    departmentName: doctor.department.name,
+    minPatientsPerShift: doctor.minPatientsPerShift,
+    maxPatientsPerShift: doctor.maxPatientsPerShift
+  };
 }
 
+/** Các trường bác sĩ được chỉnh: phút/lượt, mở/tạm ngưng, ghi chú. Số lượt tối đa thì không. */
 function scheduleUpdateData(input: UpdateScheduleInput) {
   return {
-    ...(input.maxPatients !== undefined ? { maxPatients: input.maxPatients } : {}),
     ...(input.avgMinutesPerPatient !== undefined
       ? { avgMinutesPerPatient: input.avgMinutesPerPatient }
       : {}),
     ...(input.isAvailable !== undefined ? { isAvailable: input.isAvailable } : {}),
     ...(input.notes !== undefined ? { notes: emptyToNull(input.notes) } : {})
   };
-}
-
-function assertMaxPatients(maxPatients: number | undefined, active: number) {
-  if (maxPatients !== undefined && maxPatients < active) {
-    throw conflict(
-      `Buổi này đã có ${active} lượt đặt, không thể giảm giới hạn xuống ${maxPatients}`,
-      { bookedCount: active }
-    );
-  }
 }
 
 /** GET /api/doctor/schedules?from=&to= — mặc định 7 ngày kể từ hôm nay. */
@@ -1784,17 +1841,19 @@ export async function listSchedules(doctorUserId: string, query: ScheduleQuery) 
   );
 }
 
-/** POST /api/doctor/schedules — tạo mới hoặc cập nhật buổi trực theo (bác sĩ, ngày, buổi). */
+/**
+ * POST /api/doctor/schedules — đăng ký buổi trực theo (bác sĩ, ngày, buổi).
+ * Số lượt tối đa của buổi mới lấy theo định mức Giám đốc đặt cho bác sĩ (defaultShiftCapacity);
+ * buổi đã có thì giữ nguyên số lượt hiện tại.
+ */
 export async function upsertSchedule(doctorUserId: string, input: UpsertScheduleInput) {
   const doctor = await getDoctorByUserId(doctorUserId);
   if (input.date < getTodayDateString()) throw badRequest('Không thể tạo lịch cho ngày đã qua');
   const scheduleDate = toDateOnly(input.date);
   const bounds = getSessionBounds(input.session);
-  assertWithinShiftLimits(input.maxPatients, doctor);
 
   return prisma.$transaction(async (tx) => {
     const active = await countActiveAppointments(tx, doctor.id, scheduleDate, input.session);
-    assertMaxPatients(input.maxPatients, active);
 
     const schedule = await tx.doctorSchedule.upsert({
       where: {
@@ -1810,7 +1869,7 @@ export async function upsertSchedule(doctorUserId: string, input: UpsertSchedule
         session: input.session,
         startTime: bounds.startTime,
         endTime: bounds.endTime,
-        maxPatients: input.maxPatients ?? defaultShiftCapacity(doctor),
+        maxPatients: defaultShiftCapacity(doctor),
         avgMinutesPerPatient: input.avgMinutesPerPatient ?? 12,
         isAvailable: input.isAvailable ?? true,
         notes: emptyToNull(input.notes) ?? null
@@ -1821,7 +1880,7 @@ export async function upsertSchedule(doctorUserId: string, input: UpsertSchedule
   });
 }
 
-/** PATCH /api/doctor/schedules/:id — bật/tắt nhận đặt lịch, chỉnh giới hạn lượt & phút/lượt. */
+/** PATCH /api/doctor/schedules/:id — bật/tắt nhận đặt lịch, chỉnh phút/lượt & ghi chú (không chỉnh số lượt). */
 export async function updateSchedule(
   doctorUserId: string,
   scheduleId: string,
@@ -1840,7 +1899,6 @@ export async function updateSchedule(
     if (formatDateOnly(schedule.scheduleDate) < getTodayDateString()) {
       throw badRequest('Không thể chỉnh sửa buổi trực đã qua');
     }
-    assertWithinShiftLimits(input.maxPatients, doctor);
 
     const active = await countActiveAppointments(
       tx,
@@ -1848,7 +1906,6 @@ export async function updateSchedule(
       schedule.scheduleDate,
       schedule.session
     );
-    assertMaxPatients(input.maxPatients, active);
 
     const updated = await tx.doctorSchedule.update({
       where: { id: schedule.id },

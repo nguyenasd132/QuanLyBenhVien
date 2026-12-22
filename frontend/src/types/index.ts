@@ -511,6 +511,9 @@ export interface DoctorScheduleDto {
   bookedCount: number;
   isAvailable: boolean;
   notes: string | null;
+  /** Định mức BN mỗi buổi do Giám đốc đặt cho bác sĩ (null = không giới hạn); bác sĩ chỉ xem. */
+  minPatientsPerShift?: number | null;
+  maxPatientsPerShift?: number | null;
 }
 
 export interface PatientSummaryDto {

@@ -9,6 +9,7 @@ import {
   FileSignature,
   HeartPulse,
   Lock,
+  Printer,
   Save,
   ScanLine,
   ShieldAlert,
@@ -42,6 +43,7 @@ import type {
   MedicineDto,
   NursingOrderItem,
   PatientSummaryDto,
+  PrescriptionDto,
   ScheduleAvailabilityDto,
   ServiceDto,
   SessionType,
@@ -74,6 +76,8 @@ import { NurseVitalsCard } from '@/components/doctor/NurseVitalsCard';
 import { PastVisitsCard } from '@/components/doctor/PastVisitsCard';
 import { LabOrdersCard } from '@/components/doctor/LabOrdersCard';
 import { PrescriptionCard } from '@/components/doctor/PrescriptionCard';
+import { PrescriptionPrintSheet } from '@/components/doctor/PrescriptionPrintSheet';
+import { PrintableDocModal } from '@/components/documents/PrintableDocModal';
 import { type RxDraftItem, parseDosageParts, formatDosageText, computeRxQuantity, normalizeRxInstruction, findMatchingPacsStudy } from '@/components/doctor/examHelpers';
 
 const ICD10_OPTIONS = [
@@ -121,6 +125,9 @@ export const DoctorExamPage: React.FC = () => {
   // Examination form state
   const [existingRecordId, setExistingRecordId] = useState<string | null>(null);
   const [recordStatus, setRecordStatus] = useState<'DRAFT' | 'PUBLISHED' | null>(null);
+  // Đơn thuốc của bệnh án đang mở — để in cho bệnh nhân không dùng app sau khi công bố
+  const [savedPrescription, setSavedPrescription] = useState<PrescriptionDto | null>(null);
+  const [printRxOpen, setPrintRxOpen] = useState<boolean>(false);
   const [symptoms, setSymptoms] = useState<string>('');
   const [diagnosis, setDiagnosis] = useState<string>('');
   const [icdCode, setIcdCode] = useState<string>('');
@@ -191,6 +198,7 @@ export const DoctorExamPage: React.FC = () => {
   const populateFromRecord = useCallback((rec: MedicalRecordDto) => {
     setExistingRecordId(rec.id);
     setRecordStatus(rec.status);
+    setSavedPrescription(rec.prescription ?? null);
     const combinedSymptoms = [rec.symptoms, rec.specialtyResults?.examFindings]
       .filter((s) => Boolean(s && s.trim()))
       .join('\n');
@@ -245,6 +253,7 @@ export const DoctorExamPage: React.FC = () => {
     (apt: AppointmentDto, deptsList?: DepartmentBedStatsDto[]) => {
       setExistingRecordId(null);
       setRecordStatus(null);
+      setSavedPrescription(null);
       setSymptoms(apt.chiefComplaint || '');
       setDiagnosis('');
       setIcdCode('');
@@ -695,6 +704,7 @@ export const DoctorExamPage: React.FC = () => {
 
       setExistingRecordId(res.medicalRecord.id);
       setRecordStatus(res.medicalRecord.status);
+      setSavedPrescription(res.medicalRecord.prescription ?? null);
       setDigitalSignature(res.medicalRecord.specialtyResults?.digitalSignature ?? null);
       setCreatedInvoices(res.invoices || []);
       if (res.allergyWarnings) {
@@ -874,6 +884,17 @@ export const DoctorExamPage: React.FC = () => {
                 <Badge variant="slate" size="sm">
                   <Lock className="h-3 w-3" /> Đã khóa
                 </Badge>
+              )}
+              {recordStatus === 'PUBLISHED' && savedPrescription && savedPrescription.items.length > 0 && (
+                <Button
+                  variant="outline"
+                  size="xs"
+                  data-testid="print-prescription-btn"
+                  leftIcon={<Printer className="h-3.5 w-3.5" />}
+                  onClick={() => setPrintRxOpen(true)}
+                >
+                  In đơn thuốc
+                </Button>
               )}
             </div>
             <p className="text-xs text-slate-500 mt-0.5 truncate">
@@ -1489,6 +1510,16 @@ export const DoctorExamPage: React.FC = () => {
           />
         );
       })()}
+
+      {savedPrescription && (
+        <PrintableDocModal
+          open={printRxOpen}
+          onClose={() => setPrintRxOpen(false)}
+          title={`Đơn thuốc ${savedPrescription.prescriptionCode}`}
+        >
+          <PrescriptionPrintSheet prescription={savedPrescription} />
+        </PrintableDocModal>
+      )}
     </div>
   );
 };

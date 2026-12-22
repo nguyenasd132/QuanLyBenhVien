@@ -38,6 +38,7 @@ import {
   parseContraindications,
   termsMatch
 } from '../src/utils/allergy';
+import { defaultShiftCapacity } from '../src/utils/shift-limits';
 
 // ===========================================================================
 // A. UNIT TESTS (không cần DB)
@@ -212,6 +213,10 @@ describe('A3. schemas/doctor.schema.ts', () => {
     expect(upsertScheduleSchema.safeParse({ date: '2098-02-30', session: 'MORNING' }).success).toBe(true); // JS Date tự cuộn ngày
     expect(upsertScheduleSchema.safeParse({ date: '2098-03-10', session: 'MORNING', avgMinutesPerPatient: 3 }).success).toBe(false);
     expect(updateScheduleSchema.safeParse({}).success).toBe(false);
+    // Bác sĩ không tự chọn số lượng BN: maxPatients bị bỏ khỏi dữ liệu hợp lệ
+    expect(updateScheduleSchema.safeParse({ maxPatients: 5 }).success).toBe(false);
+    const parsed = upsertScheduleSchema.parse({ date: '2098-03-10', session: 'MORNING', maxPatients: 99 });
+    expect(parsed).not.toHaveProperty('maxPatients');
     expect(followUpSchema.safeParse({ patientId: uuid, date: '2098-03-10', session: 'EVENING' }).success).toBe(false);
   });
 });
@@ -222,6 +227,7 @@ describe('A3. schemas/doctor.schema.ts', () => {
 
 const D = '2098-03-10';
 const D2 = '2098-03-11';
+const D3 = '2098-03-12'; // định mức Giám đốc & hàng đợi khi BN đi làm CLS
 const STAMP = Date.now();
 const RANDOM_UUID = '9b2f6f0e-0000-4000-8000-000000000000';
 
@@ -358,27 +364,62 @@ describe('B. TV3 API — tích hợp đầy đủ', () => {
 
   // -------------------------------------------------------------------------
   describe('B2. Lịch trực', () => {
-    it('tạo buổi Sáng/Chiều cho BS Long & BS Nguyên (giờ theo buổi, mặc định hợp lệ)', async () => {
+    let longCap = 0;
+
+    it('tạo buổi Sáng/Chiều cho BS Long & BS Nguyên (giờ theo buổi, số lượt theo định mức Giám đốc)', async () => {
+      const longDoc = await prisma.doctor.findUniqueOrThrow({ where: { id: longId } });
+      longCap = defaultShiftCapacity(longDoc);
       for (const session of ['MORNING', 'AFTERNOON'] as const) {
+        // maxPatients gửi lên bị bỏ qua: bác sĩ không tự chọn số lượng bệnh nhân
         const r = await post('/api/doctor/schedules', tok.long, { date: D, session, maxPatients: 10, avgMinutesPerPatient: 15, notes: 'Local TV3' });
         expect(r.status).toBe(200);
-        expect(r.body.data).toMatchObject({ scheduleDate: D, session, maxPatients: 10, bookedCount: 0, isAvailable: true, doctorName: expect.any(String) });
+        expect(r.body.data).toMatchObject({
+          scheduleDate: D,
+          session,
+          maxPatients: longCap,
+          avgMinutesPerPatient: 15,
+          bookedCount: 0,
+          isAvailable: true,
+          doctorName: expect.any(String),
+          minPatientsPerShift: longDoc.minPatientsPerShift,
+          maxPatientsPerShift: longDoc.maxPatientsPerShift
+        });
         expect(r.body.data.startTime).toBe(session === 'MORNING' ? '07:30' : '13:30');
         scheduleIds.push(r.body.data.id);
         ids[`long${session}`] = r.body.data.id;
       }
+      const nguyenDoc = await prisma.doctor.findUniqueOrThrow({ where: { id: nguyenId } });
       const n = await post('/api/doctor/schedules', tok.nguyen, { date: D, session: 'MORNING' });
       expect(n.status).toBe(200);
-      expect(n.body.data).toMatchObject({ maxPatients: 20, avgMinutesPerPatient: 12 });
+      expect(n.body.data).toMatchObject({ maxPatients: defaultShiftCapacity(nguyenDoc), avgMinutesPerPatient: 12 });
       scheduleIds.push(n.body.data.id);
       ids.nguyenMorning = n.body.data.id;
     });
 
-    it('upsert lần 2 cập nhật chứ không tạo trùng', async () => {
+    it('upsert lần 2 cập nhật chứ không tạo trùng, không đổi số lượt', async () => {
       const r = await post('/api/doctor/schedules', tok.long, { date: D, session: 'MORNING', maxPatients: 12 });
       expect(r.body.data.id).toBe(ids.longMORNING);
-      expect(r.body.data.maxPatients).toBe(12);
+      expect(r.body.data.maxPatients).toBe(longCap);
       expect(r.body.data.notes).toBe('Local TV3');
+    });
+
+    it('buổi mới theo định mức Giám đốc: số lượt mặc định 20 được kẹp vào [min, max] của bác sĩ', async () => {
+      const original = await prisma.doctor.findUniqueOrThrow({
+        where: { id: longId },
+        select: { minPatientsPerShift: true, maxPatientsPerShift: true }
+      });
+      await prisma.doctor.update({ where: { id: longId }, data: { minPatientsPerShift: 5, maxPatientsPerShift: 15 } });
+      try {
+        const r = await post('/api/doctor/schedules', tok.long, { date: D3, session: 'MORNING', maxPatients: 40 });
+        expect(r.status).toBe(200);
+        scheduleIds.push(r.body.data.id);
+        ids.longD3Morning = r.body.data.id;
+        expect(r.body.data).toMatchObject({ maxPatients: 15, minPatientsPerShift: 5, maxPatientsPerShift: 15 });
+        const list = await get(`/api/doctor/schedules?from=${D3}&to=${D3}`, tok.long);
+        expect(list.body.data[0]).toMatchObject({ minPatientsPerShift: 5, maxPatientsPerShift: 15 });
+      } finally {
+        await prisma.doctor.update({ where: { id: longId }, data: original });
+      }
     });
 
     it('validate: ngày quá khứ, sai định dạng, phút/lượt ngoài khoảng', async () => {
@@ -448,10 +489,17 @@ describe('B. TV3 API — tích hợp đầy đủ', () => {
       expect(r.body.data.morning.appointments).toEqual([]);
     });
 
-    it('không giảm maxPatients dưới số đã đặt (PATCH & upsert)', async () => {
-      expect((await patch(`/api/doctor/schedules/${ids.longMORNING}`, tok.long, { maxPatients: 2 })).status).toBe(409);
-      expect((await post('/api/doctor/schedules', tok.long, { date: D, session: 'MORNING', maxPatients: 2 })).status).toBe(409);
-      expect((await patch(`/api/doctor/schedules/${ids.longMORNING}`, tok.long, { maxPatients: 3 })).status).toBe(200);
+    it('bác sĩ không tự chỉnh số lượt: PATCH chỉ có maxPatients → 400; kèm trường khác thì maxPatients bị bỏ qua', async () => {
+      const before = (await prisma.doctorSchedule.findUniqueOrThrow({ where: { id: ids.longMORNING } })).maxPatients;
+      const only = await patch(`/api/doctor/schedules/${ids.longMORNING}`, tok.long, { maxPatients: 2 });
+      expect(only.status).toBe(400);
+      expect(JSON.stringify(only.body.error.details)).toContain('Giám đốc');
+      const mixed = await patch(`/api/doctor/schedules/${ids.longMORNING}`, tok.long, { maxPatients: 99, notes: 'Local TV3' });
+      expect(mixed.status).toBe(200);
+      expect(mixed.body.data).toMatchObject({ maxPatients: before, notes: 'Local TV3', bookedCount: 3 });
+      const up = await post('/api/doctor/schedules', tok.long, { date: D, session: 'MORNING', maxPatients: 2 });
+      expect(up.status).toBe(200);
+      expect(up.body.data.maxPatients).toBe(before);
     });
   });
 
@@ -532,6 +580,74 @@ describe('B. TV3 API — tích hợp đầy đủ', () => {
       expect((await patch(`/api/doctor/appointments/${RANDOM_UUID}/status`, tok.long, { action: 'START' })).status).toBe(404);
       const other = await prisma.appointment.findFirstOrThrow({ where: { doctorId: { not: longId } } });
       expect((await patch(`/api/doctor/appointments/${other.id}/status`, tok.long, { action: 'START' })).status).toBe(403);
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  describe('B5b. BN ra ngoài làm CLS không chặn hàng đợi (ngày D3)', () => {
+    const aptD3: Record<string, string> = {};
+
+    beforeAll(async () => {
+      // Không dùng book() để khỏi ghi đè P.P1.aptM / P.P3.aptM của các test khác
+      for (const k of ['P1', 'P3']) {
+        const r = await post('/api/patient/appointments', P[k].token, {
+          doctorId: longId,
+          date: D3,
+          session: 'MORNING',
+          bookingFlow: 'BY_DOCTOR'
+        });
+        expect(r.status).toBe(201);
+        aptD3[k] = r.body.data.id;
+      }
+    });
+
+    afterAll(async () => {
+      // Thông báo "phiếu CLS mới" gửi cho điều dưỡng không thuộc user test nào → dọn riêng
+      await prisma.notification.deleteMany({
+        where: { payload: { path: ['appointmentId'], equals: aptD3.P1 } }
+      });
+    });
+
+    it('gửi phiếu CLS → BN ra ngoài: không còn "đang khám", gọi được số tiếp theo, không bị hoàn tất theo', async () => {
+      const first = await post('/api/doctor/queue/call-next', tok.long, { date: D3, session: 'MORNING' });
+      expect(first.status).toBe(200);
+      expect(first.body.data.id).toBe(aptD3.P1);
+
+      const cls = await post(`/api/doctor/appointments/${aptD3.P1}/dispatch-cls`, tok.long, {
+        orderedServiceIds: [svc.s1.id],
+        symptoms: 'Sốt, ho 3 ngày'
+      });
+      expect(cls.status).toBe(200);
+      const stageP1 = async () =>
+        (await prisma.appointment.findUniqueOrThrow({ where: { id: aptD3.P1 } })).clinicalStage;
+      expect(await stageP1()).toBe('WAITING_CLS');
+
+      const q = await get(`/api/doctor/queue?date=${D3}&session=MORNING`, tok.long);
+      expect(q.body.data.morning.currentServing).toBeNull();
+
+      // Không cần completeCurrent vì không ai đang ở trong phòng
+      const next = await post('/api/doctor/queue/call-next', tok.long, { date: D3, session: 'MORNING' });
+      expect(next.status).toBe(200);
+      expect(next.body.data.id).toBe(aptD3.P3);
+
+      // "Hoàn tất & gọi tiếp" chỉ đóng người trong phòng (P3), không đóng P1 đang làm CLS
+      const done = await post('/api/doctor/queue/call-next', tok.long, { date: D3, session: 'MORNING', completeCurrent: true });
+      expect(done.status).toBe(200);
+      expect(done.body.data).toBeNull();
+      expect(await statusOf(aptD3.P3)).toBe('COMPLETED');
+      expect(await statusOf(aptD3.P1)).toBe('IN_PROGRESS');
+      expect(await stageP1()).toBe('WAITING_CLS');
+    });
+
+    it('COMPLETE lượt đang chờ kết quả CLS → 409; đã có kết quả (CLS_READY) → hoàn tất được', async () => {
+      const blocked = await patch(`/api/doctor/appointments/${aptD3.P1}/status`, tok.long, { action: 'COMPLETE' });
+      expect(blocked.status).toBe(409);
+      expect(blocked.body.error.details).toMatchObject({ clinicalStage: 'WAITING_CLS' });
+
+      await prisma.appointment.update({ where: { id: aptD3.P1 }, data: { clinicalStage: 'CLS_READY' } });
+      const ok = await patch(`/api/doctor/appointments/${aptD3.P1}/status`, tok.long, { action: 'COMPLETE' });
+      expect(ok.status).toBe(200);
+      expect(ok.body.data.status).toBe('COMPLETED');
     });
   });
 
@@ -874,6 +990,32 @@ describe('B. TV3 API — tích hợp đầy đủ', () => {
       ids.referral = r.body.data.id;
       const q = await get(`/api/doctor/queue?date=${D}&session=MORNING`, tok.nguyen);
       expect(q.body.data.morning.appointments.map((a: { id: string }) => a.id)).toEqual([ids.referral]);
+    });
+
+    it('chuyển khoa vượt định mức tối đa Giám đốc đặt cho BS đích → 409 SESSION_FULL', async () => {
+      const original = await prisma.doctor.findUniqueOrThrow({
+        where: { id: nguyenId },
+        select: { minPatientsPerShift: true, maxPatientsPerShift: true }
+      });
+      // BS Nguyên đã có 1 lượt buổi sáng D (ca chuyển khoa ở trên) → định mức tối đa 1 là đã đủ
+      await prisma.doctor.update({
+        where: { id: nguyenId },
+        data: { minPatientsPerShift: null, maxPatientsPerShift: 1 }
+      });
+      try {
+        const r = await post('/api/doctor/follow-up', tok.long, {
+          patientId: P.P5.patientId,
+          date: D,
+          session: 'MORNING',
+          doctorId: nguyenId
+        });
+        expect(r.status).toBe(409);
+        expect(r.body.error.code).toBe('SESSION_FULL');
+        expect(r.body.error.message).toContain('tối đa 1 bệnh nhân');
+        expect(r.body.error.details).toMatchObject({ maxPatientsPerShift: 1, bookedCount: 1 });
+      } finally {
+        await prisma.doctor.update({ where: { id: nguyenId }, data: original });
+      }
     });
 
     it('bệnh án nháp của BS Nguyên bị ẩn khỏi tiền sử BS Long xem', async () => {

@@ -794,18 +794,18 @@ export interface AdminDashboardDto {
 | Method | Path | Description |
 |---|---|---|
 | `GET` | `/api/doctor/queue` | Doctor's queue grouped by `morning` and `afternoon` ordered by STT (`?date=YYYY-MM-DD&session=`) |
-| `POST` | `/api/doctor/queue/call-next` | Call next waiting patient in session (`{ date?, session, completeCurrent?: boolean }`) |
-| `PATCH` | `/api/doctor/appointments/:id/status` | Transition appointment status (`START`, `COMPLETE`, `NO_SHOW`, `CALL_NEXT`) |
+| `POST` | `/api/doctor/queue/call-next` | Call next waiting patient in session (`{ date?, session, completeCurrent?: boolean }`). Only a patient *in the room* blocks (409) / is completed by `completeCurrent`; `IN_PROGRESS` patients whose `clinicalStage` is `WAITING_CLS`, `CLS_READY` or `WAITING_PAYMENT_ORDERS` are out of the room and neither block nor get completed |
+| `PATCH` | `/api/doctor/appointments/:id/status` | Transition appointment status (`START`, `COMPLETE`, `NO_SHOW`, `CALL_NEXT`). `COMPLETE` while `clinicalStage = WAITING_CLS` → 409 (CLS results not back yet) |
 | `GET` | `/api/doctor/patients/:id` | Patient profile, allergies, chronic conditions, full visit/record history (`{ patient, appointments, records, medicalRecords }`) |
 | `POST` | `/api/doctor/prescriptions/check-allergies` | Real-time allergy check (`{ patientId, medicineIds }`) -> `{ warnings, hasWarnings }` |
 | `GET` | `/api/doctor/records/:id` | Load single medical record (draft or published) for editing |
 | `POST` | `/api/doctor/records` | Create/save (and optionally publish) medical record + labOrders + prescription |
 | `PUT` | `/api/doctor/records/:id` | Update medical record + prescription |
 | `POST` | `/api/doctor/records/:id/publish` | Publish record, auto-create/update invoices, notify patient, complete appointment |
-| `POST` | `/api/doctor/follow-up` | Book follow-up/referral appointment by date + session issuing STT |
-| `GET` | `/api/doctor/schedules` | List doctor's own schedules (`?from=&to=`) |
-| `POST` | `/api/doctor/schedules` | Create or update session schedule (`{ date, session, maxPatients, avgMinutesPerPatient, isAvailable, notes }`) |
-| `PATCH` | `/api/doctor/schedules/:id` | Toggle `isAvailable` or adjust `maxPatients` / `avgMinutesPerPatient` |
+| `POST` | `/api/doctor/follow-up` | Book follow-up/referral appointment by date + session issuing STT. 409 `SESSION_FULL` when the target doctor already has `maxPatientsPerShift` bookings in that session |
+| `GET` | `/api/doctor/schedules` | List doctor's own schedules (`?from=&to=`); each item also carries the director-set `minPatientsPerShift` / `maxPatientsPerShift` (read-only for the doctor) |
+| `POST` | `/api/doctor/schedules` | Register/update a session (`{ date, session, avgMinutesPerPatient?, isAvailable?, notes? }`). **Doctors cannot choose the patient count**: a new session gets `maxPatients` from the director's limits (20 clamped into `[min, max]`), an existing one keeps its value; a `maxPatients` field sent by the client is ignored |
+| `PATCH` | `/api/doctor/schedules/:id` | Toggle `isAvailable`, adjust `avgMinutesPerPatient` / `notes`. `maxPatients` is ignored (a body containing only `maxPatients` → 400); capacity is managed via `/api/director/schedules` |
 
 **`GET /api/doctor/queue`**
 - Query: `?date=YYYY-MM-DD&session=MORNING|AFTERNOON` (date defaults to today)

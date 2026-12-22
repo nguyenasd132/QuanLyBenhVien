@@ -38,6 +38,14 @@ function addDaysISO(baseIso: string, delta: number): string {
   return `${year}-${month}-${day}`;
 }
 
+/** Mô tả định mức BN mỗi buổi Giám đốc đặt cho bác sĩ (giống describeShiftLimits ở backend). */
+function describeShiftLimits(min?: number | null, max?: number | null): string {
+  if (min != null && max != null) return `từ ${min} đến ${max} bệnh nhân`;
+  if (min != null) return `ít nhất ${min} bệnh nhân`;
+  if (max != null) return `tối đa ${max} bệnh nhân`;
+  return 'chưa đặt giới hạn';
+}
+
 export const DoctorSchedulePage: React.FC = () => {
   const toast = useToast();
   const [startDate, setStartDate] = useState<string>(getTodayISODate());
@@ -49,7 +57,6 @@ export const DoctorSchedulePage: React.FC = () => {
   const [editingSchedule, setEditingSchedule] = useState<DoctorScheduleDto | null>(null);
   const [formDate, setFormDate] = useState<string>(getTodayISODate());
   const [formSession, setFormSession] = useState<SessionType>('MORNING');
-  const [formMaxPatients, setFormMaxPatients] = useState<number>(20);
   const [formAvgMinutes, setFormAvgMinutes] = useState<number>(12);
   const [formAvailable, setFormAvailable] = useState<boolean>(true);
   const [formNotes, setFormNotes] = useState<string>('');
@@ -88,11 +95,18 @@ export const DoctorSchedulePage: React.FC = () => {
     return map;
   }, [schedules]);
 
+  // Định mức là của bác sĩ (không theo từng buổi) nên lấy từ buổi bất kỳ trong tuần đang xem.
+  const shiftLimitsText = useMemo(() => {
+    const withLimits = schedules.find((s) => s.minPatientsPerShift !== undefined);
+    return withLimits
+      ? describeShiftLimits(withLimits.minPatientsPerShift, withLimits.maxPatientsPerShift)
+      : null;
+  }, [schedules]);
+
   const openCreateModal = (date: string, session: SessionType) => {
     setEditingSchedule(null);
     setFormDate(date);
     setFormSession(session);
-    setFormMaxPatients(20);
     setFormAvgMinutes(12);
     setFormAvailable(true);
     setFormNotes('');
@@ -103,7 +117,6 @@ export const DoctorSchedulePage: React.FC = () => {
     setEditingSchedule(s);
     setFormDate(s.scheduleDate);
     setFormSession(s.session);
-    setFormMaxPatients(s.maxPatients);
     setFormAvgMinutes(s.avgMinutesPerPatient);
     setFormAvailable(s.isAvailable);
     setFormNotes(s.notes || '');
@@ -135,7 +148,6 @@ export const DoctorSchedulePage: React.FC = () => {
     try {
       if (editingSchedule) {
         await doctorApi.updateSchedule(editingSchedule.id, {
-          maxPatients: Number(formMaxPatients),
           avgMinutesPerPatient: Number(formAvgMinutes),
           isAvailable: formAvailable,
           notes: formNotes.trim() || undefined,
@@ -145,7 +157,6 @@ export const DoctorSchedulePage: React.FC = () => {
         await doctorApi.upsertSchedule({
           date: formDate,
           session: formSession,
-          maxPatients: Number(formMaxPatients),
           avgMinutesPerPatient: Number(formAvgMinutes),
           isAvailable: formAvailable,
           notes: formNotes.trim() || undefined,
@@ -172,8 +183,8 @@ export const DoctorSchedulePage: React.FC = () => {
             Quản lý Lịch làm việc theo Buổi
           </h2>
           <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Điều chỉnh trạng thái mở nhận bệnh và giới hạn lượt khám tối đa cho từng Buổi Sáng /
-            Buổi Chiều.
+            Đăng ký buổi khám, mở/tạm ngưng nhận bệnh cho từng Buổi Sáng / Buổi Chiều. Số lượt
+            khám tối đa mỗi buổi do Giám đốc quy định.
           </p>
         </div>
 
@@ -218,6 +229,15 @@ export const DoctorSchedulePage: React.FC = () => {
           </div>
           <span>Buổi Sáng: 07:30 - 11:30 • Buổi Chiều: 13:30 - 17:00</span>
         </div>
+        {shiftLimitsText && (
+          <p
+            data-testid="shift-limits-info"
+            className="mt-2 flex items-center gap-2 text-xs sm:text-sm text-slate-700"
+          >
+            <Users className="h-4 w-4 text-[#1D5BB8]" />
+            Định mức do Giám đốc quy định: <strong>{shiftLimitsText}</strong> mỗi buổi
+          </p>
+        )}
       </Card>
 
       {loading ? (
@@ -384,15 +404,22 @@ export const DoctorSchedulePage: React.FC = () => {
           )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <Input
-              label="Số lượt khám tối đa (maxPatients)"
-              type="number"
-              min={1}
-              max={60}
-              value={formMaxPatients}
-              onChange={(e) => setFormMaxPatients(Number(e.target.value))}
-              required
-            />
+            <div
+              data-testid="schedule-capacity-readonly"
+              className="p-3 rounded-xl border border-[#C7D6EA] bg-[#EDF3FB]"
+            >
+              <p className="text-xs font-semibold text-slate-700">Số lượt khám tối đa</p>
+              <p className="text-sm font-bold text-slate-900 mt-0.5">
+                {editingSchedule
+                  ? `${editingSchedule.maxPatients} lượt`
+                  : 'Theo định mức của Giám đốc'}
+              </p>
+              <p className="text-[11px] text-slate-600 mt-0.5">
+                Do Giám đốc quy định
+                {shiftLimitsText ? ` (${shiftLimitsText} mỗi buổi)` : ''}, bác sĩ không tự điều
+                chỉnh.
+              </p>
+            </div>
             <Input
               label="Thời gian TB mỗi BN (phút)"
               type="number"
