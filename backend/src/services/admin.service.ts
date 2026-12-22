@@ -733,6 +733,7 @@ export interface NurseDto {
   email: string;
   phone: string | null;
   shift: string | null;
+  position: 'STAFF' | 'HEAD';
   isActive: boolean;
   department: { id: string; code: string; name: string };
 }
@@ -753,6 +754,7 @@ function toNurseDto(n: NurseRow): NurseDto {
     email: n.user.email,
     phone: n.user.phone,
     shift: n.shift,
+    position: n.position,
     isActive: n.user.isActive,
     department: n.department
   };
@@ -2050,7 +2052,8 @@ export async function createNurse(input: CreateNurseInput): Promise<NurseDto> {
             userId: user.id,
             nurseCode: input.nurseCode,
             departmentId: input.departmentId,
-            shift: input.shift ?? null
+            shift: input.shift ?? null,
+            position: input.position ?? 'STAFF'
           },
           include: NURSE_INCLUDE
         });
@@ -2086,6 +2089,7 @@ export async function updateNurse(id: string, input: UpdateNurseInput): Promise<
         if (input.nurseCode !== undefined) nurseData.nurseCode = input.nurseCode;
         if (input.departmentId !== undefined) nurseData.departmentId = input.departmentId;
         if (input.shift !== undefined) nurseData.shift = input.shift;
+        if (input.position !== undefined) nurseData.position = input.position;
         if (Object.keys(nurseData).length > 0) {
           await tx.nurse.update({ where: { id }, data: nurseData });
         }

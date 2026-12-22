@@ -68,6 +68,7 @@ export const AdminStaffPage: React.FC = () => {
     nurseCode: '',
     departmentId: '',
     shift: 'Ca sáng (07:00 - 15:00)',
+    position: 'STAFF' as 'STAFF' | 'HEAD',
     isActive: true,
   });
 
@@ -216,6 +217,7 @@ export const AdminStaffPage: React.FC = () => {
       nurseCode: `DD-${String(nurses.length + 1).padStart(3, '0')}`,
       departmentId: departments[0]?.id || '',
       shift: 'Ca sáng (07:00 - 15:00)',
+      position: 'STAFF',
       isActive: true,
     });
     setNurseModalOpen(true);
@@ -231,6 +233,7 @@ export const AdminStaffPage: React.FC = () => {
       nurseCode: n.nurseCode,
       departmentId: n.department.id,
       shift: n.shift || '',
+      position: n.position || 'STAFF',
       isActive: n.isActive,
     });
     setNurseModalOpen(true);
@@ -246,6 +249,7 @@ export const AdminStaffPage: React.FC = () => {
           phone: nurseForm.phone || undefined,
           departmentId: nurseForm.departmentId,
           shift: nurseForm.shift || undefined,
+          position: nurseForm.position,
           isActive: nurseForm.isActive,
         });
         toast.success(`Đã cập nhật điều dưỡng ${nurseForm.fullName}`);
@@ -258,6 +262,7 @@ export const AdminStaffPage: React.FC = () => {
           nurseCode: nurseForm.nurseCode,
           departmentId: nurseForm.departmentId,
           shift: nurseForm.shift || undefined,
+          position: nurseForm.position,
         });
         toast.success(`Đã thêm điều dưỡng ${nurseForm.fullName}`);
       }
@@ -503,6 +508,18 @@ export const AdminStaffPage: React.FC = () => {
               render: (n) => <span className="text-xs text-slate-600">{n.shift || '—'}</span>,
             },
             {
+              key: 'position',
+              header: 'Chức vụ',
+              render: (n) =>
+                n.position === 'HEAD' ? (
+                  <Badge variant="violet" size="sm">
+                    Điều dưỡng trưởng
+                  </Badge>
+                ) : (
+                  <span className="text-xs text-slate-600">Điều dưỡng</span>
+                ),
+            },
+            {
               key: 'status',
               header: 'Trạng thái',
               render: (n) => (
@@ -715,6 +732,14 @@ export const AdminStaffPage: React.FC = () => {
               value={nurseForm.shift}
               onChange={(e) => setNurseForm((f) => ({ ...f, shift: e.target.value }))}
             />
+            <Select
+              label="Chức vụ"
+              value={nurseForm.position}
+              onChange={(e) => setNurseForm((f) => ({ ...f, position: e.target.value as 'STAFF' | 'HEAD' }))}
+            >
+              <option value="STAFF">Điều dưỡng</option>
+              <option value="HEAD">Điều dưỡng trưởng khoa (phân công buồng theo ca)</option>
+            </Select>
             <Input
               label="Số điện thoại"
               value={nurseForm.phone}

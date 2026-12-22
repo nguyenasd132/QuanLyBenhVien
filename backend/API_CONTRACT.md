@@ -882,6 +882,23 @@ export interface AdminDashboardDto {
 - Body: `{ patientId: string, date: string, session: SessionType, doctorId?: string, chiefComplaint?: string }`
 - Response `201`: `ApiSuccessResponse<AppointmentDto>`
 
+
+#### Y lệnh (orders) — ra cho người bệnh, không chọn điều dưỡng
+
+Y lệnh gắn với **người bệnh** (đợt nội trú `stayId` hoặc hồ sơ khám ngoại trú `medicalRecordId`). Người thực hiện được tra lúc cần: người bệnh → giường đang nằm (hoặc phòng thủ thuật `executionRoomId` với ngoại trú) → buồng → điều dưỡng được phân công buồng trong ca (`/api/nurse/shift-assignments`). Buồng chưa phân công thì báo cả khoa (`assigned: false`).
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/api/doctor/procedure-rooms` | Phòng thủ thuật / lưu theo dõi (`roomType = PROCEDURE`) |
+| `GET` | `/api/doctor/patients/:id/orders` | `?date=` → `{ patient, responsible: { location, shift, shiftLabel, assigned, nurses[] } \| null, orders: MedicalOrderDto[] }` |
+| `POST` | `/api/doctor/orders` | `{ patientId, stayId?, medicalRecordId?, executionRoomId?, sign?, items: MedicalOrderItemInput[] }` → `201`. Không truyền `stayId`/`medicalRecordId` thì lấy đợt nội trú đang điều trị. Dị ứng mức HIGH → 409 `ALLERGY_BLOCKED` |
+| `POST` | `/api/doctor/orders/sign` | `{ orderIds: string[] }` — ký: chuyển `ACTIVE`, sinh lịch thực hiện, báo điều dưỡng phụ trách |
+| `POST` | `/api/doctor/orders/:id/stop` | `{ reason }` (≥ 3 ký tự). Nháp → `CANCELLED`, đang hiệu lực → `STOPPED`, các lần chưa làm → `CANCELLED` |
+
+`MedicalOrderItemInput`: `{ orderType: MEDICATION|PROCEDURE|MONITORING|CARE|DIET, title?, medicineId?, medicationName?, strength?, dose?, route?, timesPerDay?, scheduleTimes?: "HH:mm"[], startDate?, durationDays? (1–14), isStat?, monitoringMinutes?, instructions? }`. Thuốc bắt buộc `dose` và `route` (TT 23/2011/TT-BYT). Không có giờ hoặc `isStat` → một lần ngay khi ký.
+
+Hồ sơ khám ngoại trú vẫn nhận `specialtyResults.nursingOrders` (dạng cũ): được chuyển thành y lệnh nháp của hồ sơ, ký khi công bố bệnh án.
+
 ---
 
 ### 3.6 Nurse Portal (`/api/nurse`, Role: `NURSE`)
@@ -902,6 +919,13 @@ export interface AdminDashboardDto {
 | `POST` | `/api/nurse/beds/:id/transfer` | Transfer patient to another available bed (`{ targetBedId, notes? }`) |
 | `POST` | `/api/nurse/beds/:id/discharge` | Discharge patient (`{ notes? }`); creates the settlement invoice and refund |
 | `PATCH` | `/api/nurse/beds/:id/status` | Set bed to `AVAILABLE` or `MAINTENANCE` (`{ status, notes? }`) |
+| `GET` | `/api/nurse/worklist` | Bảng thực hiện y lệnh `?scope=mine\|department&date=&shift=MORNING\|AFTERNOON\|NIGHT&search=` → nhóm theo buồng → người bệnh → lần thực hiện (kèm lần quá hạn ≤ 24h) |
+| `POST` | `/api/nurse/administrations/:id/perform` | `{ rightsChecked: ('patient'\|'drug'\|'dose'\|'route'\|'time')[], vitals?, notes? }`. Thuốc phải đủ 5 đúng, loại khác cần đúng người bệnh → 400 `RIGHTS_NOT_CHECKED`; khác khoa 403; không còn chờ 409. Trả `visitCompleted` khi lượt khám ngoại trú xong |
+| `POST` | `/api/nurse/administrations/:id/not-done` | `{ reason }` — ghi không thực hiện được, báo bác sĩ ra y lệnh |
+| `GET` | `/api/nurse/patients/:id/orders` | Y lệnh của người bệnh (như phía bác sĩ) |
+| `GET` | `/api/nurse/shift-assignments` | `?date=&shift=` → buồng (số người bệnh, số cấp I, điều dưỡng được phân) + tải từng điều dưỡng, `canEdit` |
+| `PUT` | `/api/nurse/shift-assignments` | Điều dưỡng trưởng khoa (`position = HEAD`): `{ date, shift, assignments: [{ roomId, nurseIds[] }] }` |
+| `POST` | `/api/nurse/shift-assignments/copy` | Điều dưỡng trưởng: chép phân công ca liền trước `{ date, shift }` |
 
 **`GET /api/nurse/beds`**
 - Response `200`:
@@ -1029,14 +1053,14 @@ Cấp chăm sóc 1–3 (Cấp I/II/III), ca trực `MORNING` (7–14h) | `AFTERN
 | Method | Path | Role | Description |
 |---|---|---|---|
 | `GET` | `/api/inpatient/stays` | NURSE, DOCTOR | `?departmentId=&status=ACTIVE|DISCHARGED|SETTLED|ALL&search=` |
-| `GET` | `/api/inpatient/stays/:id` | NURSE, DOCTOR | Chi tiết: chẩn đoán vào viện, phiếu chăm sóc, tờ điều trị, giấy ra viện |
+| `GET` | `/api/inpatient/stays/:id` | NURSE, DOCTOR | Chi tiết: chẩn đoán vào viện, phiếu chăm sóc, tờ điều trị, giấy ra viện, `orders`, `responsibleNurses` |
 | `PUT` | `/api/inpatient/stays/:id/care-level` | NURSE, DOCTOR | `{ careLevel: 1..3, reason? }` |
 | `POST` | `/api/inpatient/stays/:id/care-notes` | NURSE | Phiếu chăm sóc `{ shift?, vitals?, observations, nursingProblem?, interventions?, evaluation?, careLevel? }` |
 | `GET` | `/api/inpatient/handovers` | NURSE | `?date=&departmentId=` (mặc định khoa của điều dưỡng) |
 | `GET` | `/api/inpatient/handovers/nurses` | NURSE | Điều dưỡng có thể nhận ca |
 | `POST` | `/api/inpatient/handovers` | NURSE | `{ shiftDate?, shift?, toUserId?, generalNotes?, notes: { [stayId]: string } }`; tự lấy danh sách người bệnh của khoa. 409 `HANDOVER_EXISTS` |
 | `POST` | `/api/inpatient/handovers/:id/acknowledge` | NURSE | Người nhận ca xác nhận |
-| `POST` | `/api/inpatient/stays/:id/treatment-sheets` | DOCTOR | Tờ điều trị `{ sheetDate?, progress, orders, medications?, careLevel?, diet? }` |
+| `POST` | `/api/inpatient/stays/:id/treatment-sheets` | DOCTOR | Tờ điều trị `{ sheetDate?, progress, orders?, orderItems?: MedicalOrderItemInput[], medications?, careLevel?, diet? }`; cần ít nhất một trong `orders`/`orderItems`/`medications`. Tờ của ngày hôm nay sinh y lệnh đã ký từ `orderItems` + `medications` (`frequency` như "2 lần/ngày" → số lần) |
 | `PUT` | `/api/inpatient/stays/:id/discharge-summary` | DOCTOR | Giấy ra viện (lưu nháp hoặc `sign: true`); đã ký thì 409 `DISCHARGE_SIGNED` |
 | `GET` | `/api/inpatient/my/discharge-summaries` | PATIENT | Giấy ra viện đã ký của chính bệnh nhân |
 
@@ -1050,7 +1074,10 @@ Cấp chăm sóc 1–3 (Cấp I/II/III), ca trực `MORNING` (7–14h) | `AFTERN
 | `DOCTOR` | BS. Hoàng Minh Long | `long.doctor@antam.vn` | `BS-001` • Nội tổng quát • Phòng 201 |
 | `DOCTOR` | BS. Trần Thảo Nguyên | `nguyen.doctor@antam.vn` | `BS-002` • Tim mạch • Phòng 305 |
 | `DOCTOR` | BS. Nguyễn Quốc Huy | `huy.doctor@antam.vn` | `BS-003` • Nhi khoa • Phòng 102 |
-| `NURSE` | ĐD. Phạm Thị Mai | `mai.nurse@antam.vn` | `DD-001` • Nội tổng quát |
+| `NURSE` | ĐD. Phạm Thị Mai | `mai.nurse@antam.vn` | `DD-001` • Nội tổng quát • Điều dưỡng trưởng khoa (phân công ca) |
+| `NURSE` | ĐD. Nguyễn Văn Tuấn | `vantuan.nurse@antam.vn` | `DD-003` • Nội tổng quát |
+| `NURSE` | ĐD. Trần Thị Lan | `lan.nurse@antam.vn` | `DD-004` • Nội tổng quát • Ca sáng: buồng W-NOI-01..03 + phòng thủ thuật TT-NOI |
+| `NURSE` | ĐD. Nguyễn Hoàng Yến | `yen.nurse@antam.vn` | `DD-002` • Ngoại • Điều dưỡng trưởng khoa |
 | `CASHIER` | TN. Trần Thị Lan | `thungan.lan@antam.vn` | Phòng Tài chính Kế toán |
 | `CASHIER` | TN. Võ Minh Hùng | `thungan.hung@antam.vn` | Phòng Tài chính Kế toán |
 | `ADMIN` | Minh Anh (Quản trị hệ thống) | `admin@antam.vn` | System Admin |

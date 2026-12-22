@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import { PrismaClient, Role, SessionType } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { seedBilling } from './seed-billing';
+import { seedOrders } from './seed-orders';
 import { seedTeam } from './seed-team';
 import { seedToday } from './seed-today';
 
@@ -52,6 +53,7 @@ async function main() {
     console.log('Seed data already exists — skipping seed.');
     await seedTeam(prisma, process.env.SEED_ANCHOR_DATE || getTodayVn());
     await seedBilling(prisma);
+    await seedOrders(prisma);
     // CSDL đã seed từ hôm trước: bổ sung lịch hẹn/hóa đơn cho hôm nay để các màn hình không trống
     await seedToday(prisma, getTodayVn());
     return;
@@ -3515,6 +3517,9 @@ async function main() {
 
   // 16. Thu ngân, danh mục BHYT, đơn giá giường, đợt nội trú & tạm ứng
   await seedBilling(prisma);
+
+  // 17. Y lệnh gắn với người bệnh: điều dưỡng trưởng, phòng thủ thuật, phân công buồng theo ca
+  await seedOrders(prisma);
 
   console.log(
     'Seed completed successfully! (20 tables: 200 beds, 7 doctors, 2 nurses, PACS X-ray/CT/MRI studies & MinIO/S3 assets ready)'

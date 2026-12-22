@@ -102,6 +102,7 @@ const breadcrumbLabels: Record<string, string> = {
   '/patient/appointments': 'Lịch hẹn của tôi',
   '/patient/profile': 'Hồ sơ sức khỏe',
   '/patient/records': 'Kết quả khám & Đơn thuốc',
+  '/patient/documents': 'Giấy tờ của tôi',
   '/patient/billing': 'Thanh toán',
   '/patient/doctors': 'Tìm bác sĩ',
   '/patient/help': 'Trung tâm trợ giúp',

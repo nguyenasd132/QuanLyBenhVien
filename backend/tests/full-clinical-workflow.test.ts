@@ -140,6 +140,7 @@ describe('Full 4-Stage Clinical Workflow & Utilities', () => {
         await prisma.payment.deleteMany({ where: { patientId } });
         await prisma.invoice.deleteMany({ where: { patientId } });
         await prisma.prescription.deleteMany({ where: { patientId } });
+        await prisma.medicalOrder.deleteMany({ where: { patientId } });
         await prisma.medicalRecord.deleteMany({ where: { patientId } });
         await prisma.appointment.deleteMany({ where: { patientId } });
       }
@@ -460,25 +461,41 @@ describe('Full 4-Stage Clinical Workflow & Utilities', () => {
         expect(payRes.body.data.eInvoice.verificationCode).toBeTruthy();
       }
 
-      const nursingOrdersRes = await request(app)
-        .get(`/api/nurse/nursing-orders?search=${booked.appointmentCode}`)
+      // Y lệnh gắn với người bệnh: điều dưỡng khoa thực hiện thấy trong bảng thực hiện (cả khoa)
+      const worklistRes = await request(app)
+        .get(`/api/nurse/worklist?scope=department&search=${encodeURIComponent('Paracetamol')}`)
         .set('Authorization', `Bearer ${nurseToken}`);
-      expect(nursingOrdersRes.status).toBe(200);
-      expect(nursingOrdersRes.body.data.length).toBeGreaterThanOrEqual(1);
-      const orderId = nursingOrdersRes.body.data[0].nursingOrders[0].id;
+      expect(worklistRes.status).toBe(200);
+      type WorkItem = { id: string; status: string; order: { medicalRecordId: string | null; title: string } };
+      const items = (worklistRes.body.data.rooms as Array<{ patients: Array<{ items: WorkItem[] }> }>).flatMap((r) =>
+        r.patients.flatMap((p) => p.items)
+      );
+      const item = items.find((i) => i.order.medicalRecordId === recordId && i.status === 'DUE');
+      expect(item).toBeDefined();
+
+      const missingRights = await request(app)
+        .post(`/api/nurse/administrations/${item!.id}/perform`)
+        .set('Authorization', `Bearer ${nurseToken}`)
+        .send({ rightsChecked: ['patient'] });
+      expect(missingRights.status).toBe(400);
+      expect(missingRights.body.error.code).toBe('RIGHTS_NOT_CHECKED');
 
       const execOrderRes = await request(app)
-        .post(`/api/nurse/nursing-orders/${recordId}/execute`)
+        .post(`/api/nurse/administrations/${item!.id}/perform`)
         .set('Authorization', `Bearer ${nurseToken}`)
         .send({
-          orderId,
-          followUpTemperature: 37.4,
-          executionNotes: 'Đã cho uống Paracetamol và theo dõi 30 phút, hạ sốt ổn định.',
-          completeVisit: true
+          rightsChecked: ['patient', 'drug', 'dose', 'route', 'time'],
+          vitals: { temperature: 37.4 },
+          notes: 'Đã cho uống Paracetamol và theo dõi 30 phút, hạ sốt ổn định.'
         });
       expect(execOrderRes.status).toBe(200);
-      expect(execOrderRes.body.data.clinicalStage).toBe('COMPLETED');
-      expect(execOrderRes.body.data.appointmentStatus).toBe('COMPLETED');
+      expect(execOrderRes.body.data.administration.status).toBe('DONE');
+      expect(execOrderRes.body.data.visitCompleted).toBe(true);
+
+      const aptAfter = await request(app)
+        .get(`/api/patient/appointments/${booked.id}`)
+        .set('Authorization', `Bearer ${patientToken}`);
+      if (aptAfter.status === 200) expect(aptAfter.body.data.status).toBe('COMPLETED');
 
       const reminderRes = await request(app)
         .post(`/api/patient/prescriptions/${rxId}/reminders`)

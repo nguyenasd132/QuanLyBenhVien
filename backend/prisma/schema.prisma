@@ -50,6 +50,37 @@ enum RoomType {
   TRIAGE
   PHARMACY
   LAB
+  /// Phòng thủ thuật / lưu theo dõi của khoa khám bệnh: nơi điều dưỡng thực hiện y lệnh ngoại trú
+  PROCEDURE
+}
+
+enum NursePosition {
+  STAFF
+  /// Điều dưỡng trưởng khoa: phân công buồng cho điều dưỡng theo ca
+  HEAD
+}
+
+enum MedicalOrderType {
+  MEDICATION
+  PROCEDURE
+  MONITORING
+  CARE
+  DIET
+}
+
+enum MedicalOrderStatus {
+  DRAFT
+  ACTIVE
+  STOPPED
+  COMPLETED
+  CANCELLED
+}
+
+enum AdministrationStatus {
+  DUE
+  DONE
+  NOT_DONE
+  CANCELLED
 }
 
 enum BedStatus {
@@ -164,34 +195,34 @@ enum StorageAssetCategory {
 }
 
 model User {
-  id           String   @id @default(uuid())
-  email        String   @unique
-  passwordHash String   @map("password_hash")
-  fullName     String   @map("full_name")
-  phone        String?
+  id              String   @id @default(uuid())
+  email           String   @unique
+  passwordHash    String   @map("password_hash")
+  fullName        String   @map("full_name")
+  phone           String?
   /// Do trigger DB tự tính từ `phone` (dạng 0xxxxxxxxx); mỗi SĐT chỉ một tài khoản. Không ghi trực tiếp.
-  phoneNormalized String? @unique @map("phone_normalized")
-  role         Role
-  avatarUrl    String?  @map("avatar_url")
-  isActive     Boolean  @default(true) @map("is_active")
+  phoneNormalized String?  @unique @map("phone_normalized")
+  role            Role
+  avatarUrl       String?  @map("avatar_url")
+  isActive        Boolean  @default(true) @map("is_active")
   /// Tăng mỗi khi đăng xuất / đổi mật khẩu để thu hồi mọi JWT đã cấp trước đó
-  tokenVersion Int      @default(0) @map("token_version")
-  createdAt    DateTime @default(now()) @map("created_at")
-  updatedAt    DateTime @updatedAt @map("updated_at")
+  tokenVersion    Int      @default(0) @map("token_version")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
 
-  patientProfile Patient?
-  doctorProfile  Doctor?
-  nurseProfile   Nurse?
-  notifications  Notification[]
-  auditLogs      AuditLog[]
-  uploadedAssets StorageAsset[] @relation("UploadedStorageAssets")
-  cashierConfirmedPayments Payment[] @relation("PaymentConfirmedByUser")
-  otpChallenges  OtpChallenge[]
-  careNotes          NursingCareNote[]  @relation("CareNoteAuthor")
-  handoversGiven     ShiftHandover[]    @relation("HandoverFrom")
-  handoversReceived  ShiftHandover[]    @relation("HandoverTo")
-  treatmentSheets    TreatmentSheet[]   @relation("TreatmentSheetAuthor")
-  dischargeSummaries DischargeSummary[] @relation("DischargeSummaryAuthor")
+  patientProfile           Patient?
+  doctorProfile            Doctor?
+  nurseProfile             Nurse?
+  notifications            Notification[]
+  auditLogs                AuditLog[]
+  uploadedAssets           StorageAsset[]     @relation("UploadedStorageAssets")
+  cashierConfirmedPayments Payment[]          @relation("PaymentConfirmedByUser")
+  otpChallenges            OtpChallenge[]
+  careNotes                NursingCareNote[]  @relation("CareNoteAuthor")
+  handoversGiven           ShiftHandover[]    @relation("HandoverFrom")
+  handoversReceived        ShiftHandover[]    @relation("HandoverTo")
+  treatmentSheets          TreatmentSheet[]   @relation("TreatmentSheetAuthor")
+  dischargeSummaries       DischargeSummary[] @relation("DischargeSummaryAuthor")
 
   @@index([role, isActive])
   @@map("tai_khoan")
@@ -208,34 +239,38 @@ model Department {
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @updatedAt @map("updated_at")
 
-  doctors      Doctor[]
-  nurses       Nurse[]
-  rooms        Room[]
-  beds         Bed[]
-  appointments Appointment[]
-  services     Service[]
+  doctors          Doctor[]
+  nurses           Nurse[]
+  rooms            Room[]
+  beds             Bed[]
+  appointments     Appointment[]
+  services         Service[]
+  medicalOrders    MedicalOrder[]
+  shiftAssignments NurseShiftAssignment[]
 
   @@map("chuyen_khoa")
 }
 
 model Room {
-  id           String   @id @default(uuid())
-  code         String   @unique
-  name         String
-  roomType     RoomType @default(EXAMINATION) @map("room_type")
-  floor        String?
+  id               String   @id @default(uuid())
+  code             String   @unique
+  name             String
+  roomType         RoomType @default(EXAMINATION) @map("room_type")
+  floor            String?
   /// Đơn giá ngày giường (đồng/ngày) — chỉ dùng cho phòng nội trú
-  bedDailyRate Int      @default(0) @map("bed_daily_rate")
+  bedDailyRate     Int      @default(0) @map("bed_daily_rate")
   /// Giá ngày giường BHYT thanh toán; null = giường không thuộc danh mục BHYT
-  bhytBedDailyRate Int? @map("bhyt_bed_daily_rate")
-  departmentId String   @map("department_id")
-  isActive     Boolean  @default(true) @map("is_active")
-  createdAt    DateTime @default(now()) @map("created_at")
-  updatedAt    DateTime @updatedAt @map("updated_at")
+  bhytBedDailyRate Int?     @map("bhyt_bed_daily_rate")
+  departmentId     String   @map("department_id")
+  isActive         Boolean  @default(true) @map("is_active")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
 
-  department Department @relation(fields: [departmentId], references: [id])
-  doctors    Doctor[]
-  beds       Bed[]
+  department       Department             @relation(fields: [departmentId], references: [id])
+  doctors          Doctor[]
+  beds             Bed[]
+  executedOrders   MedicalOrder[]         @relation("OrderExecutionRoom")
+  shiftAssignments NurseShiftAssignment[]
 
   @@index([departmentId, roomType])
   @@map("phong")
@@ -264,38 +299,39 @@ model Bed {
 }
 
 model Patient {
-  id                String    @id @default(uuid())
-  userId            String    @unique @map("user_id")
-  patientCode       String    @unique @map("patient_code")
-  dateOfBirth       DateTime? @db.Date @map("date_of_birth")
-  gender            Gender?
-  address           String?
-  nationalId        String?   @map("national_id")
-  insuranceNumber   String?   @map("insurance_number")
-  insuranceValidFrom DateTime? @db.Date @map("insurance_valid_from")
-  insuranceValidTo   DateTime? @db.Date @map("insurance_valid_to")
+  id                     String    @id @default(uuid())
+  userId                 String    @unique @map("user_id")
+  patientCode            String    @unique @map("patient_code")
+  dateOfBirth            DateTime? @map("date_of_birth") @db.Date
+  gender                 Gender?
+  address                String?
+  nationalId             String?   @map("national_id")
+  insuranceNumber        String?   @map("insurance_number")
+  insuranceValidFrom     DateTime? @map("insurance_valid_from") @db.Date
+  insuranceValidTo       DateTime? @map("insurance_valid_to") @db.Date
   /// Nơi đăng ký KCB ban đầu ghi trên thẻ BHYT
-  registeredFacilityCode String? @map("registered_facility_code")
-  registeredFacilityName String? @map("registered_facility_name")
-  bloodType         String?   @map("blood_type")
-  allergies         Json      @default("[]") @db.JsonB
-  chronicConditions Json      @default("[]") @map("chronic_conditions") @db.JsonB
-  emergencyContact  Json?     @map("emergency_contact") @db.JsonB
-  createdAt         DateTime  @default(now()) @map("created_at")
-  updatedAt         DateTime  @updatedAt @map("updated_at")
+  registeredFacilityCode String?   @map("registered_facility_code")
+  registeredFacilityName String?   @map("registered_facility_name")
+  bloodType              String?   @map("blood_type")
+  allergies              Json      @default("[]") @db.JsonB
+  chronicConditions      Json      @default("[]") @map("chronic_conditions") @db.JsonB
+  emergencyContact       Json?     @map("emergency_contact") @db.JsonB
+  createdAt              DateTime  @default(now()) @map("created_at")
+  updatedAt              DateTime  @updatedAt @map("updated_at")
 
-  user           User            @relation(fields: [userId], references: [id])
-  appointments   Appointment[]
-  medicalRecords MedicalRecord[]
-  prescriptions  Prescription[]
-  invoices       Invoice[]
-  payments       Payment[]
-  reviews        AppointmentReview[]
-  imagingStudies ImagingStudy[]
-  storageAssets  StorageAsset[]
-  currentBed     Bed?            @relation("CurrentBedOccupant")
-  inpatientStays InpatientStay[]
+  user            User                @relation(fields: [userId], references: [id])
+  appointments    Appointment[]
+  medicalRecords  MedicalRecord[]
+  prescriptions   Prescription[]
+  invoices        Invoice[]
+  payments        Payment[]
+  reviews         AppointmentReview[]
+  imagingStudies  ImagingStudy[]
+  storageAssets   StorageAsset[]
+  currentBed      Bed?                @relation("CurrentBedOccupant")
+  inpatientStays  InpatientStay[]
   referralLetters ReferralLetter[]
+  medicalOrders   MedicalOrder[]
 
   @@map("benh_nhan")
 }
@@ -315,33 +351,38 @@ model Doctor {
   createdAt         DateTime @default(now()) @map("created_at")
   updatedAt         DateTime @updatedAt @map("updated_at")
 
-  user           User             @relation(fields: [userId], references: [id])
-  department     Department       @relation(fields: [departmentId], references: [id])
-  room           Room?            @relation(fields: [roomId], references: [id])
+  user           User                @relation(fields: [userId], references: [id])
+  department     Department          @relation(fields: [departmentId], references: [id])
+  room           Room?               @relation(fields: [roomId], references: [id])
   schedules      DoctorSchedule[]
   appointments   Appointment[]
   medicalRecords MedicalRecord[]
   prescriptions  Prescription[]
   reviews        AppointmentReview[]
-  orderedStudies ImagingStudy[] @relation("OrderedImagingStudies")
+  orderedStudies ImagingStudy[]      @relation("OrderedImagingStudies")
+  medicalOrders  MedicalOrder[]
 
   @@index([departmentId, isOnDuty])
   @@map("bac_si")
 }
 
 model Nurse {
-  id           String   @id @default(uuid())
-  userId       String   @unique @map("user_id")
-  nurseCode    String   @unique @map("nurse_code")
-  departmentId String   @map("department_id")
+  id           String        @id @default(uuid())
+  userId       String        @unique @map("user_id")
+  nurseCode    String        @unique @map("nurse_code")
+  departmentId String        @map("department_id")
   shift        String?
-  createdAt    DateTime @default(now()) @map("created_at")
-  updatedAt    DateTime @updatedAt @map("updated_at")
+  /// Chức vụ: điều dưỡng hoặc điều dưỡng trưởng khoa
+  position     NursePosition @default(STAFF)
+  createdAt    DateTime      @default(now()) @map("created_at")
+  updatedAt    DateTime      @updatedAt @map("updated_at")
 
-  user                   User           @relation(fields: [userId], references: [id])
-  department             Department     @relation(fields: [departmentId], references: [id])
-  confirmedPayments      Payment[]      @relation("PaymentConfirmedByNurse")
-  dispensedPrescriptions Prescription[] @relation("PrescriptionDispensedByNurse")
+  user                   User                   @relation(fields: [userId], references: [id])
+  department             Department             @relation(fields: [departmentId], references: [id])
+  confirmedPayments      Payment[]              @relation("PaymentConfirmedByNurse")
+  dispensedPrescriptions Prescription[]         @relation("PrescriptionDispensedByNurse")
+  shiftAssignments       NurseShiftAssignment[]
+  administrations        OrderAdministration[]
 
   @@index([departmentId])
   @@map("dieu_duong")
@@ -350,7 +391,7 @@ model Nurse {
 model DoctorSchedule {
   id                   String      @id @default(uuid())
   doctorId             String      @map("doctor_id")
-  scheduleDate         DateTime    @db.Date @map("schedule_date")
+  scheduleDate         DateTime    @map("schedule_date") @db.Date
   session              SessionType
   startTime            String      @map("start_time")
   endTime              String      @map("end_time")
@@ -371,51 +412,51 @@ model DoctorSchedule {
 }
 
 model Appointment {
-  id              String            @id @default(uuid())
-  appointmentCode String            @unique @map("appointment_code")
-  patientId       String            @map("patient_id")
-  doctorId        String            @map("doctor_id")
-  departmentId    String            @map("department_id")
-  scheduleId      String?           @map("schedule_id")
-  appointmentDate DateTime          @db.Date @map("appointment_date")
-  session         SessionType
-  queueNumber     Int               @map("queue_number")
-  estimatedTime   String            @map("estimated_time")
-  bookingType     BookingType       @default(ONLINE) @map("booking_type")
-  bookingFlow     String?           @map("booking_flow")
-  timeSlot        String?           @map("time_slot")
-  bhytApplied     Boolean           @default(false) @map("bhyt_applied")
+  id               String            @id @default(uuid())
+  appointmentCode  String            @unique @map("appointment_code")
+  patientId        String            @map("patient_id")
+  doctorId         String            @map("doctor_id")
+  departmentId     String            @map("department_id")
+  scheduleId       String?           @map("schedule_id")
+  appointmentDate  DateTime          @map("appointment_date") @db.Date
+  session          SessionType
+  queueNumber      Int               @map("queue_number")
+  estimatedTime    String            @map("estimated_time")
+  bookingType      BookingType       @default(ONLINE) @map("booking_type")
+  bookingFlow      String?           @map("booking_flow")
+  timeSlot         String?           @map("time_slot")
+  bhytApplied      Boolean           @default(false) @map("bhyt_applied")
   /// Mức hưởng thực tế (= mức theo thẻ × tỷ lệ theo tuyến) — dùng để tính hóa đơn
-  bhytCoverageRate Int              @default(0) @map("bhyt_coverage_rate")
-  visitType       VisitType         @default(SERVICE) @map("visit_type")
-  bhytRouting     BhytRouting?      @map("bhyt_routing")
+  bhytCoverageRate Int               @default(0) @map("bhyt_coverage_rate")
+  visitType        VisitType         @default(SERVICE) @map("visit_type")
+  bhytRouting      BhytRouting?      @map("bhyt_routing")
   /// Mức hưởng theo mã quyền lợi trên thẻ (trước khi áp tỷ lệ tuyến)
-  bhytCardRate    Int               @default(0) @map("bhyt_card_rate")
-  referralId      String?           @map("referral_id")
-  clinicalStage   String?           @map("clinical_stage")
-  status          AppointmentStatus @default(BOOKED)
-  isPriority      Boolean           @default(false) @map("is_priority")
-  chiefComplaint  String?           @map("chief_complaint")
-  cancelReason    String?           @map("cancel_reason")
-  checkedInAt     DateTime?         @map("checked_in_at")
-  startedAt       DateTime?         @map("started_at")
-  completedAt     DateTime?         @map("completed_at")
-  triageData      Json?             @map("triage_data") @db.JsonB
-  createdAt       DateTime          @default(now()) @map("created_at")
-  updatedAt       DateTime          @updatedAt @map("updated_at")
+  bhytCardRate     Int               @default(0) @map("bhyt_card_rate")
+  referralId       String?           @map("referral_id")
+  clinicalStage    String?           @map("clinical_stage")
+  status           AppointmentStatus @default(BOOKED)
+  isPriority       Boolean           @default(false) @map("is_priority")
+  chiefComplaint   String?           @map("chief_complaint")
+  cancelReason     String?           @map("cancel_reason")
+  checkedInAt      DateTime?         @map("checked_in_at")
+  startedAt        DateTime?         @map("started_at")
+  completedAt      DateTime?         @map("completed_at")
+  triageData       Json?             @map("triage_data") @db.JsonB
+  createdAt        DateTime          @default(now()) @map("created_at")
+  updatedAt        DateTime          @updatedAt @map("updated_at")
 
   // NOTE: Partial unique indexes enforced in raw SQL migration:
   // 1) (doctor_id, appointment_date, session, queue_number) WHERE status <> 'CANCELLED'
   // 2) (patient_id, doctor_id, appointment_date, session) WHERE status <> 'CANCELLED'
-  patient       Patient            @relation(fields: [patientId], references: [id])
-  doctor        Doctor             @relation(fields: [doctorId], references: [id])
-  department    Department         @relation(fields: [departmentId], references: [id])
-  schedule      DoctorSchedule?    @relation(fields: [scheduleId], references: [id])
-  medicalRecord MedicalRecord?
-  invoices      Invoice[]
-  review        AppointmentReview?
+  patient        Patient            @relation(fields: [patientId], references: [id])
+  doctor         Doctor             @relation(fields: [doctorId], references: [id])
+  department     Department         @relation(fields: [departmentId], references: [id])
+  schedule       DoctorSchedule?    @relation(fields: [scheduleId], references: [id])
+  medicalRecord  MedicalRecord?
+  invoices       Invoice[]
+  review         AppointmentReview?
   imagingStudies ImagingStudy[]
-  referral      ReferralLetter?    @relation("AppointmentReferral", fields: [referralId], references: [id])
+  referral       ReferralLetter?    @relation("AppointmentReferral", fields: [referralId], references: [id])
 
   @@index([doctorId, appointmentDate, session, queueNumber])
   @@index([patientId, appointmentDate, status])
@@ -440,11 +481,12 @@ model MedicalRecord {
   createdAt        DateTime     @default(now()) @map("created_at")
   updatedAt        DateTime     @updatedAt @map("updated_at")
 
-  appointment  Appointment   @relation(fields: [appointmentId], references: [id])
-  patient      Patient       @relation(fields: [patientId], references: [id])
-  doctor       Doctor        @relation(fields: [doctorId], references: [id])
-  prescription Prescription?
+  appointment    Appointment    @relation(fields: [appointmentId], references: [id])
+  patient        Patient        @relation(fields: [patientId], references: [id])
+  doctor         Doctor         @relation(fields: [doctorId], references: [id])
+  prescription   Prescription?
   imagingStudies ImagingStudy[]
+  medicalOrders  MedicalOrder[]
 
   @@index([patientId, createdAt])
   @@index([doctorId, createdAt])
@@ -452,23 +494,24 @@ model MedicalRecord {
 }
 
 model Medicine {
-  id                String   @id @default(uuid())
-  code              String   @unique
+  id                String         @id @default(uuid())
+  code              String         @unique
   name              String
-  genericName       String?  @map("generic_name")
+  genericName       String?        @map("generic_name")
   unit              String
-  unitPrice         Int      @map("unit_price")
-  stockQuantity     Int      @default(500) @map("stock_quantity")
-  dosageForm        String?  @map("dosage_form")
-  contraindications Json     @default("{}") @db.JsonB
+  unitPrice         Int            @map("unit_price")
+  stockQuantity     Int            @default(500) @map("stock_quantity")
+  dosageForm        String?        @map("dosage_form")
+  contraindications Json           @default("{}") @db.JsonB
   manufacturer      String?
   /// Thuộc danh mục thuốc BHYT chi trả
-  bhytCovered       Boolean  @default(false) @map("bhyt_covered")
+  bhytCovered       Boolean        @default(false) @map("bhyt_covered")
   /// Giá BHYT thanh toán tối đa; null = dùng đơn giá bán
-  bhytPrice         Int?     @map("bhyt_price")
-  isActive          Boolean  @default(true) @map("is_active")
-  createdAt         DateTime @default(now()) @map("created_at")
-  updatedAt         DateTime @updatedAt @map("updated_at")
+  bhytPrice         Int?           @map("bhyt_price")
+  isActive          Boolean        @default(true) @map("is_active")
+  createdAt         DateTime       @default(now()) @map("created_at")
+  updatedAt         DateTime       @updatedAt @map("updated_at")
+  medicalOrders     MedicalOrder[]
 
   @@map("thuoc")
 }
@@ -520,42 +563,42 @@ model Prescription {
 }
 
 model Invoice {
-  id                String        @id @default(uuid())
-  invoiceCode       String        @unique @map("invoice_code")
-  patientId         String        @map("patient_id")
-  appointmentId     String?       @map("appointment_id")
-  prescriptionId    String?       @unique @map("prescription_id")
-  invoiceType       InvoiceType   @map("invoice_type")
-  items             Json          @default("[]") @db.JsonB
+  id                String         @id @default(uuid())
+  invoiceCode       String         @unique @map("invoice_code")
+  patientId         String         @map("patient_id")
+  appointmentId     String?        @map("appointment_id")
+  prescriptionId    String?        @unique @map("prescription_id")
+  invoiceType       InvoiceType    @map("invoice_type")
+  items             Json           @default("[]") @db.JsonB
   subtotal          Int
-  insuranceDiscount Int           @default(0) @map("insurance_discount")
+  insuranceDiscount Int            @default(0) @map("insurance_discount")
   /// Số tiền tạm ứng đã cấn trừ (chỉ hóa đơn quyết toán nội trú)
-  depositApplied    Int           @default(0) @map("deposit_applied")
-  totalAmount       Int           @map("total_amount")
-  inpatientStayId   String?       @map("inpatient_stay_id")
-  status            InvoiceStatus @default(UNPAID)
-  paidAt            DateTime?     @map("paid_at")
+  depositApplied    Int            @default(0) @map("deposit_applied")
+  totalAmount       Int            @map("total_amount")
+  inpatientStayId   String?        @map("inpatient_stay_id")
+  status            InvoiceStatus  @default(UNPAID)
+  paidAt            DateTime?      @map("paid_at")
   /// Ghi chú khi thu ngân lập phiếu tại quầy
   notes             String?
   /// Thu ngân lập phiếu tại quầy (null = hệ thống tự lập)
-  createdByUserId   String?       @map("created_by_user_id")
+  createdByUserId   String?        @map("created_by_user_id")
   /// Hủy hóa đơn chưa thu / hoàn phí hóa đơn đã thu
-  cancelledAt       DateTime?     @map("cancelled_at")
-  cancelledByUserId String?       @map("cancelled_by_user_id")
-  cancelReason      String?       @map("cancel_reason")
+  cancelledAt       DateTime?      @map("cancelled_at")
+  cancelledByUserId String?        @map("cancelled_by_user_id")
+  cancelReason      String?        @map("cancel_reason")
   /// Người duyệt hủy / hoàn (trưởng quầy, kế toán trưởng)
-  approvedBy        String?       @map("approved_by")
-  refundAmount      Int           @default(0) @map("refund_amount")
+  approvedBy        String?        @map("approved_by")
+  refundAmount      Int            @default(0) @map("refund_amount")
   refundMethod      PaymentMethod? @map("refund_method")
-  refundedAt        DateTime?     @map("refunded_at")
-  createdAt         DateTime      @default(now()) @map("created_at")
-  updatedAt         DateTime      @updatedAt @map("updated_at")
+  refundedAt        DateTime?      @map("refunded_at")
+  createdAt         DateTime       @default(now()) @map("created_at")
+  updatedAt         DateTime       @updatedAt @map("updated_at")
 
-  patient      Patient       @relation(fields: [patientId], references: [id])
-  appointment  Appointment?  @relation(fields: [appointmentId], references: [id])
-  prescription Prescription? @relation(fields: [prescriptionId], references: [id])
+  patient       Patient        @relation(fields: [patientId], references: [id])
+  appointment   Appointment?   @relation(fields: [appointmentId], references: [id])
+  prescription  Prescription?  @relation(fields: [prescriptionId], references: [id])
   inpatientStay InpatientStay? @relation(fields: [inpatientStayId], references: [id])
-  payments     Payment[]
+  payments      Payment[]
   storageAssets StorageAsset[]
 
   @@index([patientId, status])
@@ -593,6 +636,7 @@ model InpatientStay {
   careNotes        NursingCareNote[]
   treatmentSheets  TreatmentSheet[]
   dischargeSummary DischargeSummary?
+  medicalOrders    MedicalOrder[]
 
   @@index([patientId, status])
   @@index([status, admittedAt])
@@ -760,30 +804,30 @@ model OtpChallenge {
 
 /// Giấy chuyển tuyến (chuyển cơ sở KCB). IN = bệnh nhân mang giấy từ nơi khác đến; OUT = bệnh viện chuyển đi.
 model ReferralLetter {
-  id                String            @id @default(uuid())
-  referralCode      String            @unique @map("referral_code")
-  direction         ReferralDirection
-  patientId         String            @map("patient_id")
+  id               String            @id @default(uuid())
+  referralCode     String            @unique @map("referral_code")
+  direction        ReferralDirection
+  patientId        String            @map("patient_id")
   /// Số giấy chuyển ghi trên giấy (với giấy chuyển đến)
-  documentNumber    String?           @map("document_number")
-  fromFacilityCode  String?           @map("from_facility_code")
-  fromFacilityName  String            @map("from_facility_name")
-  toFacilityCode    String?           @map("to_facility_code")
-  toFacilityName    String            @map("to_facility_name")
-  issuedAt          DateTime          @db.Date @map("issued_at")
-  validUntil        DateTime          @db.Date @map("valid_until")
-  diagnosis         String
-  icdCode           String?           @map("icd_code")
-  reason            String?
-  treatmentSummary  String?           @map("treatment_summary")
-  transportMode     String?           @map("transport_mode")
-  isChronic         Boolean           @default(false) @map("is_chronic")
-  medicalRecordId   String?           @map("medical_record_id")
-  inpatientStayId   String?           @map("inpatient_stay_id")
-  doctorId          String?           @map("doctor_id")
-  createdByUserId   String?           @map("created_by_user_id")
-  createdAt         DateTime          @default(now()) @map("created_at")
-  updatedAt         DateTime          @updatedAt @map("updated_at")
+  documentNumber   String?           @map("document_number")
+  fromFacilityCode String?           @map("from_facility_code")
+  fromFacilityName String            @map("from_facility_name")
+  toFacilityCode   String?           @map("to_facility_code")
+  toFacilityName   String            @map("to_facility_name")
+  issuedAt         DateTime          @map("issued_at") @db.Date
+  validUntil       DateTime          @map("valid_until") @db.Date
+  diagnosis        String
+  icdCode          String?           @map("icd_code")
+  reason           String?
+  treatmentSummary String?           @map("treatment_summary")
+  transportMode    String?           @map("transport_mode")
+  isChronic        Boolean           @default(false) @map("is_chronic")
+  medicalRecordId  String?           @map("medical_record_id")
+  inpatientStayId  String?           @map("inpatient_stay_id")
+  doctorId         String?           @map("doctor_id")
+  createdByUserId  String?           @map("created_by_user_id")
+  createdAt        DateTime          @default(now()) @map("created_at")
+  updatedAt        DateTime          @updatedAt @map("updated_at")
 
   patient      Patient       @relation(fields: [patientId], references: [id])
   appointments Appointment[] @relation("AppointmentReferral")
@@ -858,8 +902,9 @@ model TreatmentSheet {
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 
-  stay   InpatientStay @relation(fields: [stayId], references: [id], onDelete: Cascade)
-  author User          @relation("TreatmentSheetAuthor", fields: [authorUserId], references: [id])
+  stay          InpatientStay  @relation(fields: [stayId], references: [id], onDelete: Cascade)
+  author        User           @relation("TreatmentSheetAuthor", fields: [authorUserId], references: [id])
+  medicalOrders MedicalOrder[]
 
   @@index([stayId, sheetDate])
   @@map("to_dieu_tri")
@@ -891,4 +936,112 @@ model DischargeSummary {
   author User          @relation("DischargeSummaryAuthor", fields: [authorUserId], references: [id])
 
   @@map("giay_ra_vien")
+}
+
+/// Y lệnh của bác sĩ cho NGƯỜI BỆNH. Không ghi tên điều dưỡng: người thực hiện được xác định lúc truy vấn
+/// theo người bệnh → giường → buồng (hoặc phòng thực hiện ngoại trú) → phân công ca của khoa.
+model MedicalOrder {
+  id                String             @id @default(uuid())
+  orderCode         String             @unique @map("order_code")
+  patientId         String             @map("patient_id")
+  /// Nội trú: đợt điều trị; ngoại trú: hồ sơ khám
+  stayId            String?            @map("stay_id")
+  medicalRecordId   String?            @map("medical_record_id")
+  treatmentSheetId  String?            @map("treatment_sheet_id")
+  /// Khoa thực hiện y lệnh (khoa đang điều trị, hoặc khoa của phòng thực hiện ngoại trú)
+  departmentId      String             @map("department_id")
+  /// Ngoại trú: phòng thủ thuật / lưu theo dõi nơi thực hiện
+  executionRoomId   String?            @map("execution_room_id")
+  orderType         MedicalOrderType   @map("order_type")
+  title             String
+  medicineId        String?            @map("medicine_id")
+  medicationName    String?            @map("medication_name")
+  strength          String?
+  dose              String?
+  route             String?
+  timesPerDay       Int?               @map("times_per_day")
+  /// Giờ dùng trong ngày theo giờ Việt Nam, ví dụ ["08:00","20:00"]; rỗng = làm một lần ngay
+  scheduleTimes     Json               @default("[]") @map("schedule_times") @db.JsonB
+  startDate         DateTime           @map("start_date") @db.Date
+  durationDays      Int                @default(1) @map("duration_days")
+  isStat            Boolean            @default(false) @map("is_stat")
+  monitoringMinutes Int?               @map("monitoring_minutes")
+  instructions      String?
+  status            MedicalOrderStatus @default(DRAFT)
+  orderedByDoctorId String             @map("ordered_by_doctor_id")
+  signedAt          DateTime?          @map("signed_at")
+  signatureHash     String?            @map("signature_hash")
+  stoppedAt         DateTime?          @map("stopped_at")
+  stoppedByUserId   String?            @map("stopped_by_user_id")
+  stopReason        String?            @map("stop_reason")
+  createdAt         DateTime           @default(now()) @map("created_at")
+  updatedAt         DateTime           @updatedAt @map("updated_at")
+
+  patient         Patient               @relation(fields: [patientId], references: [id])
+  stay            InpatientStay?        @relation(fields: [stayId], references: [id], onDelete: Cascade)
+  medicalRecord   MedicalRecord?        @relation(fields: [medicalRecordId], references: [id])
+  treatmentSheet  TreatmentSheet?       @relation(fields: [treatmentSheetId], references: [id], onDelete: SetNull)
+  department      Department            @relation(fields: [departmentId], references: [id])
+  executionRoom   Room?                 @relation("OrderExecutionRoom", fields: [executionRoomId], references: [id])
+  medicine        Medicine?             @relation(fields: [medicineId], references: [id])
+  orderedByDoctor Doctor                @relation(fields: [orderedByDoctorId], references: [id])
+  administrations OrderAdministration[]
+
+  @@index([patientId, status])
+  @@index([departmentId, status])
+  @@index([medicalRecordId])
+  @@index([stayId, startDate])
+  @@map("y_lenh")
+}
+
+/// Mỗi lần phải thực hiện một y lệnh (sinh từ giờ dùng). Lưu người đã làm để truy vết.
+model OrderAdministration {
+  id                 String               @id @default(uuid())
+  orderId            String               @map("order_id")
+  patientId          String               @map("patient_id")
+  scheduledAt        DateTime             @map("scheduled_at")
+  status             AdministrationStatus @default(DUE)
+  performedAt        DateTime?            @map("performed_at")
+  performedByNurseId String?              @map("performed_by_nurse_id")
+  performedByName    String?              @map("performed_by_name")
+  /// Kết quả kiểm tra 5 đúng: { patient, drug, dose, route, time }
+  rightsCheck        Json?                @map("rights_check") @db.JsonB
+  vitals             Json?                @db.JsonB
+  notes              String?
+  notDoneReason      String?              @map("not_done_reason")
+  /// Buồng / giường của người bệnh lúc thực hiện
+  roomName           String?              @map("room_name")
+  bedNumber          String?              @map("bed_number")
+  createdAt          DateTime             @default(now()) @map("created_at")
+  updatedAt          DateTime             @updatedAt @map("updated_at")
+
+  order            MedicalOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  performedByNurse Nurse?       @relation(fields: [performedByNurseId], references: [id])
+
+  @@index([orderId, scheduledAt])
+  @@index([status, scheduledAt])
+  @@index([patientId, scheduledAt])
+  @@map("lan_thuc_hien_y_lenh")
+}
+
+/// Điều dưỡng trưởng khoa phân công buồng cho điều dưỡng trong từng ca.
+/// Ca: MORNING (7–14h) | AFTERNOON (14–21h) | NIGHT (21–7h, tính theo ngày bắt đầu ca).
+model NurseShiftAssignment {
+  id               String   @id @default(uuid())
+  departmentId     String   @map("department_id")
+  shiftDate        DateTime @map("shift_date") @db.Date
+  shift            String
+  roomId           String   @map("room_id")
+  nurseId          String   @map("nurse_id")
+  assignedByUserId String   @map("assigned_by_user_id")
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  department Department @relation(fields: [departmentId], references: [id])
+  room       Room       @relation(fields: [roomId], references: [id])
+  nurse      Nurse      @relation(fields: [nurseId], references: [id])
+
+  @@unique([shiftDate, shift, roomId, nurseId])
+  @@index([departmentId, shiftDate, shift])
+  @@index([nurseId, shiftDate, shift])
+  @@map("phan_cong_ca_dieu_duong")
 }

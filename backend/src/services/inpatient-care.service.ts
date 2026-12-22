@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { recordAuditEvent } from '../authz/audit';
 import { env } from '../config/env';
 import { prisma } from '../config/prisma';
+import * as orderService from './medical-order.service';
 import { generateHospitalCode } from '../utils/codes';
 import { getTodayDateString } from '../utils/date';
 import { badRequest, conflict, forbidden, notFound } from '../utils/errors';
@@ -105,7 +106,10 @@ export const handoverBodySchema = z.object({
 export const treatmentSheetBodySchema = z.object({
   sheetDate: dateStr.optional(),
   progress: z.string().trim().min(2, 'Ghi diễn biến bệnh').max(4000),
-  orders: z.string().trim().min(2, 'Ghi y lệnh').max(4000),
+  /** Y lệnh khác ghi dạng chữ (không tạo việc cho điều dưỡng) */
+  orders: z.string().trim().max(4000).optional().default(''),
+  /** Y lệnh có cấu trúc: tạo y lệnh đã ký cho người bệnh, điều dưỡng phụ trách buồng sẽ thực hiện */
+  orderItems: z.array(orderService.orderItemSchema).max(30).optional().default([]),
   medications: z
     .array(
       z.object({
@@ -120,6 +124,9 @@ export const treatmentSheetBodySchema = z.object({
     .default([]),
   careLevel: careLevelSchema.optional(),
   diet: optText(200)
+}).refine((b) => b.orders.length >= 2 || b.orderItems.length > 0 || b.medications.length > 0, {
+  message: 'Ghi y lệnh',
+  path: ['orders']
 });
 export const dischargeSummaryBodySchema = z.object({
   admissionDiagnosis: optText(500),
@@ -300,8 +307,15 @@ export async function getStayDetail(stayId: string) {
       select: { id: true, referralCode: true, toFacilityName: true, issuedAt: true }
     })
   ]);
+  const orderInfo = await orderService.listStayOrders({
+    id: row.id,
+    patientId: row.patientId,
+    departmentId: row.departmentId
+  });
   return {
     ...summary,
+    orders: orderInfo.orders,
+    responsibleNurses: orderInfo.responsible,
     admission: admission
       ? {
           diagnosis: admission.diagnosis,
@@ -552,7 +566,7 @@ export async function addTreatmentSheet(
   const admittedDay = d10(new Date(stay.admittedAt.getTime() + 7 * 3600_000));
   if (sheetDate < admittedDay) throw badRequest('Ngày tờ điều trị trước ngày nhập viện');
   await prisma.$transaction(async (tx) => {
-    await tx.treatmentSheet.create({
+    const sheet = await tx.treatmentSheet.create({
       data: {
         stayId,
         authorUserId: actorUserId,
@@ -564,6 +578,42 @@ export async function addTreatmentSheet(
         diet: input.diet
       }
     });
+    // Y lệnh của tờ điều trị hôm nay → y lệnh đã ký gắn với người bệnh (tờ ghi bù ngày cũ chỉ lưu văn bản)
+    const items: orderService.OrderItemInput[] = [
+      ...input.orderItems,
+      ...input.medications.map((m) => ({
+        orderType: 'MEDICATION' as const,
+        title: null,
+        medicineId: null,
+        medicationName: m.medicineName,
+        strength: null,
+        dose: m.dosage || null,
+        route: m.route || null,
+        timesPerDay: orderService.parseTimesPerDay(m.frequency),
+        scheduleTimes: [],
+        durationDays: 1,
+        isStat: false,
+        monitoringMinutes: null,
+        instructions: m.frequency || null
+      }))
+    ];
+    if (items.length > 0 && sheetDate === getTodayDateString()) {
+      const doctor = await orderService.getDoctor(tx, actorUserId);
+      await orderService.createOrdersInTx(
+        tx,
+        doctor,
+        {
+          patientId: stay.patientId,
+          stayId,
+          medicalRecordId: null,
+          treatmentSheetId: sheet.id,
+          executionRoomId: null,
+          departmentId: stay.departmentId
+        },
+        items,
+        true
+      );
+    }
     // Cấp chăm sóc do bác sĩ chỉ định trên tờ điều trị
     if (input.careLevel && input.careLevel !== stay.careLevel) {
       await tx.inpatientStay.update({ where: { id: stayId }, data: { careLevel: input.careLevel } });

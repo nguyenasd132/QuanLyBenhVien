@@ -25,6 +25,7 @@ import {
   upsertScheduleSchema
 } from '../schemas/doctor.schema';
 import * as clinicalWorkflowService from '../services/clinical-workflow.service';
+import * as orderService from '../services/medical-order.service';
 import * as recordService from '../services/record.service';
 import { sendSuccess } from '../utils/response';
 
@@ -219,6 +220,70 @@ router.patch(
       entityType: 'DOCTOR_SCHEDULE',
       entityId: scheduleId,
       details: { ...describeSnapshot(before), changes: diffForAudit(before, req.body) }
+    });
+    return sendSuccess(res, data);
+  })
+);
+
+// --- Y lệnh gắn với người bệnh ---------------------------------------------
+// Bác sĩ ra y lệnh cho người bệnh, không chọn điều dưỡng: điều dưỡng phụ trách được dò theo
+// người bệnh → giường → buồng (ngoại trú: phòng thực hiện) → phân công ca của khoa.
+router.get(
+  '/procedure-rooms',
+  asyncHandler(async (_req: Request, res: Response) => sendSuccess(res, await orderService.listProcedureRooms()))
+);
+
+router.get(
+  '/patients/:id/orders',
+  validateQuery(orderService.patientOrdersQuerySchema),
+  asyncHandler(async (req: Request, res: Response) =>
+    sendSuccess(
+      res,
+      await orderService.listPatientOrders(paramId(req), orderService.patientOrdersQuerySchema.parse(req.query))
+    )
+  )
+);
+
+router.post(
+  '/orders',
+  validateBody(orderService.createOrdersSchema),
+  asyncHandler(async (req: Request, res: Response) => {
+    const data = await orderService.createOrders(userId(req), req.body);
+    await auditFromRequest(req, {
+      action: req.body.sign ? 'MEDICAL_ORDER_SIGNED' : 'MEDICAL_ORDER_CREATED',
+      entityType: 'MEDICAL_ORDER',
+      entityId: data[0]?.id ?? req.body.patientId,
+      details: { patientId: req.body.patientId, orderCodes: data.map((o) => o.orderCode) }
+    });
+    return sendSuccess(res, data, 201);
+  })
+);
+
+router.post(
+  '/orders/sign',
+  validateBody(orderService.signOrdersSchema),
+  asyncHandler(async (req: Request, res: Response) => {
+    const data = await orderService.signOrders(userId(req), req.body);
+    await auditFromRequest(req, {
+      action: 'MEDICAL_ORDER_SIGNED',
+      entityType: 'MEDICAL_ORDER',
+      entityId: data[0]?.id ?? '',
+      details: { orderCodes: data.map((o) => o.orderCode) }
+    });
+    return sendSuccess(res, data);
+  })
+);
+
+router.post(
+  '/orders/:id/stop',
+  validateBody(orderService.stopOrderSchema),
+  asyncHandler(async (req: Request, res: Response) => {
+    const data = await orderService.stopOrder(userId(req), paramId(req), req.body);
+    await auditFromRequest(req, {
+      action: 'MEDICAL_ORDER_STOPPED',
+      entityType: 'MEDICAL_ORDER',
+      entityId: data.id,
+      details: { orderCode: data.orderCode, reason: req.body.reason }
     });
     return sendSuccess(res, data);
   })

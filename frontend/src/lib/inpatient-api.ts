@@ -1,4 +1,5 @@
 import { apiClient } from './api';
+import type { MedicalOrderDto, MedicalOrderItemInput, ResponsibleNursesDto } from '@/types';
 
 /** Nội trú hằng ngày — `/api/inpatient` */
 export type Shift = 'MORNING' | 'AFTERNOON' | 'NIGHT';
@@ -106,6 +107,10 @@ export interface StayDetail extends StaySummary {
   referrals: Array<{ id: string; referralCode: string; toFacilityName: string; issuedAt: string }>;
   careLevelLabels: Record<string, string>;
   shiftLabels: Record<Shift, string>;
+  /** Y lệnh có cấu trúc của đợt điều trị (đang hiệu lực + 7 ngày gần nhất) */
+  orders: MedicalOrderDto[];
+  /** Điều dưỡng phụ trách người bệnh trong ca hiện tại (theo giường → buồng → phân công) */
+  responsibleNurses: ResponsibleNursesDto;
 }
 
 export interface HandoverItem {
@@ -181,7 +186,8 @@ export const inpatientApi = {
     payload: {
       sheetDate?: string;
       progress: string;
-      orders: string;
+      orders?: string;
+      orderItems?: MedicalOrderItemInput[];
       medications?: TreatmentSheet['medications'];
       careLevel?: number;
       diet?: string | null;
