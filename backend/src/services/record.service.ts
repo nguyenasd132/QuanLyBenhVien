@@ -41,6 +41,7 @@ import {
   SpecialtyResultsData
 } from '../types';
 import { checkPrescriptionAllergies } from '../utils/allergy';
+import { assertWithinShiftLimits, defaultShiftCapacity } from '../utils/shift-limits';
 import { generateHospitalCode } from '../utils/codes';
 import {
   addDays,
@@ -1789,6 +1790,7 @@ export async function upsertSchedule(doctorUserId: string, input: UpsertSchedule
   if (input.date < getTodayDateString()) throw badRequest('Không thể tạo lịch cho ngày đã qua');
   const scheduleDate = toDateOnly(input.date);
   const bounds = getSessionBounds(input.session);
+  assertWithinShiftLimits(input.maxPatients, doctor);
 
   return prisma.$transaction(async (tx) => {
     const active = await countActiveAppointments(tx, doctor.id, scheduleDate, input.session);
@@ -1808,7 +1810,7 @@ export async function upsertSchedule(doctorUserId: string, input: UpsertSchedule
         session: input.session,
         startTime: bounds.startTime,
         endTime: bounds.endTime,
-        maxPatients: input.maxPatients ?? 20,
+        maxPatients: input.maxPatients ?? defaultShiftCapacity(doctor),
         avgMinutesPerPatient: input.avgMinutesPerPatient ?? 12,
         isAvailable: input.isAvailable ?? true,
         notes: emptyToNull(input.notes) ?? null
@@ -1838,6 +1840,7 @@ export async function updateSchedule(
     if (formatDateOnly(schedule.scheduleDate) < getTodayDateString()) {
       throw badRequest('Không thể chỉnh sửa buổi trực đã qua');
     }
+    assertWithinShiftLimits(input.maxPatients, doctor);
 
     const active = await countActiveAppointments(
       tx,

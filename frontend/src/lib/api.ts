@@ -853,6 +853,20 @@ export const directorApi = {
   }) => apiClient.post<DoctorScheduleDto | DoctorScheduleDto[]>('/director/schedules', payload),
   updateSchedule: (id: string, payload: Partial<DoctorScheduleDto>) =>
     apiClient.patch<DoctorScheduleDto>(`/director/schedules/${id}`, payload),
+  /** Đặt giới hạn tối thiểu / tối đa số bệnh nhân mỗi buổi cho 1 bác sĩ (null = không giới hạn). */
+  updateDoctorShiftLimits: (
+    doctorId: string,
+    payload: {
+      minPatientsPerShift: number | null;
+      maxPatientsPerShift: number | null;
+      applyToUpcoming?: boolean;
+    }
+  ) =>
+    apiClient.patch<{
+      doctor: DoctorDto;
+      adjustedCount: number;
+      skipped: { id: string; scheduleDate: string; session: SessionType; bookedCount: number; maxPatients: number }[];
+    }>(`/director/doctors/${doctorId}/shift-limits`, payload),
   getAuditLogs: (params?: { action?: string; entityType?: string; userId?: string; page?: number; limit?: number }) =>
     apiClient.getWithMeta<AuditLogDto[]>('/director/audit-logs', params),
   exportCsvReport: (type: 'appointments' | 'revenue' | 'beds' | 'patients', params?: { from?: string; to?: string }) =>

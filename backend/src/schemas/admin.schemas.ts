@@ -413,6 +413,31 @@ export const updateScheduleSchema = z.object({
   notes: nullableText(500)
 });
 
+/** Giới hạn số bệnh nhân mỗi buổi của 1 bác sĩ. Gửi null để bỏ giới hạn ở đầu đó. */
+const shiftLimitField = z
+  .number()
+  .int('Số bệnh nhân phải là số nguyên')
+  .min(1, 'Tối thiểu 1 bệnh nhân')
+  .max(100, 'Tối đa 100 bệnh nhân')
+  .nullable();
+
+export const updateDoctorShiftLimitsSchema = z
+  .object({
+    minPatientsPerShift: shiftLimitField,
+    maxPatientsPerShift: shiftLimitField,
+    /** Kéo "Số lượt tối đa" của các buổi từ hôm nay trở đi vào khoảng mới. */
+    applyToUpcoming: z.boolean().optional()
+  })
+  .superRefine((v, ctx) => {
+    if (v.minPatientsPerShift != null && v.maxPatientsPerShift != null && v.minPatientsPerShift > v.maxPatientsPerShift) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['minPatientsPerShift'],
+        message: 'Số bệnh nhân tối thiểu không được lớn hơn tối đa'
+      });
+    }
+  });
+
 export type CreateDepartmentInput = z.infer<typeof createDepartmentSchema>;
 export type UpdateDepartmentInput = z.infer<typeof updateDepartmentSchema>;
 export type CreateRoomInput = z.infer<typeof createRoomSchema>;
@@ -429,6 +454,7 @@ export type UpdateServiceInput = z.infer<typeof updateServiceSchema>;
 export type ListServicesQuery = z.infer<typeof listServicesQuerySchema>;
 export type ListStaffQuery = z.infer<typeof listStaffQuerySchema>;
 export type ListSchedulesQuery = z.infer<typeof listSchedulesQuerySchema>;
+export type UpdateDoctorShiftLimitsInput = z.infer<typeof updateDoctorShiftLimitsSchema>;
 export type DashboardQuery = z.infer<typeof dashboardQuerySchema>;
 export type ListAppointmentsQuery = z.infer<typeof listAppointmentsQuerySchema>;
 export type ListPatientsQuery = z.infer<typeof listPatientsQuerySchema>;

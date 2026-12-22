@@ -17,6 +17,7 @@ import {
   idParamSchema,
   listSchedulesQuerySchema,
   listStaffQuerySchema,
+  updateDoctorShiftLimitsSchema,
   updateScheduleSchema
 } from '../schemas/admin.schemas';
 import * as adminService from '../services/admin.service';
@@ -88,6 +89,28 @@ router.get(
   asyncHandler(async (req: Request, res: Response) =>
     sendSuccess(res, await adminService.listDoctors(req.query as never))
   )
+);
+
+/* Giới hạn số bệnh nhân mỗi buổi khám của từng bác sĩ */
+router.patch(
+  '/doctors/:id/shift-limits',
+  requirePermission('doctor_schedule:manage'),
+  validateBody(updateDoctorShiftLimitsSchema),
+  asyncHandler(async (req: Request, res: Response) => {
+    const id = getId(req);
+    const result = await adminService.updateDoctorShiftLimits(id, req.body);
+    await auditFromRequest(req, {
+      action: 'DOCTOR_SHIFT_LIMITS_UPDATED',
+      entityType: 'DOCTOR',
+      entityId: id,
+      details: {
+        input: redactAuditInput(req.body),
+        adjustedCount: result.adjustedCount,
+        skippedCount: result.skipped.length
+      }
+    });
+    return sendSuccess(res, result);
+  })
 );
 
 /* Lịch làm việc bác sĩ: xem và điều chỉnh khi cần */

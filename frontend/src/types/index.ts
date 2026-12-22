@@ -437,6 +437,9 @@ export interface DoctorDto {
   consultationFee: number;
   isOnDuty: boolean;
   isActive: boolean;
+  /** Giới hạn số bệnh nhân mỗi buổi khám do Giám đốc đặt (null = không giới hạn). */
+  minPatientsPerShift?: number | null;
+  maxPatientsPerShift?: number | null;
   department: {
     id: string;
     code: string;

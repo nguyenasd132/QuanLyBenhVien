@@ -312,6 +312,10 @@ model Doctor {
   yearsOfExperience Int      @default(5) @map("years_of_experience")
   consultationFee   Int      @default(150000) @map("consultation_fee")
   isOnDuty          Boolean  @default(true) @map("is_on_duty")
+  /// Giới hạn số bệnh nhân mỗi buổi khám do Giám đốc đặt (null = không giới hạn).
+  /// "Số lượt tối đa" của từng buổi trong lịch trực phải nằm trong khoảng này.
+  minPatientsPerShift Int? @map("min_patients_per_shift")
+  maxPatientsPerShift Int? @map("max_patients_per_shift")
   createdAt         DateTime @default(now()) @map("created_at")
   updatedAt         DateTime @updatedAt @map("updated_at")
 

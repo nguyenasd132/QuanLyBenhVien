@@ -23,6 +23,7 @@ import {
   UpdateBedInput,
   UpdateDepartmentInput,
   UpdateDoctorInput,
+  UpdateDoctorShiftLimitsInput,
   UpdateMedicineInput,
   UpdateNurseInput,
   UpdateRoomInput,
@@ -53,6 +54,12 @@ import {
 } from '../utils/csv';
 import { badRequest, conflict, notFound } from '../utils/errors';
 import { assertPhoneAvailable } from '../utils/phone';
+import {
+  assertWithinShiftLimits,
+  clampToShiftLimits,
+  defaultShiftCapacity,
+  DoctorShiftLimits
+} from '../utils/shift-limits';
 import { PaginationMeta } from '../utils/response';
 import { BCRYPT_SALT_ROUNDS } from '../config/security';
 
@@ -673,6 +680,9 @@ export interface DoctorDto {
   consultationFee: number;
   isOnDuty: boolean;
   isActive: boolean;
+  /** Giới hạn số bệnh nhân mỗi buổi (null = không giới hạn). */
+  minPatientsPerShift: number | null;
+  maxPatientsPerShift: number | null;
   department: { id: string; code: string; name: string };
   room: { id: string; code: string; name: string; floor: string | null } | null;
 }
@@ -701,6 +711,8 @@ function toDoctorDto(d: DoctorRow): DoctorDto {
     consultationFee: d.consultationFee,
     isOnDuty: d.isOnDuty,
     isActive: d.user.isActive,
+    minPatientsPerShift: d.minPatientsPerShift,
+    maxPatientsPerShift: d.maxPatientsPerShift,
     department: d.department,
     room: d.room
   };
@@ -2121,6 +2133,9 @@ export async function createSchedules(input: CreateSchedulesInput): Promise<Sche
   if (!doctor.user.isActive) {
     throw badRequest('Bác sĩ đã ngưng hoạt động', undefined, 'INVALID_STATE');
   }
+  // Số lượt mỗi buổi phải nằm trong giới hạn Giám đốc đặt cho bác sĩ này.
+  assertWithinShiftLimits(input.maxPatients, doctor);
+  const newShiftCapacity = input.maxPatients ?? defaultShiftCapacity(doctor);
 
   const fromStr = (input.date ?? input.fromDate) as string;
   const toStr = (input.date ?? input.toDate) as string;
@@ -2177,7 +2192,7 @@ export async function createSchedules(input: CreateSchedulesInput): Promise<Sche
               session,
               startTime: bounds.startTime,
               endTime: bounds.endTime,
-              ...(input.maxPatients !== undefined ? { maxPatients: input.maxPatients } : {}),
+              maxPatients: newShiftCapacity,
               ...(input.avgMinutesPerPatient !== undefined ? { avgMinutesPerPatient: input.avgMinutesPerPatient } : {}),
               ...(input.isAvailable !== undefined ? { isAvailable: input.isAvailable } : {}),
               notes: input.notes ?? null
@@ -2204,6 +2219,14 @@ export async function updateSchedule(id: string, input: UpdateScheduleInput): Pr
   const existing = await prisma.doctorSchedule.findUnique({ where: { id }, include: SCHEDULE_INCLUDE });
   if (!existing) throw notFound('Không tìm thấy lịch trực');
 
+  if (input.maxPatients !== undefined) {
+    const limits = await prisma.doctor.findUnique({
+      where: { id: existing.doctorId },
+      select: { minPatientsPerShift: true, maxPatientsPerShift: true }
+    });
+    if (limits) assertWithinShiftLimits(input.maxPatients, limits);
+  }
+
   if (input.maxPatients !== undefined && input.maxPatients < existing._count.appointments) {
     throw conflict(
       `Lịch này đã có ${existing._count.appointments} lịch hẹn, không thể đặt tối đa ${input.maxPatients} bệnh nhân`,
@@ -2219,6 +2242,67 @@ export async function updateSchedule(id: string, input: UpdateScheduleInput): Pr
 
   const row = await prisma.doctorSchedule.update({ where: { id }, data, include: SCHEDULE_INCLUDE });
   return toScheduleDto(row);
+}
+
+/* Giới hạn số bệnh nhân mỗi buổi của từng bác sĩ */
+export interface DoctorShiftLimitsResult {
+  doctor: DoctorDto;
+  /** Số buổi sắp tới đã được kéo vào khoảng mới. */
+  adjustedCount: number;
+  /** Các buổi không thể giảm vì đã có nhiều lượt đặt hơn mức tối đa mới. */
+  skipped: { id: string; scheduleDate: string; session: string; bookedCount: number; maxPatients: number }[];
+}
+
+/**
+ * Đặt giới hạn tối thiểu / tối đa số bệnh nhân mỗi buổi cho 1 bác sĩ.
+ * Khi applyToUpcoming = true, "Số lượt tối đa" của các buổi từ hôm nay trở đi được kéo vào khoảng mới;
+ * buổi đã có nhiều lượt đặt hơn mức tối đa mới thì giữ nguyên và trả về trong `skipped`.
+ */
+export async function updateDoctorShiftLimits(
+  id: string,
+  input: UpdateDoctorShiftLimitsInput
+): Promise<DoctorShiftLimitsResult> {
+  const existing = await prisma.doctor.findUnique({ where: { id }, select: { id: true } });
+  if (!existing) throw notFound('Không tìm thấy bác sĩ');
+
+  const limits: DoctorShiftLimits = {
+    minPatientsPerShift: input.minPatientsPerShift,
+    maxPatientsPerShift: input.maxPatientsPerShift
+  };
+
+  return prisma.$transaction(
+    async (tx) => {
+      const row = await tx.doctor.update({ where: { id }, data: limits, include: DOCTOR_INCLUDE });
+
+      let adjustedCount = 0;
+      const skipped: DoctorShiftLimitsResult['skipped'] = [];
+      if (input.applyToUpcoming) {
+        const upcoming = await tx.doctorSchedule.findMany({
+          where: { doctorId: id, scheduleDate: { gte: toDateOnly(getTodayDateString()) } },
+          include: SCHEDULE_INCLUDE
+        });
+        for (const s of upcoming) {
+          const target = clampToShiftLimits(s.maxPatients, limits);
+          if (target === s.maxPatients) continue;
+          if (target < s._count.appointments) {
+            skipped.push({
+              id: s.id,
+              scheduleDate: formatDateOnly(s.scheduleDate),
+              session: s.session,
+              bookedCount: s._count.appointments,
+              maxPatients: s.maxPatients
+            });
+            continue;
+          }
+          await tx.doctorSchedule.update({ where: { id: s.id }, data: { maxPatients: target } });
+          adjustedCount += 1;
+        }
+      }
+
+      return { doctor: toDoctorDto(row), adjustedCount, skipped };
+    },
+    { timeout: 15_000 }
+  );
 }
 
 /* ---------- Nhật ký kiểm toán phân quyền & thao tác nhạy cảm (Audit Logs) ---------- */
