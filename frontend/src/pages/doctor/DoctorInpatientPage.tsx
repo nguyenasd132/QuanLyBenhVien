@@ -15,6 +15,15 @@ import { StayListPanel } from '@/components/inpatient/StayListPanel';
 import { DischargeSummaryView } from '@/components/documents/DischargeSummaryView';
 import { ReferralLetterView } from '@/components/documents/ReferralLetterView';
 import { PrintableDocModal } from '@/components/documents/PrintableDocModal';
+import {
+  OrderItemsEditor,
+  OrderList,
+  ResponsibleNurseNote,
+  orderItemProblem,
+  toOrderInputs,
+  type DraftOrderItem,
+} from '@/components/orders/OrderComponents';
+import type { MedicalOrderDto } from '@/types';
 import { Alert, Badge, Button, Card, EmptyState, Input, Select, Spinner, Tabs, Textarea, useToast } from '@/components/ui';
 
 type MedRow = TreatmentSheet['medications'][number];
@@ -154,7 +163,25 @@ const TreatmentSheetSection: React.FC<{ detail: StayDetail; onUpdated: (d: StayD
   const [careLevel, setCareLevel] = useState<string>(detail.careLevel ? String(detail.careLevel) : '');
   const [diet, setDiet] = useState('');
   const [meds, setMeds] = useState<MedRow[]>([]);
+  const [orderItems, setOrderItems] = useState<DraftOrderItem[]>([]);
   const [saving, setSaving] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const isToday = sheetDate === getTodayISODate();
+  const itemProblems = orderItems.map(orderItemProblem).filter(Boolean);
+  const hasOrders = orders.trim().length >= 2 || orderItems.length > 0 || meds.some((m) => m.medicineName.trim());
+
+  const stopOrder = async (o: MedicalOrderDto, reason: string) => {
+    setBusyId(o.id);
+    try {
+      await doctorApi.stopOrder(o.id, reason);
+      onUpdated(await inpatientApi.getStay(detail.id));
+      toast.success(o.status === 'DRAFT' ? 'Đã hủy y lệnh nháp' : 'Đã ngưng y lệnh, các lần chưa làm đã được hủy');
+    } catch (e) {
+      toast.error('Không ngưng được y lệnh', e instanceof Error ? e.message : undefined);
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   const copyPrevious = () => {
     const prev = detail.treatmentSheets[0];
@@ -172,13 +199,18 @@ const TreatmentSheetSection: React.FC<{ detail: StayDetail; onUpdated: (d: StayD
         sheetDate,
         progress: progress.trim(),
         orders: orders.trim(),
+        orderItems: toOrderInputs(orderItems),
         medications: meds.filter((m) => m.medicineName.trim()),
         careLevel: careLevel ? Number(careLevel) : undefined,
         diet: diet.trim() || null,
       });
       onUpdated(d);
       setProgress('');
-      toast.success('Đã lưu tờ điều trị');
+      setOrderItems([]);
+      toast.success(
+        'Đã lưu tờ điều trị',
+        isToday ? 'Y lệnh thuốc và chăm sóc đã ký, điều dưỡng phụ trách buồng đã được báo' : undefined
+      );
     } catch (e) {
       toast.error('Không lưu được tờ điều trị', e instanceof Error ? e.message : undefined);
     } finally {
@@ -214,10 +246,20 @@ const TreatmentSheetSection: React.FC<{ detail: StayDetail; onUpdated: (d: StayD
             <Input label="Chế độ ăn" value={diet} onChange={(e) => setDiet(e.target.value)} />
           </div>
           <Textarea label="Diễn biến bệnh" value={progress} onChange={(e) => setProgress(e.target.value)} rows={3} />
-          <Textarea label="Y lệnh" value={orders} onChange={(e) => setOrders(e.target.value)} rows={3} />
+          <ResponsibleNurseNote responsible={detail.responsibleNurses ?? null} />
+          <Textarea
+            label="Y lệnh ghi chú thêm (không tạo việc cho điều dưỡng)"
+            value={orders}
+            onChange={(e) => setOrders(e.target.value)}
+            rows={2}
+          />
+          <div className="space-y-2">
+            <p className="text-xs sm:text-sm font-semibold text-slate-800">Y lệnh theo dõi, chăm sóc, thủ thuật</p>
+            <OrderItemsEditor items={orderItems} onChange={setOrderItems} allowMedication={false} />
+          </div>
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <p className="text-xs sm:text-sm font-semibold text-slate-800">Thuốc</p>
+              <p className="text-xs sm:text-sm font-semibold text-slate-800">Thuốc <span className="font-normal text-slate-500">(ghi số lần, ví dụ "2 lần/ngày", để lên lịch dùng thuốc)</span></p>
               <Button
                 size="xs"
                 variant="ghost"
@@ -232,7 +274,7 @@ const TreatmentSheetSection: React.FC<{ detail: StayDetail; onUpdated: (d: StayD
                 {(['medicineName', 'dosage', 'route', 'frequency'] as const).map((k) => (
                   <Input
                     key={k}
-                    placeholder={{ medicineName: 'Tên thuốc', dosage: 'Liều', route: 'Đường', frequency: 'Số lần' }[k]}
+                    placeholder={{ medicineName: 'Tên thuốc', dosage: 'Liều', route: 'Đường', frequency: '2 lần/ngày' }[k]}
                     value={m[k] ?? ''}
                     onChange={(e) => setMeds((rows) => rows.map((r, j) => (j === i ? { ...r, [k]: e.target.value } : r)))}
                   />
@@ -248,13 +290,31 @@ const TreatmentSheetSection: React.FC<{ detail: StayDetail; onUpdated: (d: StayD
               </div>
             ))}
           </div>
-          <div className="flex justify-end">
-            <Button onClick={save} loading={saving} disabled={progress.trim().length < 2 || orders.trim().length < 2}>
+          <div className="flex flex-wrap justify-end gap-2">
+            {!isToday && (
+              <span className="text-xs text-slate-500 self-center mr-auto">
+                Tờ điều trị không phải hôm nay: chỉ lưu hồ sơ, không tạo việc cho điều dưỡng.
+              </span>
+            )}
+            <Button
+              onClick={save}
+              loading={saving}
+              disabled={progress.trim().length < 2 || !hasOrders || itemProblems.length > 0}
+            >
               Lưu tờ điều trị
             </Button>
           </div>
         </Card>
       )}
+      <Card padding="md" className="space-y-2">
+        <h3 className="font-bold text-slate-900">Y lệnh của đợt điều trị</h3>
+        <OrderList
+          orders={detail.orders ?? []}
+          busyId={busyId}
+          onStop={detail.status === 'ACTIVE' ? stopOrder : undefined}
+          emptyText="Chưa có y lệnh có giờ thực hiện. Ghi tờ điều trị hôm nay để tạo y lệnh."
+        />
+      </Card>
       <Card padding="md" className="space-y-2">
         <h3 className="font-bold text-slate-900">Các tờ điều trị</h3>
         {detail.treatmentSheets.length === 0 ? (

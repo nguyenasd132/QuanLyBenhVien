@@ -49,6 +49,7 @@ const ROOM_TYPE_LABELS: Record<RoomType, string> = {
   TRIAGE: 'Phòng phân loại / Sinh hiệu',
   PHARMACY: 'Quầy thuốc',
   LAB: 'Phòng xét nghiệm / CLS',
+  PROCEDURE: 'Phòng thủ thuật / Lưu theo dõi',
 };
 
 export const AdminFacilitiesPage: React.FC = () => {

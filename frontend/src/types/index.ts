@@ -10,7 +10,7 @@ export type AppointmentStatus =
   | 'COMPLETED'
   | 'CANCELLED'
   | 'NO_SHOW';
-export type RoomType = 'EXAMINATION' | 'INPATIENT_WARD' | 'TRIAGE' | 'PHARMACY' | 'LAB';
+export type RoomType = 'EXAMINATION' | 'INPATIENT_WARD' | 'TRIAGE' | 'PHARMACY' | 'LAB' | 'PROCEDURE';
 export type BedStatus = 'AVAILABLE' | 'OCCUPIED' | 'MAINTENANCE';
 export type RecordStatus = 'DRAFT' | 'PUBLISHED';
 export type ServiceCategory = 'CONSULTATION' | 'LAB_TEST' | 'IMAGING' | 'PROCEDURE';
@@ -271,26 +271,200 @@ export interface ClsOrderTicketDto {
   metrics: LabMetricItem[];
 }
 
-export interface NursingOrderTicketDto {
-  recordId: string;
-  recordCode: string;
-  appointmentId: string;
-  appointmentCode: string;
-  appointmentDate: string;
-  appointmentStatus: string;
-  clinicalStage: string | null;
+// ---------------------------------------------------------------------------
+// Y lệnh gắn với người bệnh (bảng y_lenh) & phân công buồng theo ca
+// Bác sĩ không chọn điều dưỡng: người thực hiện được dò theo người bệnh → giường → buồng → phân công ca.
+// ---------------------------------------------------------------------------
+export type MedicalOrderType = 'MEDICATION' | 'PROCEDURE' | 'MONITORING' | 'CARE' | 'DIET';
+export type MedicalOrderStatus = 'DRAFT' | 'ACTIVE' | 'STOPPED' | 'COMPLETED' | 'CANCELLED';
+export type AdministrationStatus = 'DUE' | 'DONE' | 'NOT_DONE' | 'CANCELLED';
+export type NurseShiftCode = 'MORNING' | 'AFTERNOON' | 'NIGHT';
+export type FiveRight = 'patient' | 'drug' | 'dose' | 'route' | 'time';
+
+export interface OrderAdministrationDto {
+  id: string;
+  orderId: string;
+  scheduledAt: string;
+  status: AdministrationStatus;
+  performedAt: string | null;
+  performedByName: string | null;
+  rightsCheck: Record<FiveRight, boolean> | null;
+  vitals: Partial<VitalsData> | null;
+  notes: string | null;
+  notDoneReason: string | null;
+  roomName: string | null;
+  bedNumber: string | null;
+}
+
+export interface MedicalOrderDto {
+  id: string;
+  orderCode: string;
+  patientId: string;
+  stayId: string | null;
+  medicalRecordId: string | null;
+  treatmentSheetId: string | null;
+  departmentId: string;
+  departmentName: string;
+  executionRoom: { id: string; code: string; name: string } | null;
+  orderType: MedicalOrderType;
+  title: string;
+  medicineId: string | null;
+  medicationName: string | null;
+  strength: string | null;
+  dose: string | null;
+  route: string | null;
+  timesPerDay: number | null;
+  scheduleTimes: string[];
+  startDate: string;
+  durationDays: number;
+  isStat: boolean;
+  monitoringMinutes: number | null;
+  instructions: string | null;
+  status: MedicalOrderStatus;
+  orderedByDoctorId: string;
+  orderedByDoctorName: string;
+  signedAt: string | null;
+  stoppedAt: string | null;
+  stopReason: string | null;
+  createdAt: string;
+  progress: { total: number; done: number; notDone: number; due: number };
+  administrations: OrderAdministrationDto[];
+}
+
+/** Một dòng y lệnh bác sĩ nhập (gửi lên API) */
+export interface MedicalOrderItemInput {
+  orderType: MedicalOrderType;
+  title?: string | null;
+  medicineId?: string | null;
+  medicationName?: string | null;
+  strength?: string | null;
+  dose?: string | null;
+  route?: string | null;
+  timesPerDay?: number | null;
+  scheduleTimes?: string[];
+  startDate?: string;
+  durationDays?: number;
+  isStat?: boolean;
+  monitoringMinutes?: number | null;
+  instructions?: string | null;
+}
+
+export interface PatientLocationDto {
+  roomId: string;
+  roomName: string;
+  roomCode: string;
+  bedNumber: string | null;
+  departmentId: string;
+}
+
+export interface ResponsibleNursesDto {
+  location: PatientLocationDto | null;
+  shift: NurseShiftCode;
+  shiftLabel: string;
+  /** false = buồng chưa được phân công trong ca, y lệnh báo cả khoa */
+  assigned: boolean;
+  nurses: string[];
+}
+
+export interface PatientOrdersDto {
+  patient: { id: string; patientCode: string; fullName: string };
+  responsible: ResponsibleNursesDto | null;
+  orders: MedicalOrderDto[];
+}
+
+export interface ProcedureRoomDto {
+  id: string;
+  code: string;
+  name: string;
+  floor: string | null;
+  departmentId: string;
+  departmentName: string;
+}
+
+export interface WorklistItemDto extends OrderAdministrationDto {
+  overdue: boolean;
+  order: {
+    id: string;
+    orderCode: string;
+    orderType: MedicalOrderType;
+    title: string;
+    medicationName: string | null;
+    strength: string | null;
+    dose: string | null;
+    route: string | null;
+    instructions: string | null;
+    monitoringMinutes: number | null;
+    isStat: boolean;
+    status: MedicalOrderStatus;
+    stopReason: string | null;
+    orderedByDoctorName: string;
+    medicalRecordId: string | null;
+    stayCode: string | null;
+  };
+}
+
+export interface WorklistPatientDto {
   patientId: string;
   patientCode: string;
   patientName: string;
-  patientPhone: string | null;
-  doctorName: string;
+  gender: string | null;
+  dateOfBirth: string | null;
+  bedNumber: string | null;
+  careLevel: number | null;
+  allergies: AllergyItem[];
+  items: WorklistItemDto[];
+}
+
+export interface WorklistRoomDto {
+  roomId: string | null;
+  roomCode: string | null;
+  roomName: string;
+  /** Buồng điều dưỡng đang đăng nhập được phân công trong ca */
+  mine: boolean;
+  /** Buồng đã có người được phân công trong ca */
+  assigned: boolean;
+  patients: WorklistPatientDto[];
+}
+
+export interface WorklistDto {
+  nurse: { id: string; fullName: string; departmentId: string; departmentName: string; isHeadNurse: boolean };
+  shiftDate: string;
+  shift: NurseShiftCode;
+  shiftLabel: string;
+  isCurrentShift: boolean;
+  scope: 'mine' | 'department';
+  myRooms: Array<{ id: string; code: string; name: string }>;
+  counts: { due: number; overdue: number; done: number; notDone: number };
+  rooms: WorklistRoomDto[];
+}
+
+export interface ShiftAssignmentDto {
+  departmentId: string;
   departmentName: string;
-  diagnosis: string;
-  initialVitals: VitalsData | null;
-  vitalsHistory: VitalsHistoryEntry[];
-  nursingOrders: NursingOrderItem[];
-  invoicePaidCount: number;
-  invoiceTotalCount: number;
+  shiftDate: string;
+  shift: NurseShiftCode;
+  shiftLabel: string;
+  canEdit: boolean;
+  rooms: Array<{
+    id: string;
+    code: string;
+    name: string;
+    roomType: RoomType;
+    floor: string | null;
+    occupiedBeds: number;
+    careLevel1: number;
+    nurseIds: string[];
+  }>;
+  nurses: Array<{
+    id: string;
+    nurseCode: string;
+    fullName: string;
+    position: 'STAFF' | 'HEAD';
+    roomCount: number;
+    patientCount: number;
+    careLevel1Count: number;
+  }>;
+  unassignedRooms: number;
 }
 
 export interface MedicationReminderSlot {
@@ -463,6 +637,8 @@ export interface NurseDto {
   email: string;
   phone: string | null;
   shift: string | null;
+  /** STAFF = điều dưỡng, HEAD = điều dưỡng trưởng khoa */
+  position: 'STAFF' | 'HEAD';
   isActive: boolean;
   department: {
     id: string;

@@ -20,6 +20,7 @@ import {
 } from '../schemas/nurse.schema';
 import * as bedService from '../services/bed.service';
 import * as clinicalWorkflowService from '../services/clinical-workflow.service';
+import * as orderService from '../services/medical-order.service';
 import * as paymentService from '../services/payment.service';
 import * as receptionService from '../services/reception.service';
 import { badRequest } from '../utils/errors';
@@ -351,26 +352,77 @@ router.patch(
     return sendSuccess(res, data, 200);
   })
 );
+// ---------------------------------------------------------------------------
+// Bảng thực hiện y lệnh & phân công ca — services/medical-order.service.ts
+// Y lệnh gắn với người bệnh; "của tôi" = các buồng điều dưỡng trưởng phân công cho mình trong ca.
+// ---------------------------------------------------------------------------
 router.get(
-  '/nursing-orders',
-  validateQuery(clinicalWorkflowService.listNursingOrdersQuerySchema),
+  '/worklist',
+  validateQuery(orderService.worklistQuerySchema),
+  asyncHandler(async (req: Request, res: Response) =>
+    sendSuccess(res, await orderService.getWorklist(req.user!.userId, orderService.worklistQuerySchema.parse(req.query)))
+  )
+);
+router.post(
+  '/administrations/:id/perform',
+  validateBody(orderService.performSchema),
   asyncHandler(async (req: Request, res: Response) => {
-    const data = await clinicalWorkflowService.listNursingOrders(
-      req.query as z.infer<typeof clinicalWorkflowService.listNursingOrdersQuerySchema>
-    );
-    return sendSuccess(res, data, 200);
+    const id = z.string().uuid('Mã không hợp lệ').parse(req.params.id);
+    return sendSuccess(res, await orderService.performAdministration(req.user!.userId, id, req.body));
   })
 );
 router.post(
-  '/nursing-orders/:recordId/execute',
-  validateBody(clinicalWorkflowService.executeNursingOrderSchema),
+  '/administrations/:id/not-done',
+  validateBody(orderService.notDoneSchema),
   asyncHandler(async (req: Request, res: Response) => {
-    const data = await clinicalWorkflowService.executeNursingOrder(
-      req.user!.userId,
-      req.params.recordId,
-      req.body
-    );
-    return sendSuccess(res, data, 200);
+    const id = z.string().uuid('Mã không hợp lệ').parse(req.params.id);
+    return sendSuccess(res, await orderService.markNotDone(req.user!.userId, id, req.body));
+  })
+);
+router.get(
+  '/patients/:id/orders',
+  validateQuery(orderService.patientOrdersQuerySchema),
+  asyncHandler(async (req: Request, res: Response) => {
+    const id = z.string().uuid('Mã không hợp lệ').parse(req.params.id);
+    return sendSuccess(res, await orderService.listPatientOrders(id, orderService.patientOrdersQuerySchema.parse(req.query)));
+  })
+);
+router.get(
+  '/shift-assignments',
+  validateQuery(orderService.assignmentQuerySchema),
+  asyncHandler(async (req: Request, res: Response) =>
+    sendSuccess(
+      res,
+      await orderService.getShiftAssignments(req.user!.userId, orderService.assignmentQuerySchema.parse(req.query))
+    )
+  )
+);
+router.put(
+  '/shift-assignments',
+  validateBody(orderService.saveAssignmentsSchema),
+  asyncHandler(async (req: Request, res: Response) => {
+    const data = await orderService.saveShiftAssignments(req.user!.userId, req.body);
+    await auditFromRequest(req, {
+      action: 'NURSE_SHIFT_ASSIGNED',
+      entityType: 'DEPARTMENT',
+      entityId: data.departmentId,
+      details: { date: data.shiftDate, shift: data.shift, rooms: req.body.assignments.length }
+    });
+    return sendSuccess(res, data);
+  })
+);
+router.post(
+  '/shift-assignments/copy',
+  validateBody(orderService.copyAssignmentsSchema),
+  asyncHandler(async (req: Request, res: Response) => {
+    const data = await orderService.copyPreviousShift(req.user!.userId, req.body);
+    await auditFromRequest(req, {
+      action: 'NURSE_SHIFT_ASSIGNED',
+      entityType: 'DEPARTMENT',
+      entityId: data.departmentId,
+      details: { date: data.shiftDate, shift: data.shift, copiedFromPreviousShift: true }
+    });
+    return sendSuccess(res, data);
   })
 );
 

@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
-import { BedDouble, ClipboardCheck, ClipboardList, HeartPulse, Lock, Pill, ShieldCheck } from 'lucide-react';
+import { BedDouble, CalendarClock, ClipboardCheck, ClipboardList, HeartPulse, Lock, Pill, ShieldCheck } from 'lucide-react';
 import { AppShell, type NavItem, type QuickSearchProvider } from '@/components/layout';
 import { nurseApi } from '@/lib/api';
 import { useAuth } from '@/contexts/AuthContext';
@@ -12,6 +12,7 @@ import { NurseBedsPage } from './NurseBedsPage';
 import { NurseOrdersPage } from './NurseOrdersPage';
 import { NurseBhytPage } from './NurseBhytPage';
 import { NurseCarePage } from './NurseCarePage';
+import { NurseShiftPage } from './NurseShiftPage';
 
 const NoNurseModulesView: React.FC<{ roleLabel: string }> = ({ roleLabel }) => (
   <div className="max-w-lg mx-auto py-12">
@@ -66,6 +67,12 @@ export const NurseRoutes: React.FC = () => {
         label: 'Y lệnh cần thực hiện',
         shortLabel: 'Y lệnh',
         icon: <ClipboardList className="h-5 w-5" />,
+      });
+      items.push({
+        to: '/nurse/shifts',
+        label: 'Phân công buồng theo ca',
+        shortLabel: 'Phân công',
+        icon: <CalendarClock className="h-5 w-5" />,
       });
     }
     if (canPharmacy) {
@@ -162,6 +169,7 @@ export const NurseRoutes: React.FC = () => {
           />
           {canReception && <Route path="bhyt" element={<NurseBhytPage />} />}
           {canOrders && <Route path="orders" element={<NurseOrdersPage />} />}
+          {canOrders && <Route path="shifts" element={<NurseShiftPage />} />}
           {(canOrders || canBeds) && <Route path="care" element={<NurseCarePage />} />}
           {canPharmacy && <Route path="pharmacy" element={<NursePharmacyPage />} />}
           {canBeds && <Route path="beds" element={<NurseBedsPage />} />}

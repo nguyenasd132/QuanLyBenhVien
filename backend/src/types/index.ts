@@ -10,7 +10,7 @@ export type AppointmentStatus =
   | 'COMPLETED'
   | 'CANCELLED'
   | 'NO_SHOW';
-export type RoomType = 'EXAMINATION' | 'INPATIENT_WARD' | 'TRIAGE' | 'PHARMACY' | 'LAB';
+export type RoomType = 'EXAMINATION' | 'INPATIENT_WARD' | 'TRIAGE' | 'PHARMACY' | 'LAB' | 'PROCEDURE';
 export type BedStatus = 'AVAILABLE' | 'OCCUPIED' | 'MAINTENANCE';
 export type RecordStatus = 'DRAFT' | 'PUBLISHED';
 export type ServiceCategory = 'CONSULTATION' | 'LAB_TEST' | 'IMAGING' | 'PROCEDURE';

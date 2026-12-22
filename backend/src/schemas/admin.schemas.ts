@@ -26,7 +26,7 @@ const boolQuery = z.preprocess(
   z.boolean().optional()
 );
 
-export const ROOM_TYPES = ['EXAMINATION', 'INPATIENT_WARD', 'TRIAGE', 'PHARMACY', 'LAB'] as const;
+export const ROOM_TYPES = ['EXAMINATION', 'INPATIENT_WARD', 'TRIAGE', 'PHARMACY', 'LAB', 'PROCEDURE'] as const;
 export const BED_STATUSES = ['AVAILABLE', 'OCCUPIED', 'MAINTENANCE'] as const;
 export const SERVICE_CATEGORIES = ['CONSULTATION', 'LAB_TEST', 'IMAGING', 'PROCEDURE'] as const;
 
@@ -349,7 +349,9 @@ export const createNurseSchema = z.object({
   phone: phoneField,
   nurseCode: codeField,
   departmentId: uuidField,
-  shift: nullableText(100)
+  shift: nullableText(100),
+  /** STAFF = điều dưỡng, HEAD = điều dưỡng trưởng khoa (được phân công buồng theo ca) */
+  position: z.enum(['STAFF', 'HEAD']).optional()
 });
 
 export const updateNurseSchema = z.object({
@@ -359,6 +361,7 @@ export const updateNurseSchema = z.object({
   nurseCode: codeField.optional(),
   departmentId: uuidField.optional(),
   shift: nullableText(100),
+  position: z.enum(['STAFF', 'HEAD']).optional(),
   isActive: z.boolean().optional()
 });
 

@@ -46,7 +46,15 @@ import type {
   NurseBedsResponseDto,
   NurseDto,
   PacsClusterStatusDto,
-  NursingOrderTicketDto,
+  FiveRight,
+  MedicalOrderDto,
+  MedicalOrderItemInput,
+  NurseShiftCode,
+  OrderAdministrationDto,
+  PatientOrdersDto,
+  ProcedureRoomDto,
+  ShiftAssignmentDto,
+  WorklistDto,
   NursingProcedureDto,
   PaginationMeta,
   PatientSummaryDto,
@@ -422,6 +430,21 @@ export interface SaveRecordResponse {
 }
 
 export const doctorApi = {
+  // Y lệnh gắn với người bệnh (không chọn điều dưỡng)
+  getProcedureRooms: () => apiClient.get<ProcedureRoomDto[]>('/doctor/procedure-rooms'),
+  getPatientOrders: (patientId: string, params?: { date?: string }) =>
+    apiClient.get<PatientOrdersDto>(`/doctor/patients/${patientId}/orders`, params),
+  createOrders: (payload: {
+    patientId: string;
+    stayId?: string;
+    medicalRecordId?: string;
+    executionRoomId?: string;
+    sign?: boolean;
+    items: MedicalOrderItemInput[];
+  }) => apiClient.post<MedicalOrderDto[]>('/doctor/orders', payload),
+  signOrders: (orderIds: string[]) => apiClient.post<MedicalOrderDto[]>('/doctor/orders/sign', { orderIds }),
+  stopOrder: (id: string, reason: string) =>
+    apiClient.post<MedicalOrderDto>(`/doctor/orders/${id}/stop`, { reason }),
   getInpatientDepartments: () =>
     apiClient.get<DepartmentBedStatsDto[]>('/doctor/inpatient-departments'),
   getQueue: (params?: { date?: string; session?: SessionType }) =>
@@ -617,18 +640,34 @@ export const nurseApi = {
       `/nurse/cls/orders/${recordId}/${encodeURIComponent(orderKey)}/result`,
       payload
     ),
-  getNursingOrders: (params?: { status?: 'ALL' | 'PENDING' | 'COMPLETED'; search?: string }) =>
-    apiClient.get<NursingOrderTicketDto[]>('/nurse/nursing-orders', params),
-  executeNursingOrder: (
-    recordId: string,
-    payload: {
-      orderId?: string;
-      followUpTemperature?: number;
-      followUpVitals?: Partial<VitalsData>;
-      executionNotes?: string;
-      completeVisit?: boolean;
-    }
-  ) => apiClient.post<NursingOrderTicketDto>(`/nurse/nursing-orders/${recordId}/execute`, payload),
+  // Bảng thực hiện y lệnh: "mine" = các buồng được phân công trong ca, "department" = cả khoa
+  getWorklist: (params?: { scope?: 'mine' | 'department'; date?: string; shift?: NurseShiftCode; search?: string }) =>
+    apiClient.get<WorklistDto>('/nurse/worklist', params),
+  performAdministration: (
+    id: string,
+    payload: { rightsChecked: FiveRight[]; vitals?: Partial<VitalsData>; notes?: string }
+  ) =>
+    apiClient.post<{ administration: OrderAdministrationDto; visitCompleted: boolean }>(
+      `/nurse/administrations/${id}/perform`,
+      payload
+    ),
+  markAdministrationNotDone: (id: string, reason: string) =>
+    apiClient.post<{ administration: OrderAdministrationDto; visitCompleted: boolean }>(
+      `/nurse/administrations/${id}/not-done`,
+      { reason }
+    ),
+  getPatientOrders: (patientId: string, params?: { date?: string }) =>
+    apiClient.get<PatientOrdersDto>(`/nurse/patients/${patientId}/orders`, params),
+  // Phân công buồng theo ca (điều dưỡng trưởng sửa, điều dưỡng xem)
+  getShiftAssignments: (params?: { date?: string; shift?: NurseShiftCode; departmentId?: string }) =>
+    apiClient.get<ShiftAssignmentDto>('/nurse/shift-assignments', params),
+  saveShiftAssignments: (payload: {
+    date: string;
+    shift: NurseShiftCode;
+    assignments: Array<{ roomId: string; nurseIds: string[] }>;
+  }) => apiClient.put<ShiftAssignmentDto>('/nurse/shift-assignments', payload),
+  copyPreviousShift: (payload: { date: string; shift: NurseShiftCode }) =>
+    apiClient.post<ShiftAssignmentDto>('/nurse/shift-assignments/copy', payload),
   getPrescriptions: (params?: { status?: PrescriptionStatus; search?: string }) =>
     apiClient.get<PrescriptionDto[]>('/nurse/prescriptions', params),
   dispensePrescription: (id: string) =>
@@ -775,6 +814,7 @@ export const adminApi = {
     nurseCode: string;
     departmentId: string;
     shift?: string;
+    position?: 'STAFF' | 'HEAD';
   }) => apiClient.post<NurseDto>('/admin/nurses', payload),
   updateNurse: (id: string, payload: Record<string, unknown>) =>
     apiClient.patch<NurseDto>(`/admin/nurses/${id}`, payload),

@@ -7,21 +7,17 @@ import {
   CalendarPlus,
   CheckCircle2,
   ClipboardList,
-  Clock,
   FileCheck2,
   FileText,
   FlaskConical,
   HardDrive,
   Layers,
   Pill,
-  Plus,
   RefreshCw,
-  Save,
   ScanLine,
   Search,
   Server,
   Stethoscope,
-  Trash2,
   Users,
 } from 'lucide-react';
 import { doctorApi, imagingApi, publicApi } from '@/lib/api';
@@ -38,6 +34,7 @@ import {
   MODALITY_META,
 } from '@/components/imaging/DicomPacsViewerModal';
 import { ClinicalReportFormModal } from '@/components/imaging/ClinicalReportFormModal';
+import { PatientOrdersModal } from '@/components/orders/PatientOrdersModal';
 import {
   Badge,
   Button,
@@ -57,7 +54,6 @@ import type {
   AppointmentDto,
   ImagingStudyDto,
   MedicalRecordDto,
-  NursingOrderItem,
   PatientSummaryDto,
   ScheduleAvailabilityDto,
   SessionType,
@@ -91,20 +87,8 @@ export const DoctorPatientsPage: React.FC = () => {
     studies: ImagingStudyDto[];
   } | null>(null);
 
-  // Nursing Orders modal (for IN_TREATMENT patients)
-  const [nursingModal, setNursingModal] = useState<{
-    loading: boolean;
-    saving: boolean;
-    patientName: string;
-    patientCode: string;
-    appointmentId: string | null;
-    defaultDiagnosis: string;
-    record: MedicalRecordDto | null;
-    orders: NursingOrderItem[];
-    newTitle: string;
-    newMinutes: number;
-    newInstructions: string;
-  } | null>(null);
+  // Y lệnh cho người bệnh đang điều trị
+  const [ordersTarget, setOrdersTarget] = useState<MyPatientCase | null>(null);
 
   // Follow-up Appointment modal (for COMPLETED patients)
   const [followUpTarget, setFollowUpTarget] = useState<MyPatientCase | null>(null);
@@ -226,86 +210,6 @@ export const DoctorPatientsPage: React.FC = () => {
           }
         : null
     );
-  };
-
-  const handleOpenNursingOrders = async (item: MyPatientCase) => {
-    setNursingModal({
-      loading: true,
-      saving: false,
-      patientName: item.patientName,
-      patientCode: item.patientCode,
-      appointmentId: item.appointmentId,
-      defaultDiagnosis: stripHtmlPlain(item.diagnosis) || 'Đang theo dõi điều trị',
-      record: null,
-      orders: [],
-      newTitle: '',
-      newMinutes: 30,
-      newInstructions: '',
-    });
-    try {
-      if (!item.recordId) {
-        setNursingModal((prev) => (prev ? { ...prev, loading: false } : null));
-        return;
-      }
-      const res = await doctorApi.getPatientHistory(item.patientId);
-      const recs = res.records || res.medicalRecords || [];
-      const targetRec = recs.find((r) => r.id === item.recordId) || recs[0] || null;
-      setNursingModal((prev) =>
-        prev
-          ? {
-              ...prev,
-              loading: false,
-              record: targetRec,
-              orders: targetRec?.specialtyResults?.nursingOrders || [],
-            }
-          : null
-      );
-    } catch (err) {
-      toast.error(
-        'Không thể tải y lệnh điều dưỡng',
-        err instanceof Error ? err.message : 'Vui lòng thử lại'
-      );
-      setNursingModal(null);
-    }
-  };
-
-  const handleSaveNursingOrders = async () => {
-    if (!nursingModal) return;
-    setNursingModal((prev) => (prev ? { ...prev, saving: true } : null));
-    try {
-      if (nursingModal.record) {
-        const rec = nursingModal.record;
-        await doctorApi.updateRecord(rec.id, {
-          diagnosis: stripHtmlPlain(rec.diagnosis) || 'Theo dõi điều trị',
-          specialtyResults: {
-            ...(rec.specialtyResults || {}),
-            nursingOrders: nursingModal.orders,
-          },
-        });
-      } else if (nursingModal.appointmentId) {
-        await doctorApi.createRecord({
-          appointmentId: nursingModal.appointmentId,
-          diagnosis: nursingModal.defaultDiagnosis || 'Đang theo dõi điều trị',
-          specialtyResults: {
-            nursingOrders: nursingModal.orders,
-          },
-          publish: false,
-        });
-      } else {
-        toast.error('Không tìm thấy lượt khám để lưu y lệnh');
-        setNursingModal((prev) => (prev ? { ...prev, saving: false } : null));
-        return;
-      }
-      toast.success('Đã lưu y lệnh điều dưỡng theo dõi tại chỗ');
-      setNursingModal(null);
-      await loadData();
-    } catch (err) {
-      toast.error(
-        'Không thể lưu y lệnh điều dưỡng',
-        err instanceof Error ? err.message : 'Hồ sơ đã công bố không thể chỉnh sửa hoặc đã có lỗi.'
-      );
-      setNursingModal((prev) => (prev ? { ...prev, saving: false } : null));
-    }
   };
 
   const handleBookFollowUp = async (e: React.FormEvent) => {
@@ -630,9 +534,9 @@ export const DoctorPatientsPage: React.FC = () => {
                               type="button"
                               variant="secondary"
                               size="sm"
-                              onClick={() => void handleOpenNursingOrders(item)}
+                              onClick={() => setOrdersTarget(item)}
                             >
-                              <ClipboardList className="h-3.5 w-3.5 mr-1" /> Y lệnh ĐD
+                              <ClipboardList className="h-3.5 w-3.5 mr-1" /> Y lệnh
                             </Button>
                           )}
                           {item.careStage === 'COMPLETED' && (
@@ -1082,232 +986,28 @@ export const DoctorPatientsPage: React.FC = () => {
         )}
       </Modal>
 
-      {/* Nursing Orders Management Modal (Y lệnh Điều dưỡng theo dõi tại chỗ) */}
-      <Modal
-        open={Boolean(nursingModal)}
-        onClose={() => setNursingModal(null)}
-        title={
-          nursingModal
-            ? `Y lệnh Điều dưỡng theo dõi — ${nursingModal.patientName}`
-            : 'Y lệnh Điều dưỡng theo dõi'
-        }
-        description={
-          nursingModal
-            ? `Mã BN: ${nursingModal.patientCode}${nursingModal.record ? ` • Mã HS: ${nursingModal.record.recordCode}` : ''}`
-            : undefined
-        }
-        size="lg"
-      >
-        {nursingModal?.loading ? (
-          <div className="py-10 flex items-center justify-center">
-            <Spinner />
-          </div>
-        ) : nursingModal ? (
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-bold text-slate-700 inline-flex items-center gap-1.5">
-                <Clock className="h-4 w-4 text-[#1D5BB8]" />
-                Danh sách y lệnh ({nursingModal.orders.length})
-              </span>
-              {nursingModal.record?.status !== 'PUBLISHED' && (
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="secondary"
-                  onClick={() => {
-                    if (
-                      nursingModal.orders.some((o) =>
-                        o.title.toLowerCase().includes('hạ sốt')
-                      )
-                    ) {
-                      toast.info('Y lệnh hạ sốt theo dõi tại chỗ đã có sẵn');
-                      return;
-                    }
-                    setNursingModal((prev) =>
-                      prev
-                        ? {
-                            ...prev,
-                            orders: [
-                              ...prev.orders,
-                              {
-                                id: `YL-${Date.now()}`,
-                                title: 'Uống 1 liều hạ sốt & Theo dõi tại chỗ 30 phút',
-                                medicationName: 'Paracetamol 500mg',
-                                dosage: '1 viên uống tại chỗ',
-                                monitoringMinutes: 30,
-                                instructions:
-                                  'Cho bệnh nhân uống nước ấm, đo lại thân nhiệt sau 30 phút trước khi bàn giao.',
-                                status: 'PENDING',
-                              },
-                            ],
-                          }
-                        : null
-                    );
-                  }}
-                >
-                  + Y lệnh hạ sốt theo dõi tại chỗ 30 phút
-                </Button>
-              )}
-            </div>
-
-            {nursingModal.orders.length === 0 ? (
-              <div className="p-4 rounded-xl border border-dashed border-slate-300 text-center text-xs text-slate-500">
-                Chưa có y lệnh điều dưỡng nào cho hồ sơ này.
-              </div>
-            ) : (
-              <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
-                {nursingModal.orders.map((ord, idx) => (
-                  <div
-                    key={ord.id}
-                    className="p-3 rounded-xl bg-amber-50/70 border border-amber-300 flex items-start justify-between gap-2 text-xs"
-                  >
-                    <div className="space-y-0.5">
-                      <p className="font-bold text-slate-900">
-                        {ord.title}{' '}
-                        {ord.monitoringMinutes ? (
-                          <span className="text-[#15458E]">({ord.monitoringMinutes} phút)</span>
-                        ) : null}
-                      </p>
-                      {ord.medicationName && (
-                        <p className="text-slate-700">
-                          Thuốc: <strong>{ord.medicationName}</strong>{' '}
-                          {ord.dosage ? `— ${ord.dosage}` : ''}
-                        </p>
-                      )}
-                      {ord.instructions && <p className="text-slate-600">{ord.instructions}</p>}
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <Badge
-                        variant={ord.status === 'COMPLETED' ? 'emerald' : 'amber'}
-                        size="sm"
-                      >
-                        {ord.status === 'COMPLETED' ? 'Đã thực hiện' : 'Chờ ĐD'}
-                      </Badge>
-                      {nursingModal.record?.status !== 'PUBLISHED' && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setNursingModal((prev) =>
-                              prev
-                                ? {
-                                    ...prev,
-                                    orders: prev.orders.filter((_, i) => i !== idx),
-                                  }
-                                : null
-                            )
-                          }
-                          className="p-1 rounded text-rose-600 hover:bg-rose-100"
-                          title="Xóa y lệnh"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {nursingModal.record?.status !== 'PUBLISHED' ? (
-              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
-                <p className="text-xs font-bold text-slate-800">Thêm y lệnh điều dưỡng mới</p>
-                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-                  <div className="sm:col-span-9">
-                    <Input
-                      placeholder="VD: Chườm ấm, truyền dịch, theo dõi huyết áp..."
-                      value={nursingModal.newTitle}
-                      onChange={(e) =>
-                        setNursingModal((prev) =>
-                          prev ? { ...prev, newTitle: e.target.value } : null
-                        )
-                      }
-                    />
-                  </div>
-                  <div className="sm:col-span-3">
-                    <Input
-                      type="number"
-                      min={5}
-                      value={nursingModal.newMinutes}
-                      onChange={(e) =>
-                        setNursingModal((prev) =>
-                          prev
-                            ? { ...prev, newMinutes: Math.max(5, Number(e.target.value) || 30) }
-                            : null
-                        )
-                      }
-                      placeholder="Phút"
-                    />
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Input
-                    placeholder="Hướng dẫn chi tiết cho điều dưỡng (tùy chọn)..."
-                    value={nursingModal.newInstructions}
-                    onChange={(e) =>
-                      setNursingModal((prev) =>
-                        prev ? { ...prev, newInstructions: e.target.value } : null
-                      )
-                    }
-                    className="flex-1"
-                  />
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={!nursingModal.newTitle.trim()}
-                    leftIcon={<Plus className="h-3.5 w-3.5" />}
-                    onClick={() => {
-                      if (!nursingModal.newTitle.trim()) return;
-                      setNursingModal((prev) =>
-                        prev
-                          ? {
-                              ...prev,
-                              orders: [
-                                ...prev.orders,
-                                {
-                                  id: `YL-${Date.now()}`,
-                                  title: prev.newTitle.trim(),
-                                  monitoringMinutes: prev.newMinutes,
-                                  instructions: prev.newInstructions.trim() || undefined,
-                                  status: 'PENDING',
-                                },
-                              ],
-                              newTitle: '',
-                              newInstructions: '',
-                            }
-                          : null
-                      );
-                    }}
-                  >
-                    Thêm
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              <p className="text-xs text-slate-500 italic">
-                Hồ sơ đã công bố — chỉ xem danh sách y lệnh đã ban hành.
-              </p>
-            )}
-
-            <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
-              <Button type="button" variant="outline" onClick={() => setNursingModal(null)}>
-                Đóng
-              </Button>
-              {nursingModal.record?.status !== 'PUBLISHED' && (
-                <Button
-                  type="button"
-                  variant="primary"
-                  loading={nursingModal.saving}
-                  leftIcon={<Save className="h-4 w-4" />}
-                  onClick={() => void handleSaveNursingOrders()}
-                >
-                  Lưu y lệnh điều dưỡng
-                </Button>
-              )}
-            </div>
-          </div>
-        ) : null}
-      </Modal>
+      {/* Y lệnh cho người bệnh: điều dưỡng được tra theo giường/buồng và phân công ca */}
+      {ordersTarget && (
+        <PatientOrdersModal
+          open
+          onClose={() => setOrdersTarget(null)}
+          patientId={ordersTarget.patientId}
+          patientName={ordersTarget.patientName}
+          patientCode={ordersTarget.patientCode}
+          inpatient={Boolean(ordersTarget.inpatientBed)}
+          medicalRecordId={ordersTarget.recordId}
+          ensureRecord={async () => {
+            if (!ordersTarget.appointmentId) throw new Error('Không tìm thấy lượt khám để gắn y lệnh');
+            const res = await doctorApi.createRecord({
+              appointmentId: ordersTarget.appointmentId,
+              diagnosis: stripHtmlPlain(ordersTarget.diagnosis) || 'Đang theo dõi điều trị',
+              publish: false,
+            });
+            return res.medicalRecord.id;
+          }}
+          onChanged={() => void loadData()}
+        />
+      )}
 
       {/* Interactive DICOM PACS Viewer (Viettel-PACS + Tiptap) */}
       <DicomPacsViewerModal
