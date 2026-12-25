@@ -900,6 +900,26 @@ Y lệnh gắn với **người bệnh** (đợt nội trú `stayId` hoặc hồ
 
 Hồ sơ khám ngoại trú vẫn nhận `specialtyResults.nursingOrders` (dạng cũ): được chuyển thành y lệnh nháp của hồ sơ, ký khi công bố bệnh án.
 
+**Y lệnh nội trú tại giường: dữ liệu (bảng `y_lenh`, `lan_thuc_hien_y_lenh`)**
+
+- `y_lenh` (model `MedicalOrder`): một dòng là một y lệnh của bác sĩ cho người bệnh.
+  - Gắn với `patient_id`, kèm `stay_id` (đợt nội trú) hoặc `medical_record_id` (hồ sơ ngoại trú), có thể kèm `treatment_sheet_id` (tờ điều trị sinh ra y lệnh).
+  - `department_id` là khoa thực hiện; `execution_room_id` là phòng thủ thuật / lưu theo dõi (chỉ với ngoại trú).
+  - Nội dung: `order_type` (MEDICATION, PROCEDURE, MONITORING, CARE, DIET), `title`, thuốc (`medicine_id`/`medication_name`, `strength`, `dose`, `route`), lịch (`times_per_day`, `schedule_times` JSONB "HH:mm" giờ VN, `start_date`, `duration_days` 1–14, `is_stat`), `monitoring_minutes`, `instructions`.
+  - Không lưu tên điều dưỡng: người thực hiện được tra theo giường → buồng → phân công ca (`phan_cong_ca_dieu_duong`).
+- Vòng đời `status`:
+  - Mới tạo là `DRAFT`.
+  - Khi ký thì thành `ACTIVE`, ghi `signed_at` và `signature_hash`, sinh các lần thực hiện, rồi báo điều dưỡng phụ trách.
+  - Ngừng: nháp thành `CANCELLED`, đang hiệu lực thành `STOPPED` (ghi `stop_reason`, `stopped_by_user_id`).
+  - Làm hết các lần thực hiện thì thành `COMPLETED`.
+- `lan_thuc_hien_y_lenh` (model `OrderAdministration`): mỗi lần phải làm, theo `scheduled_at`.
+  - Trạng thái `DUE`, `DONE`, `NOT_DONE` (bắt buộc `not_done_reason`, báo lại bác sĩ) hoặc `CANCELLED`.
+  - Lưu người làm (`performed_by_nurse_id`, `performed_by_name`), kiểm tra 5 đúng (`rights_check`), sinh hiệu (`vitals`), buồng/giường lúc làm.
+- Ca trực điều dưỡng theo giờ VN (`utils/shift.ts`): MORNING 07:00–14:00, AFTERNOON 14:00–21:00, NIGHT 21:00–07:00 (ca đêm tính theo ngày bắt đầu ca).
+- Liên quan Cổng Bác sĩ (TV3):
+  - Y lệnh nháp của hồ sơ ngoại trú được đồng bộ mỗi lần lưu hồ sơ (Lưu nháp, tự lưu chỉ định CLS, Gửi CLS): nháp không còn trong danh sách bị xóa, mục chưa có `id` được tạo mới.
+  - Công bố bệnh án thì ký các nháp này. Nếu còn lần thực hiện chờ, lượt khám ở lại `IN_PROGRESS` với `clinicalStage = WAITING_PAYMENT_ORDERS` (ngoài phòng khám, không chặn gọi số).
+
 ---
 
 ### 3.6 Nurse Portal (`/api/nurse`, Role: `NURSE`)
@@ -1024,6 +1044,12 @@ hồ sơ bệnh nhân, phim chụp hay tệp của người bệnh; không sửa
 | `GET` | `/api/director/schedules` | `doctor_schedule:manage` | List schedules (`?doctorId=&departmentId=&from=&to=`) |
 | `POST` | `/api/director/schedules` | `doctor_schedule:manage` | Create single or bulk schedules (`{ doctorId, date?, fromDate?, toDate?, sessions?: SessionType[], maxPatients?, avgMinutesPerPatient?, isAvailable? }`) |
 | `PATCH` | `/api/director/schedules/:id` | `doctor_schedule:manage` | Update schedule (`maxPatients`, `avgMinutesPerPatient`, `isAvailable`) |
+| `PATCH` | `/api/director/doctors/:id/shift-limits` | `doctor_schedule:manage` | Định mức bệnh nhân mỗi buổi khám của bác sĩ `{ minPatientsPerShift?: number\|null, maxPatientsPerShift?: number\|null, applyToUpcoming?: boolean }` (1–100, `null` = không giới hạn, tối thiểu ≤ tối đa) → `{ doctor, adjustedCount, skipped[] }`. `applyToUpcoming` kéo `maxPatients` của các buổi từ hôm nay vào khoảng mới (buổi đã có nhiều lịch hẹn hơn mức mới thì vào `skipped`) |
+
+Định mức buổi khám của bác sĩ (`bac_si.min/max_patients_per_shift`) khác với ca trực điều dưỡng (MORNING/AFTERNOON/NIGHT, bảng `phan_cong_ca_dieu_duong`).
+- Tạo hoặc sửa buổi có `maxPatients` ngoài khoảng định mức thì trả 400 `SHIFT_LIMIT_VIOLATION`.
+- Buổi mới không nhập `maxPatients` lấy 20, kéo vào khoảng định mức.
+- Tái khám vào buổi đã đủ `maxPatientsPerShift` thì trả 409 `SESSION_FULL`.
 
 ### 3.8 BHYT Routing & Referral Letters (`/api/bhyt`)
 
