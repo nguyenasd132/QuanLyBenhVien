@@ -794,8 +794,8 @@ export interface AdminDashboardDto {
 | Method | Path | Description |
 |---|---|---|
 | `GET` | `/api/doctor/queue` | Doctor's queue grouped by `morning` and `afternoon` ordered by STT (`?date=YYYY-MM-DD&session=`) |
-| `POST` | `/api/doctor/queue/call-next` | Call next waiting patient in session (`{ date?, session, completeCurrent?: boolean }`). Only a patient *in the room* blocks (409) / is completed by `completeCurrent`; `IN_PROGRESS` patients whose `clinicalStage` is `WAITING_CLS`, `CLS_READY` or `WAITING_PAYMENT_ORDERS` are out of the room and neither block nor get completed |
-| `PATCH` | `/api/doctor/appointments/:id/status` | Transition appointment status (`START`, `COMPLETE`, `NO_SHOW`, `CALL_NEXT`). `COMPLETE` while `clinicalStage = WAITING_CLS` → 409 (CLS results not back yet) |
+| `POST` | `/api/doctor/queue/call-next` | Call next waiting patient in session (`{ date?, session, completeCurrent?: boolean }`). Only a patient *in the room* blocks (409) / is completed by `completeCurrent`; `IN_PROGRESS` patients whose `clinicalStage` is `WAITING_CLS`, `CLS_READY` or `WAITING_PAYMENT_ORDERS` are out of the room and neither block nor get completed. `completeCurrent` only completes a patient whose medical record is `PUBLISHED`, otherwise 409 `RECORD_NOT_PUBLISHED` (the doctor must finish the exam in the record first) |
+| `PATCH` | `/api/doctor/appointments/:id/status` | Transition appointment status (`START`, `COMPLETE`, `NO_SHOW`, `CALL_NEXT`). `COMPLETE` while `clinicalStage = WAITING_CLS` → 409 (CLS results not back yet); `COMPLETE` when the medical record is missing or still `DRAFT` → 409 `RECORD_NOT_PUBLISHED` |
 | `GET` | `/api/doctor/patients/:id` | Patient profile, allergies, chronic conditions, full visit/record history (`{ patient, appointments, records, medicalRecords }`) |
 | `POST` | `/api/doctor/prescriptions/check-allergies` | Real-time allergy check (`{ patientId, medicineIds }`) -> `{ warnings, hasWarnings }` |
 | `GET` | `/api/doctor/records/:id` | Load single medical record (draft or published) for editing |
@@ -806,6 +806,7 @@ export interface AdminDashboardDto {
 | `GET` | `/api/doctor/schedules` | List doctor's own schedules (`?from=&to=`); each item also carries the director-set `minPatientsPerShift` / `maxPatientsPerShift` (read-only for the doctor) |
 | `POST` | `/api/doctor/schedules` | Register/update a session (`{ date, session, avgMinutesPerPatient?, isAvailable?, notes? }`). **Doctors cannot choose the patient count**: a new session gets `maxPatients` from the director's limits (20 clamped into `[min, max]`), an existing one keeps its value; a `maxPatients` field sent by the client is ignored |
 | `PATCH` | `/api/doctor/schedules/:id` | Toggle `isAvailable`, adjust `avgMinutesPerPatient` / `notes`. `maxPatients` is ignored (a body containing only `maxPatients` → 400); capacity is managed via `/api/director/schedules` |
+| `POST` | `/api/doctor/schedules/:id/leave-request` | Doctor requests leave for one assigned session (`{ reason }`, 5–500 chars). Does **not** disable the session: notifies every active DIRECTOR (notification payload `kind: LEAVE_REQUEST`); the director approves by pausing the session (`PATCH /api/director/schedules/:id { isAvailable: false }`). `GET /api/doctor/schedules` returns `leaveRequest: { reason, requestedAt, status: PENDING \| APPROVED } \| null`. 409 `LEAVE_ALREADY_REQUESTED` on duplicates, 400 for past sessions |
 
 **`GET /api/doctor/queue`**
 - Query: `?date=YYYY-MM-DD&session=MORNING|AFTERNOON` (date defaults to today)

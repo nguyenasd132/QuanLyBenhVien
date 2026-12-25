@@ -5,13 +5,15 @@ import {
   ChevronRight,
   Clock,
   Edit3,
-  Plus,
   Power,
   Users,
 } from 'lucide-react';
 import { doctorApi } from '@/lib/api';
 import { formatDateVN, getSessionShortLabel, getTodayISODate } from '@/lib/format';
 import type { DoctorScheduleDto, SessionType } from '@/types';
+
+// Lịch làm việc do Giám đốc phân công (POST /api/director/schedules).
+// Bác sĩ chỉ xem lịch, chỉnh thời gian TB mỗi BN, ghi chú và tạm nghỉ, không tự mở buổi khám.
 import {
   Badge,
   Button,
@@ -19,11 +21,9 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
-  DatePickerCalendar,
   EmptyState,
   Input,
   Modal,
-  Select,
   Spinner,
   Textarea,
   useToast,
@@ -55,10 +55,9 @@ export const DoctorSchedulePage: React.FC = () => {
 
   const [modalOpen, setModalOpen] = useState<boolean>(false);
   const [editingSchedule, setEditingSchedule] = useState<DoctorScheduleDto | null>(null);
-  const [formDate, setFormDate] = useState<string>(getTodayISODate());
-  const [formSession, setFormSession] = useState<SessionType>('MORNING');
   const [formAvgMinutes, setFormAvgMinutes] = useState<number>(12);
-  const [formAvailable, setFormAvailable] = useState<boolean>(true);
+  const [leaveTarget, setLeaveTarget] = useState<DoctorScheduleDto | null>(null);
+  const [leaveReason, setLeaveReason] = useState<string>('');
   const [formNotes, setFormNotes] = useState<string>('');
   const [submitting, setSubmitting] = useState<boolean>(false);
 
@@ -103,40 +102,36 @@ export const DoctorSchedulePage: React.FC = () => {
       : null;
   }, [schedules]);
 
-  const openCreateModal = (date: string, session: SessionType) => {
-    setEditingSchedule(null);
-    setFormDate(date);
-    setFormSession(session);
-    setFormAvgMinutes(12);
-    setFormAvailable(true);
-    setFormNotes('');
-    setModalOpen(true);
-  };
-
   const openEditModal = (s: DoctorScheduleDto) => {
     setEditingSchedule(s);
-    setFormDate(s.scheduleDate);
-    setFormSession(s.session);
     setFormAvgMinutes(s.avgMinutesPerPatient);
-    setFormAvailable(s.isAvailable);
     setFormNotes(s.notes || '');
     setModalOpen(true);
   };
 
-  const handleToggleAvailability = async (s: DoctorScheduleDto) => {
-    setSavingId(s.id);
+  const openLeaveModal = (s: DoctorScheduleDto) => {
+    setLeaveTarget(s);
+    setLeaveReason('');
+  };
+
+  const handleSubmitLeave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!leaveTarget) return;
+    if (leaveReason.trim().length < 5) {
+      toast.warning('Thiếu lý do', 'Vui lòng nhập lý do xin nghỉ (ít nhất 5 ký tự).');
+      return;
+    }
+    setSavingId(leaveTarget.id);
     try {
-      await doctorApi.updateSchedule(s.id, { isAvailable: !s.isAvailable });
+      await doctorApi.requestLeave(leaveTarget.id, { reason: leaveReason.trim() });
       toast.success(
-        !s.isAvailable ? 'Đã mở lại buổi khám' : 'Đã tạm ngưng buổi khám',
-        `${formatDateVN(s.scheduleDate)} • ${getSessionShortLabel(s.session)}`
+        'Đã gửi đơn xin nghỉ cho Giám đốc',
+        `${formatDateVN(leaveTarget.scheduleDate)} • ${getSessionShortLabel(leaveTarget.session)}. Buổi khám vẫn mở cho tới khi Giám đốc duyệt.`
       );
+      setLeaveTarget(null);
       await loadSchedules();
     } catch (err) {
-      toast.error(
-        'Cập nhật lịch thất bại',
-        err instanceof Error ? err.message : 'Vui lòng thử lại'
-      );
+      toast.error('Gửi đơn xin nghỉ thất bại', err instanceof Error ? err.message : 'Vui lòng thử lại');
     } finally {
       setSavingId(null);
     }
@@ -144,25 +139,14 @@ export const DoctorSchedulePage: React.FC = () => {
 
   const handleSaveModal = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!editingSchedule) return;
     setSubmitting(true);
     try {
-      if (editingSchedule) {
-        await doctorApi.updateSchedule(editingSchedule.id, {
-          avgMinutesPerPatient: Number(formAvgMinutes),
-          isAvailable: formAvailable,
-          notes: formNotes.trim() || undefined,
-        });
-        toast.success('Đã cập nhật cấu hình buổi khám');
-      } else {
-        await doctorApi.upsertSchedule({
-          date: formDate,
-          session: formSession,
-          avgMinutesPerPatient: Number(formAvgMinutes),
-          isAvailable: formAvailable,
-          notes: formNotes.trim() || undefined,
-        });
-        toast.success('Đã tạo / cập nhật lịch khám mới');
-      }
+      await doctorApi.updateSchedule(editingSchedule.id, {
+        avgMinutesPerPatient: Number(formAvgMinutes),
+        notes: formNotes.trim() || undefined,
+      });
+      toast.success('Đã cập nhật thông tin buổi khám');
       setModalOpen(false);
       await loadSchedules();
     } catch (err) {
@@ -180,11 +164,11 @@ export const DoctorSchedulePage: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">
-            Quản lý Lịch làm việc theo Buổi
+            Lịch làm việc do Giám đốc phân công
           </h2>
           <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Đăng ký buổi khám, mở/tạm ngưng nhận bệnh cho từng Buổi Sáng / Buổi Chiều. Số lượt
-            khám tối đa mỗi buổi do Giám đốc quy định.
+            Buổi khám và số lượt khám tối đa do Giám đốc sắp xếp. Bác sĩ xem lịch, ghi chú và
+            chỉnh thời gian trung bình mỗi bệnh nhân.
           </p>
         </div>
 
@@ -207,14 +191,6 @@ export const DoctorSchedulePage: React.FC = () => {
             onClick={() => setStartDate((d) => addDaysISO(d, 7))}
           >
             Tuần sau
-          </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            leftIcon={<Plus className="h-4 w-4" />}
-            onClick={() => openCreateModal(startDate, 'MORNING')}
-          >
-            Mở buổi khám
           </Button>
         </div>
       </div>
@@ -282,16 +258,8 @@ export const DoctorSchedulePage: React.FC = () => {
                             <p className="text-xs font-bold text-slate-700">
                               {getSessionShortLabel(sess)}
                             </p>
-                            <p className="text-[11px] text-slate-600">Chưa mở lịch khám</p>
+                            <p className="text-[11px] text-slate-600">Chưa được phân công</p>
                           </div>
-                          <Button
-                            variant="secondary"
-                            size="xs"
-                            leftIcon={<Plus className="h-3.5 w-3.5" />}
-                            onClick={() => openCreateModal(dateStr, sess)}
-                          >
-                            Mở lịch
-                          </Button>
                         </div>
                       );
                     }
@@ -319,9 +287,19 @@ export const DoctorSchedulePage: React.FC = () => {
                               ({item.startTime} - {item.endTime})
                             </span>
                           </div>
-                          <Badge variant={item.isAvailable ? 'emerald' : 'slate'} size="sm" dot>
-                            {item.isAvailable ? 'Đang mở' : 'Tạm nghỉ'}
-                          </Badge>
+                          {!item.isAvailable ? (
+                            <Badge variant="slate" size="sm" dot>
+                              {item.leaveRequest ? 'Nghỉ (GĐ đã duyệt)' : 'Tạm ngưng'}
+                            </Badge>
+                          ) : item.leaveRequest ? (
+                            <Badge variant="amber" size="sm" dot>
+                              Chờ duyệt nghỉ
+                            </Badge>
+                          ) : (
+                            <Badge variant="emerald" size="sm" dot>
+                              Đang mở
+                            </Badge>
+                          )}
                         </div>
 
                         <div className="mt-2.5">
@@ -345,6 +323,14 @@ export const DoctorSchedulePage: React.FC = () => {
                         {item.notes && (
                           <p className="text-[11px] text-slate-600 mt-2 italic">"{item.notes}"</p>
                         )}
+                        {item.leaveRequest && (
+                          <p
+                            data-testid={`leave-request-${item.id}`}
+                            className="text-[11px] text-amber-800 mt-2"
+                          >
+                            Đơn xin nghỉ: {item.leaveRequest.reason}
+                          </p>
+                        )}
 
                         <div className="mt-3 flex items-center justify-end gap-2">
                           <Button
@@ -353,17 +339,19 @@ export const DoctorSchedulePage: React.FC = () => {
                             leftIcon={<Edit3 className="h-3 w-3" />}
                             onClick={() => openEditModal(item)}
                           >
-                            Điều chỉnh
+                            Chi tiết buổi
                           </Button>
-                          <Button
-                            variant={item.isAvailable ? 'ghost' : 'secondary'}
-                            size="xs"
-                            leftIcon={<Power className="h-3 w-3" />}
-                            loading={savingId === item.id}
-                            onClick={() => void handleToggleAvailability(item)}
-                          >
-                            {item.isAvailable ? 'Tạm nghỉ' : 'Mở lại'}
-                          </Button>
+                          {item.isAvailable && !item.leaveRequest && dateStr >= getTodayISODate() && (
+                            <Button
+                              variant="ghost"
+                              size="xs"
+                              leftIcon={<Power className="h-3 w-3" />}
+                              loading={savingId === item.id}
+                              onClick={() => openLeaveModal(item)}
+                            >
+                              Xin nghỉ
+                            </Button>
+                          )}
                         </div>
                       </div>
                     );
@@ -378,30 +366,14 @@ export const DoctorSchedulePage: React.FC = () => {
       <Modal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
-        title={editingSchedule ? 'Điều chỉnh lịch buổi khám' : 'Mở buổi khám mới'}
-        description={`${formatDateVN(formDate)} • ${getSessionShortLabel(formSession)}`}
+        title="Thông tin buổi khám"
+        description={
+          editingSchedule
+            ? `${formatDateVN(editingSchedule.scheduleDate)} • ${getSessionShortLabel(editingSchedule.session)}`
+            : undefined
+        }
       >
         <form onSubmit={handleSaveModal} className="space-y-4">
-          {!editingSchedule && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <DatePickerCalendar
-                label="Ngày khám"
-                value={formDate}
-                minDate={getTodayISODate()}
-                onChange={(iso) => setFormDate(iso)}
-                required
-              />
-              <Select
-                label="Buổi khám"
-                value={formSession}
-                onChange={(e) => setFormSession(e.target.value as SessionType)}
-                options={[
-                  { value: 'MORNING', label: 'Buổi Sáng (07:30 - 11:30)' },
-                  { value: 'AFTERNOON', label: 'Buổi Chiều (13:30 - 17:00)' },
-                ]}
-              />
-            </div>
-          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div
@@ -410,9 +382,7 @@ export const DoctorSchedulePage: React.FC = () => {
             >
               <p className="text-xs font-semibold text-slate-700">Số lượt khám tối đa</p>
               <p className="text-sm font-bold text-slate-900 mt-0.5">
-                {editingSchedule
-                  ? `${editingSchedule.maxPatients} lượt`
-                  : 'Theo định mức của Giám đốc'}
+                {editingSchedule ? `${editingSchedule.maxPatients} lượt` : '—'}
               </p>
               <p className="text-[11px] text-slate-600 mt-0.5">
                 Do Giám đốc quy định
@@ -431,18 +401,6 @@ export const DoctorSchedulePage: React.FC = () => {
             />
           </div>
 
-          <label className="flex items-center gap-2.5 p-3 rounded-xl border border-[#C7D6EA] bg-[#EDF3FB] cursor-pointer">
-            <input
-              type="checkbox"
-              checked={formAvailable}
-              onChange={(e) => setFormAvailable(e.target.checked)}
-              className="h-4 w-4 rounded text-[#1D5BB8] focus:ring-[#1D5BB8]"
-            />
-            <span className="text-sm font-semibold text-slate-800">
-              Mở cho phép bệnh nhân đặt lịch trong buổi này
-            </span>
-          </label>
-
           <Textarea
             label="Ghi chú lịch khám"
             placeholder="Ví dụ: Khám ưu tiên tái khám tim mạch..."
@@ -455,7 +413,40 @@ export const DoctorSchedulePage: React.FC = () => {
               Hủy
             </Button>
             <Button type="submit" variant="primary" loading={submitting}>
-              Lưu cấu hình
+              Lưu thay đổi
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        open={Boolean(leaveTarget)}
+        onClose={() => setLeaveTarget(null)}
+        title="Xin nghỉ buổi khám"
+        description={
+          leaveTarget
+            ? `${formatDateVN(leaveTarget.scheduleDate)} • ${getSessionShortLabel(leaveTarget.session)} • đã có ${leaveTarget.bookedCount} lượt đặt`
+            : undefined
+        }
+      >
+        <form onSubmit={handleSubmitLeave} className="space-y-4">
+          <p className="text-xs sm:text-sm text-slate-700">
+            Đơn được gửi tới Giám đốc. Buổi khám vẫn mở nhận bệnh nhân cho tới khi Giám đốc duyệt
+            (tạm ngưng buổi khám và sắp xếp lại bệnh nhân đã đặt).
+          </p>
+          <Textarea
+            label="Lý do xin nghỉ *"
+            placeholder="Ví dụ: Ốm, đi hội thảo chuyên môn, việc gia đình..."
+            value={leaveReason}
+            onChange={(e) => setLeaveReason(e.target.value)}
+            data-testid="leave-reason"
+          />
+          <div className="flex items-center justify-end gap-2 pt-2">
+            <Button variant="outline" onClick={() => setLeaveTarget(null)}>
+              Hủy
+            </Button>
+            <Button type="submit" variant="primary" loading={Boolean(leaveTarget && savingId === leaveTarget.id)}>
+              Gửi đơn xin nghỉ
             </Button>
           </div>
         </form>

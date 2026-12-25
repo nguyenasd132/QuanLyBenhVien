@@ -295,6 +295,24 @@ async function checkInAndTriage(aptId: string, temperature?: number) {
 }
 
 const statusOf = async (aptId: string) => (await prisma.appointment.findUniqueOrThrow({ where: { id: aptId } })).status;
+/** Hồ sơ đã kết thúc ca khám (PUBLISHED): điều kiện để được hoàn tất lượt khám */
+async function markRecordPublished(aptId: string) {
+  const apt = await prisma.appointment.findUniqueOrThrow({ where: { id: aptId } });
+  const now = new Date();
+  return prisma.medicalRecord.upsert({
+    where: { appointmentId: aptId },
+    update: { status: 'PUBLISHED', publishedAt: now },
+    create: {
+      recordCode: `HS-T3TEST-${aptId.slice(0, 8)}`,
+      appointmentId: aptId,
+      patientId: apt.patientId,
+      doctorId: apt.doctorId,
+      diagnosis: 'Test hoàn tất lượt khám',
+      status: 'PUBLISHED',
+      publishedAt: now
+    }
+  });
+}
 
 describe('B. TV3 API — tích hợp đầy đủ', () => {
   beforeAll(async () => {
@@ -448,6 +466,47 @@ describe('B. TV3 API — tích hợp đầy đủ', () => {
         expect((await patch(`/api/doctor/schedules/${past.id}`, tok.long, { notes: 'x' })).status).toBe(400);
       }
     });
+
+    it('Xin nghỉ: gửi đơn cho Giám đốc, buổi vẫn mở tới khi Giám đốc tạm ngưng (= duyệt)', async () => {
+      const sid = ids.longAFTERNOON!;
+      const leaveWhere = { payload: { path: ['scheduleId'], equals: sid } };
+      try {
+        // Validate lý do, 404, 403 lịch BS khác
+        expect((await post(`/api/doctor/schedules/${sid}/leave-request`, tok.long, {})).status).toBe(400);
+        expect((await post(`/api/doctor/schedules/${sid}/leave-request`, tok.long, { reason: 'ốm' })).status).toBe(400);
+        expect((await post(`/api/doctor/schedules/${RANDOM_UUID}/leave-request`, tok.long, { reason: 'Đi hội thảo' })).status).toBe(404);
+        expect((await post(`/api/doctor/schedules/${ids.nguyenMorning}/leave-request`, tok.long, { reason: 'Đi hội thảo' })).status).toBe(403);
+
+        const r = await post(`/api/doctor/schedules/${sid}/leave-request`, tok.long, { reason: 'Đi hội thảo tim mạch' });
+        expect(r.status).toBe(201);
+        expect(r.body.data).toMatchObject({ scheduleId: sid, status: 'PENDING', reason: 'Đi hội thảo tim mạch' });
+        const directorCount = await prisma.user.count({ where: { role: 'DIRECTOR', isActive: true } });
+        expect(r.body.data.notifiedDirectors).toBe(directorCount);
+        const notifs = await prisma.notification.findMany({ where: leaveWhere, include: { user: true } });
+        expect(notifs).toHaveLength(directorCount);
+        expect(notifs.every((n) => n.user.role === 'DIRECTOR')).toBe(true);
+        expect(notifs[0].payload).toMatchObject({ kind: 'LEAVE_REQUEST', doctorId: longId, date: D, session: 'AFTERNOON' });
+
+        // Bác sĩ không tự tắt buổi: vẫn mở, trạng thái chờ duyệt; gửi lại → 409
+        let list = await get(`/api/doctor/schedules?from=${D}&to=${D}`, tok.long);
+        let item = list.body.data.find((x: { id: string }) => x.id === sid);
+        expect(item).toMatchObject({ isAvailable: true, leaveRequest: { status: 'PENDING', reason: 'Đi hội thảo tim mạch' } });
+        const again = await post(`/api/doctor/schedules/${sid}/leave-request`, tok.long, { reason: 'Đi hội thảo tim mạch' });
+        expect(again.status).toBe(409);
+        expect(again.body.error.code).toBe('LEAVE_ALREADY_REQUESTED');
+
+        // Giám đốc tạm ngưng buổi khám → đã duyệt
+        await prisma.doctorSchedule.update({ where: { id: sid }, data: { isAvailable: false } });
+        list = await get(`/api/doctor/schedules?from=${D}&to=${D}`, tok.long);
+        item = list.body.data.find((x: { id: string }) => x.id === sid);
+        expect(item).toMatchObject({ isAvailable: false, leaveRequest: { status: 'APPROVED' } });
+        const morning = list.body.data.find((x: { id: string }) => x.id === ids.longMORNING);
+        expect(morning.leaveRequest).toBeNull();
+      } finally {
+        await prisma.notification.deleteMany({ where: leaveWhere });
+        await prisma.doctorSchedule.update({ where: { id: sid }, data: { isAvailable: true } });
+      }
+    });
   });
 
   // -------------------------------------------------------------------------
@@ -520,7 +579,18 @@ describe('B. TV3 API — tích hợp đầy đủ', () => {
       expect(r.body.error.details.currentAppointmentId).toBe(P.P2.aptM);
     });
 
+    it('completeCurrent khi hồ sơ chưa kết thúc ca khám → 409 RECORD_NOT_PUBLISHED, không gọi ai', async () => {
+      const r = await post('/api/doctor/queue/call-next', tok.long, { date: D, session: 'MORNING', completeCurrent: true });
+      expect(r.status).toBe(409);
+      expect(r.body.error.code).toBe('RECORD_NOT_PUBLISHED');
+      expect(r.body.error.message).toContain('Kết thúc ca khám');
+      expect(await statusOf(P.P2.aptM!)).toBe('IN_PROGRESS');
+      expect(await statusOf(P.P1.aptM!)).not.toBe('IN_PROGRESS');
+    });
+
     it('2 lần bấm đồng thời không gọi trùng người, chỉ 1 người IN_PROGRESS', async () => {
+      // Hồ sơ tạm (đã kết thúc ca khám) để được hoàn tất; xóa ở cuối B4 cho các test bệnh án phía sau
+      for (const k of ['P1', 'P2', 'P3'] as const) await markRecordPublished(P[k].aptM!);
       const [a, b] = await Promise.all([
         post('/api/doctor/queue/call-next', tok.long, { date: D, session: 'MORNING', completeCurrent: true }),
         post('/api/doctor/queue/call-next', tok.long, { date: D, session: 'MORNING', completeCurrent: true })
@@ -542,6 +612,9 @@ describe('B. TV3 API — tích hợp đầy đủ', () => {
       expect(r.body.data).toBeNull();
       const q = await get(`/api/doctor/queue?date=${D}&session=MORNING`, tok.long);
       expect(q.body.data.morning.stats).toMatchObject({ completed: 3, waiting: 0, inProgress: 0 });
+      await prisma.medicalRecord.deleteMany({
+        where: { appointmentId: { in: [P.P1.aptM!, P.P2.aptM!, P.P3.aptM!] }, recordCode: { startsWith: 'HS-T3TEST-' } }
+      });
     });
 
     it('validate body: thiếu session → 400', async () => {
@@ -631,6 +704,7 @@ describe('B. TV3 API — tích hợp đầy đủ', () => {
       expect(next.body.data.id).toBe(aptD3.P3);
 
       // "Hoàn tất & gọi tiếp" chỉ đóng người trong phòng (P3), không đóng P1 đang làm CLS
+      await markRecordPublished(aptD3.P3);
       const done = await post('/api/doctor/queue/call-next', tok.long, { date: D3, session: 'MORNING', completeCurrent: true });
       expect(done.status).toBe(200);
       expect(done.body.data).toBeNull();
@@ -639,12 +713,17 @@ describe('B. TV3 API — tích hợp đầy đủ', () => {
       expect(await stageP1()).toBe('WAITING_CLS');
     });
 
-    it('COMPLETE lượt đang chờ kết quả CLS → 409; đã có kết quả (CLS_READY) → hoàn tất được', async () => {
+    it('COMPLETE lượt đang chờ kết quả CLS → 409; có kết quả nhưng hồ sơ còn nháp → 409; đã kết thúc ca khám → hoàn tất được', async () => {
       const blocked = await patch(`/api/doctor/appointments/${aptD3.P1}/status`, tok.long, { action: 'COMPLETE' });
       expect(blocked.status).toBe(409);
       expect(blocked.body.error.details).toMatchObject({ clinicalStage: 'WAITING_CLS' });
 
       await prisma.appointment.update({ where: { id: aptD3.P1 }, data: { clinicalStage: 'CLS_READY' } });
+      const draft = await patch(`/api/doctor/appointments/${aptD3.P1}/status`, tok.long, { action: 'COMPLETE' });
+      expect(draft.status).toBe(409);
+      expect(draft.body.error).toMatchObject({ code: 'RECORD_NOT_PUBLISHED', details: { recordStatus: 'DRAFT' } });
+
+      await markRecordPublished(aptD3.P1);
       const ok = await patch(`/api/doctor/appointments/${aptD3.P1}/status`, tok.long, { action: 'COMPLETE' });
       expect(ok.status).toBe(200);
       expect(ok.body.data.status).toBe('COMPLETED');

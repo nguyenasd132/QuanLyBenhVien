@@ -21,6 +21,7 @@ import {
   CreateRecordInput,
   DispatchClsInput,
   FollowUpInput,
+  LeaveRequestInput,
   NursingOrderInput,
   PrescriptionInput,
   QueueQuery,
@@ -229,8 +230,30 @@ export async function getQueue(doctorUserId: string, query: QueueQuery) {
 }
 
 /**
+ * Lượt khám chỉ được "hoàn tất" khi hồ sơ đã kết thúc ca khám (PUBLISHED).
+ * Tránh trường hợp bấm Hoàn tất / Gọi số tiếp theo làm đóng lượt khám mà bệnh án còn trống hoặc nháp.
+ */
+async function assertRecordPublished(
+  tx: Prisma.TransactionClient,
+  apt: { id: string; queueNumber: number }
+) {
+  const rec = await tx.medicalRecord.findUnique({
+    where: { appointmentId: apt.id },
+    select: { status: true }
+  });
+  if (rec?.status !== 'PUBLISHED') {
+    throw conflict(
+      `STT ${formatStt(apt.queueNumber)} chưa kết thúc ca khám. Mở hồ sơ, nhập chẩn đoán và bấm "Kết thúc ca khám" để hoàn tất.`,
+      { appointmentId: apt.id, recordStatus: rec?.status ?? null },
+      'RECORD_NOT_PUBLISHED'
+    );
+  }
+}
+
+/**
  * POST /api/doctor/queue/call-next — gọi số tiếp theo trong buổi & gửi thông báo cho bệnh nhân.
  * Nếu đang có người khám TRONG PHÒNG: cần `completeCurrent: true` để hoàn tất lượt đó trước, nếu không → 409.
+ * `completeCurrent` chỉ hoàn tất được khi hồ sơ của lượt đó đã kết thúc ca khám (PUBLISHED), nếu không → 409 RECORD_NOT_PUBLISHED.
  * Bệnh nhân đang đi làm CLS / chờ y lệnh (OUT_OF_ROOM_STAGES) không chặn và không bị hoàn tất theo.
  * Trả `null` khi không còn ai chờ.
  */
@@ -259,6 +282,7 @@ export async function callNext(doctorUserId: string, input: CallNextInput) {
           { currentAppointmentId: inProgress[0].id }
         );
       }
+      for (const a of inProgress) await assertRecordPublished(tx, a);
       await tx.appointment.updateMany({
         where: { id: { in: inProgress.map((a) => a.id) } },
         data: { status: 'COMPLETED', completedAt: new Date() }
@@ -325,6 +349,9 @@ export async function updateAppointmentStatus(
         `STT ${formatStt(apt.queueNumber)} đang chờ kết quả cận lâm sàng, chưa thể hoàn tất lượt khám.`,
         { clinicalStage: apt.clinicalStage }
       );
+    }
+    if (transition.to === 'COMPLETED') {
+      await assertRecordPublished(tx, apt);
     }
 
     if (transition.to === 'IN_PROGRESS') {
@@ -1833,12 +1860,100 @@ export async function listSchedules(doctorUserId: string, query: ScheduleQuery) 
     counts.map((c) => [`${formatDateOnly(c.appointmentDate)}_${c.session}`, c._count._all])
   );
 
-  return schedules.map((s) =>
-    withDoctorInfo(
-      formatSchedule(s, countMap.get(`${formatDateOnly(s.scheduleDate)}_${s.session}`) ?? 0),
-      doctor
-    )
-  );
+  const leaveMap = await findLeaveRequests(schedules.map((s) => s.id));
+
+  return schedules.map((s) => {
+    const leave = leaveMap.get(s.id);
+    return {
+      ...withDoctorInfo(
+        formatSchedule(s, countMap.get(`${formatDateOnly(s.scheduleDate)}_${s.session}`) ?? 0),
+        doctor
+      ),
+      // PENDING: đã gửi đơn, Giám đốc chưa tạm ngưng buổi; APPROVED: Giám đốc đã tạm ngưng buổi
+      leaveRequest: leave
+        ? { ...leave, status: s.isAvailable ? ('PENDING' as const) : ('APPROVED' as const) }
+        : null
+    };
+  });
+}
+
+const LEAVE_REQUEST_KIND = 'LEAVE_REQUEST';
+
+/** Đơn xin nghỉ mới nhất của từng buổi trực (lưu trong thông báo gửi Giám đốc). */
+async function findLeaveRequests(scheduleIds: string[]) {
+  const map = new Map<string, { reason: string; requestedAt: string }>();
+  if (scheduleIds.length === 0) return map;
+  const notifs = await prisma.notification.findMany({
+    where: { payload: { path: ['kind'], equals: LEAVE_REQUEST_KIND } },
+    orderBy: { createdAt: 'desc' },
+    select: { payload: true, createdAt: true }
+  });
+  const wanted = new Set(scheduleIds);
+  for (const n of notifs) {
+    const payload = (n.payload ?? {}) as { scheduleId?: string; reason?: string };
+    if (!payload.scheduleId || !wanted.has(payload.scheduleId) || map.has(payload.scheduleId)) continue;
+    map.set(payload.scheduleId, { reason: payload.reason ?? '', requestedAt: n.createdAt.toISOString() });
+  }
+  return map;
+}
+
+/**
+ * POST /api/doctor/schedules/:id/leave-request — bác sĩ xin nghỉ một buổi trực.
+ * Không tự tắt buổi khám: gửi thông báo cho Giám đốc; Giám đốc tạm ngưng buổi đó (trang Lịch bác sĩ) là đã duyệt.
+ */
+export async function requestLeave(doctorUserId: string, scheduleId: string, input: LeaveRequestInput) {
+  const doctor = await getDoctorByUserId(doctorUserId);
+  const schedule = await prisma.doctorSchedule.findUnique({ where: { id: scheduleId } });
+  if (!schedule) throw notFound('Không tìm thấy buổi trực');
+  await authorizeOrThrow(buildDoctorSubject(doctorUserId, doctor), 'doctor_schedule:manage', {
+    type: 'DOCTOR_SCHEDULE',
+    id: schedule.id,
+    doctorId: schedule.doctorId
+  });
+  const dateStr = formatDateOnly(schedule.scheduleDate);
+  if (dateStr < getTodayDateString()) throw badRequest('Không thể xin nghỉ buổi trực đã qua');
+  if (!schedule.isAvailable) throw conflict('Buổi trực này đã được tạm ngưng, không cần xin nghỉ');
+  if ((await findLeaveRequests([schedule.id])).has(schedule.id)) {
+    throw conflict('Đã gửi đơn xin nghỉ cho buổi này, vui lòng chờ Giám đốc duyệt', undefined, 'LEAVE_ALREADY_REQUESTED');
+  }
+
+  const directors = await prisma.user.findMany({
+    where: { role: 'DIRECTOR', isActive: true },
+    select: { id: true }
+  });
+  if (directors.length === 0) throw conflict('Chưa có tài khoản Giám đốc để nhận đơn xin nghỉ');
+
+  const booked = await countActiveAppointments(prisma, doctor.id, schedule.scheduleDate, schedule.session);
+  const sessionLabel = schedule.session === 'MORNING' ? 'Buổi sáng' : 'Buổi chiều';
+  const dateVN = dateStr.split('-').reverse().join('/');
+  const reason = input.reason.trim();
+  await prisma.notification.createMany({
+    data: directors.map((d) => ({
+      userId: d.id,
+      type: 'SYSTEM' as const,
+      title: `Đơn xin nghỉ • ${doctor.user.fullName}`,
+      message:
+        `${doctor.user.fullName} (${doctor.department.name}) xin nghỉ ${sessionLabel.toLowerCase()} ${dateVN}` +
+        ` (đã có ${booked} lượt đặt). Lý do: ${reason}. Duyệt bằng cách tạm ngưng buổi khám trong Lịch bác sĩ.`,
+      payload: {
+        kind: LEAVE_REQUEST_KIND,
+        scheduleId: schedule.id,
+        doctorId: doctor.id,
+        date: dateStr,
+        session: schedule.session,
+        bookedCount: booked,
+        reason
+      }
+    }))
+  });
+
+  return {
+    scheduleId: schedule.id,
+    status: 'PENDING' as const,
+    reason,
+    bookedCount: booked,
+    notifiedDirectors: directors.length
+  };
 }
 
 /**

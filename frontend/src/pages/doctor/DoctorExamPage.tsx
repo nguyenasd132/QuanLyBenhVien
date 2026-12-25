@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -59,7 +59,6 @@ import {
   CardTitle,
   DatePickerCalendar,
   EmptyState,
-  Select,
   Spinner,
   TiptapEditor,
   useToast,
@@ -78,28 +77,11 @@ import { LabOrdersCard } from '@/components/doctor/LabOrdersCard';
 import { PrescriptionCard } from '@/components/doctor/PrescriptionCard';
 import { PrescriptionPrintSheet } from '@/components/doctor/PrescriptionPrintSheet';
 import { PrintableDocModal } from '@/components/documents/PrintableDocModal';
+import { Icd10SearchField } from '@/components/doctor/Icd10SearchField';
 import { type RxDraftItem, parseDosageParts, formatDosageText, computeRxQuantity, normalizeRxInstruction, findMatchingPacsStudy } from '@/components/doctor/examHelpers';
 
-const ICD10_OPTIONS = [
-  { code: 'J02.9', label: 'J02.9 — Viêm họng cấp, không đặc hiệu' },
-  { code: 'J06.9', label: 'J06.9 — Nhiễm khuẩn đường hô hấp trên cấp' },
-  { code: 'J20.9', label: 'J20.9 — Viêm phế quản cấp, không đặc hiệu' },
-  { code: 'J18.9', label: 'J18.9 — Viêm phổi, không đặc hiệu' },
-  { code: 'J00', label: 'J00 — Viêm mũi họng cấp (cảm lạnh thông thường)' },
-  { code: 'J45.9', label: 'J45.9 — Hen phế quản, không đặc hiệu' },
-  { code: 'I10', label: 'I10 — Tăng huyết áp vô căn (nguyên phát)' },
-  { code: 'I25.9', label: 'I25.9 — Bệnh tim thiếu máu cục bộ mạn tính' },
-  { code: 'E11.9', label: 'E11.9 — Đái tháo đường type 2' },
-  { code: 'E78.5', label: 'E78.5 — Rối loạn lipid máu, không đặc hiệu' },
-  { code: 'K29.7', label: 'K29.7 — Viêm dạ dày, không đặc hiệu' },
-  { code: 'K21.9', label: 'K21.9 — Bệnh trào ngược dạ dày - thực quản' },
-  { code: 'K59.1', label: 'K59.1 — Tiêu chảy chức năng' },
-  { code: 'R51', label: 'R51 — Đau đầu' },
-  { code: 'R50.9', label: 'R50.9 — Sốt, không rõ nguyên nhân' },
-  { code: 'M54.5', label: 'M54.5 — Đau thắt lưng' },
-  { code: 'L20.9', label: 'L20.9 — Viêm da cơ địa, không đặc hiệu' },
-  { code: 'N39.0', label: 'N39.0 — Nhiễm khuẩn đường tiết niệu' },
-] as const;
+/** Chẩn đoán tạm mà backend ghi khi gửi CLS trước khi có chẩn đoán (record.service dispatchClsOrders) */
+const CLS_PENDING_DIAGNOSIS = 'Đang chờ kết quả cận lâm sàng';
 
 export const DoctorExamPage: React.FC = () => {
   const { appointmentId } = useParams<{ appointmentId?: string }>();
@@ -124,6 +106,11 @@ export const DoctorExamPage: React.FC = () => {
 
   // Examination form state
   const [existingRecordId, setExistingRecordId] = useState<string | null>(null);
+  // Bản sao id hồ sơ cho các lần lưu nháp tự động chạy nối tiếp (state có thể chưa kịp cập nhật)
+  const existingRecordIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    existingRecordIdRef.current = existingRecordId;
+  }, [existingRecordId]);
   const [recordStatus, setRecordStatus] = useState<'DRAFT' | 'PUBLISHED' | null>(null);
   // Đơn thuốc của bệnh án đang mở — để in cho bệnh nhân không dùng app sau khi công bố
   const [savedPrescription, setSavedPrescription] = useState<PrescriptionDto | null>(null);
@@ -203,7 +190,8 @@ export const DoctorExamPage: React.FC = () => {
       .filter((s) => Boolean(s && s.trim()))
       .join('\n');
     setSymptoms(combinedSymptoms);
-    setDiagnosis(rec.diagnosis || '');
+    // Chẩn đoán tạm do hệ thống ghi khi gửi CLS lúc bác sĩ chưa nhập chẩn đoán → để trống cho bác sĩ nhập
+    setDiagnosis(rec.diagnosis && rec.diagnosis !== CLS_PENDING_DIAGNOSIS ? rec.diagnosis : '');
     setIcdCode(rec.icdCode || '');
     setClinicalNotes(rec.clinicalNotes || '');
     setTreatmentPlan(rec.treatmentPlan || '');
@@ -466,6 +454,14 @@ export const DoctorExamPage: React.FC = () => {
     }, 0);
   }, [labOrders, servicesCatalog]);
 
+  // Thêm / xóa chỉ định CLS → tự lưu nháp hồ sơ (chưa lập hóa đơn, chưa gửi khoa CLS cho tới khi bấm "Gửi phiếu")
+  const labAutosaveRef = useRef(false);
+  const draftSaveChainRef = useRef<Promise<unknown>>(Promise.resolve());
+  const setLabOrdersWithAutosave: React.Dispatch<React.SetStateAction<LabOrderItem[]>> = (value) => {
+    labAutosaveRef.current = true;
+    setLabOrders(value);
+  };
+
   const handleAddLabOrder = () => {
     if (!selectedServiceToAdd) return;
     const svc = servicesCatalog.find((s) => s.id === selectedServiceToAdd);
@@ -474,6 +470,7 @@ export const DoctorExamPage: React.FC = () => {
       toast.info('Dịch vụ này đã có trong danh sách chỉ định');
       return;
     }
+    labAutosaveRef.current = true;
     setLabOrders((prev) => [
       ...prev,
       {
@@ -571,6 +568,23 @@ export const DoctorExamPage: React.FC = () => {
     }
     setDispatchingCls(true);
     try {
+      // Lưu nháp toàn bộ hồ sơ đang nhập (chẩn đoán, ICD, hướng điều trị, đơn thuốc...) trước khi gửi CLS,
+      // để khi BN quay lại với kết quả, bác sĩ mở hồ sơ vẫn còn nguyên dữ liệu.
+      // Chờ các lần tự lưu chỉ định CLS đang chạy xong để không tạo trùng hồ sơ
+      await draftSaveChainRef.current;
+      if (recordStatus !== 'PUBLISHED') {
+        const draftPayload = buildRecordPayload(
+          selectedAppointment,
+          stripHtmlPlain(diagnosis) || CLS_PENDING_DIAGNOSIS,
+          false
+        );
+        const draft = existingRecordIdRef.current
+          ? await doctorApi.updateRecord(existingRecordIdRef.current, draftPayload)
+          : await doctorApi.createRecord(draftPayload);
+        existingRecordIdRef.current = draft.medicalRecord.id;
+        setExistingRecordId(draft.medicalRecord.id);
+        setRecordStatus(draft.medicalRecord.status);
+      }
       const orderedServiceIds = labOrders
         .map((o) => o.serviceId)
         .filter((id): id is string => Boolean(id));
@@ -632,11 +646,94 @@ export const DoctorExamPage: React.FC = () => {
     setFinishExamModalOpen(true);
   };
 
+  /** Toàn bộ dữ liệu đang nhập trên form → payload lưu/kết thúc hồ sơ (dùng chung cho Lưu nháp, Kết thúc ca khám, Gửi CLS) */
+  const buildRecordPayload = (apt: AppointmentDto, diagnosisText: string, publish: boolean) => {
+    const orderedServiceIds = labOrders
+      .map((o) => o.serviceId)
+      .filter((id): id is string => Boolean(id));
+    return {
+      appointmentId: apt.id,
+      symptoms: symptoms.trim() || undefined,
+      diagnosis: diagnosisText,
+      icdCode: icdCode.trim() || undefined,
+      clinicalNotes: clinicalNotes.trim() || undefined,
+      treatmentPlan: treatmentPlan.trim() || undefined,
+      specialtyResults: {
+        examFindings: examFindings.trim() || undefined,
+        imagingNotes: imagingNotes.trim() || undefined,
+        labOrders,
+        nursingOrders: nursingOrders.length > 0 ? nursingOrders : undefined,
+        followUpDate: followUpDate || undefined,
+      },
+      admissionOrder:
+        existingAdmission?.status === 'ASSIGNED'
+          ? undefined
+          : admissionRequired
+            ? {
+                required: true,
+                departmentId: admissionDeptId || apt.departmentId,
+                priority: admissionPriority,
+                reason: admissionReason.trim() || undefined,
+              }
+            : existingRecordId
+              ? { required: false }
+              : undefined,
+      orderedServiceIds,
+      prescription:
+        rxItems.length > 0
+          ? {
+              notes: rxNotes.trim() || undefined,
+              items: rxItems.map((i) => ({
+                medicineId: i.medicineId,
+                quantity: Math.max(1, Number(i.quantity)),
+                dosage: i.dosage.trim() || 'Theo chỉ định',
+                frequency: i.frequency.trim() || undefined,
+                durationDays: Number(i.durationDays) || undefined,
+                instructions: i.instructions.trim() || undefined,
+              })),
+            }
+          : existingRecordId
+            ? { items: [] }
+            : undefined,
+      publish,
+    };
+  };
+
+  /** Lưu nháp im lặng (không thông báo thành công), xếp hàng để không tạo trùng hồ sơ khi bấm liên tục */
+  const saveDraftSilently = () => {
+    const apt = selectedAppointment;
+    if (!apt || recordStatus === 'PUBLISHED') return;
+    const payload = buildRecordPayload(apt, stripHtmlPlain(diagnosis) || CLS_PENDING_DIAGNOSIS, false);
+    draftSaveChainRef.current = draftSaveChainRef.current.then(async () => {
+      try {
+        const res = existingRecordIdRef.current
+          ? await doctorApi.updateRecord(existingRecordIdRef.current, payload)
+          : await doctorApi.createRecord(payload);
+        existingRecordIdRef.current = res.medicalRecord.id;
+        setExistingRecordId(res.medicalRecord.id);
+        setRecordStatus(res.medicalRecord.status);
+      } catch (err) {
+        toast.warning(
+          'Chưa tự lưu được chỉ định CLS',
+          err instanceof Error ? err.message : 'Bấm "Lưu nháp" để lưu lại'
+        );
+      }
+    });
+  };
+
+  useEffect(() => {
+    if (!labAutosaveRef.current) return;
+    labAutosaveRef.current = false;
+    saveDraftSilently();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [labOrders]);
+
   const handleSaveOrPublish = async (publish: boolean) => {
     if (!selectedAppointment) return;
-    const plainDiagnosis = stripHtmlPlain(diagnosis);
+    // Lưu nháp được khi chưa có chẩn đoán (ghi tạm "Đang chờ kết quả CLS"); kết thúc ca khám thì bắt buộc
+    const plainDiagnosis = stripHtmlPlain(diagnosis) || (publish ? '' : CLS_PENDING_DIAGNOSIS);
     if (!plainDiagnosis) {
-      toast.warning('Thiếu chẩn đoán', 'Vui lòng nhập chẩn đoán bệnh trước khi lưu.');
+      toast.warning('Thiếu chẩn đoán', 'Vui lòng nhập chẩn đoán bệnh trước khi kết thúc ca khám.');
       return;
     }
     if (publish && highAllergyWarnings.length > 0) {
@@ -647,56 +744,7 @@ export const DoctorExamPage: React.FC = () => {
     else setSaving(true);
 
     try {
-      const orderedServiceIds = labOrders
-        .map((o) => o.serviceId)
-        .filter((id): id is string => Boolean(id));
-
-      const payload = {
-        appointmentId: selectedAppointment.id,
-        symptoms: symptoms.trim() || undefined,
-        diagnosis: plainDiagnosis,
-        icdCode: icdCode.trim() || undefined,
-        clinicalNotes: clinicalNotes.trim() || undefined,
-        treatmentPlan: treatmentPlan.trim() || undefined,
-        specialtyResults: {
-          examFindings: examFindings.trim() || undefined,
-          imagingNotes: imagingNotes.trim() || undefined,
-          labOrders,
-          nursingOrders: nursingOrders.length > 0 ? nursingOrders : undefined,
-          followUpDate: followUpDate || undefined,
-        },
-        admissionOrder:
-          existingAdmission?.status === 'ASSIGNED'
-            ? undefined
-            : admissionRequired
-              ? {
-                  required: true,
-                  departmentId: admissionDeptId || selectedAppointment.departmentId,
-                  priority: admissionPriority,
-                  reason: admissionReason.trim() || undefined,
-                }
-              : existingRecordId
-                ? { required: false }
-                : undefined,
-        orderedServiceIds,
-        prescription:
-          rxItems.length > 0
-            ? {
-                notes: rxNotes.trim() || undefined,
-                items: rxItems.map((i) => ({
-                  medicineId: i.medicineId,
-                  quantity: Math.max(1, Number(i.quantity)),
-                  dosage: i.dosage.trim() || 'Theo chỉ định',
-                  frequency: i.frequency.trim() || undefined,
-                  durationDays: Number(i.durationDays) || undefined,
-                  instructions: i.instructions.trim() || undefined,
-                })),
-              }
-            : existingRecordId
-              ? { items: [] }
-              : undefined,
-        publish,
-      };
+      const payload = buildRecordPayload(selectedAppointment, plainDiagnosis, publish);
 
       const res = existingRecordId
         ? await doctorApi.updateRecord(existingRecordId, payload)
@@ -1201,22 +1249,15 @@ export const DoctorExamPage: React.FC = () => {
                     minHeightClass="min-h-[88px]"
                   />
                 </div>
-                <Select
-                  label="Mã ICD-10"
+                <Icd10SearchField
                   value={icdCode}
                   disabled={recordStatus === 'PUBLISHED'}
-                  onChange={(e) => setIcdCode(e.target.value)}
-                >
-                  <option value="">-- Chọn mã ICD-10 --</option>
-                  {icdCode && !ICD10_OPTIONS.some((o) => o.code === icdCode) && (
-                    <option value={icdCode}>{icdCode}</option>
-                  )}
-                  {ICD10_OPTIONS.map((opt) => (
-                    <option key={opt.code} value={opt.code}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </Select>
+                  onChange={(code, item) => {
+                    setIcdCode(code);
+                    // Chẩn đoán còn trống thì điền sẵn tên bệnh theo mã vừa chọn
+                    if (item && !stripHtmlPlain(diagnosis)) setDiagnosis(item.label);
+                  }}
+                />
               </div>
 
               <TiptapEditor
@@ -1291,7 +1332,7 @@ export const DoctorExamPage: React.FC = () => {
             selectedServiceToAdd={selectedServiceToAdd}
             servicesCatalog={servicesCatalog}
             setActivePacsStudy={setActivePacsStudy}
-            setLabOrders={setLabOrders}
+            setLabOrders={setLabOrdersWithAutosave}
             setReportModalTarget={setReportModalTarget}
             setSelectedServiceToAdd={setSelectedServiceToAdd}
             setXrayPreview={setXrayPreview}

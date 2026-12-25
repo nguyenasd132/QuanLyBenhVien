@@ -15,6 +15,7 @@ let snapshot: { id: string; status: string; startedAt: Date | null; completedAt:
 let calledAppointmentId = '';
 let calledPatientId = '';
 let createdRecordId: string | null = null;
+let tempPublishedRecordId: string | null = null;
 const testStartedAt = new Date();
 
 const auth = () => ({ Authorization: `Bearer ${token}` });
@@ -41,6 +42,9 @@ describe('Doctor API (/api/doctor)', () => {
   });
 
   afterAll(async () => {
+    if (tempPublishedRecordId) {
+      await prisma.medicalRecord.deleteMany({ where: { id: tempPublishedRecordId } });
+    }
     if (createdRecordId) {
       await prisma.prescription.deleteMany({ where: { medicalRecordId: createdRecordId } });
       await prisma.medicalRecord.deleteMany({ where: { id: createdRecordId } });
@@ -96,7 +100,37 @@ describe('Doctor API (/api/doctor)', () => {
     expect(res.status).toBe(409);
   });
 
+  it('POST /queue/call-next completeCurrent refuses while the current record is not published', async () => {
+    const res = await request(app)
+      .post('/api/doctor/queue/call-next')
+      .send({ date, session, completeCurrent: true })
+      .set(auth());
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe('RECORD_NOT_PUBLISHED');
+  });
+
   it('POST /queue/call-next completes current, calls next STT and notifies the patient', async () => {
+    // Lượt đang khám chỉ được hoàn tất khi hồ sơ đã kết thúc ca khám
+    const current = await prisma.appointment.findFirstOrThrow({
+      where: { doctorId, appointmentDate: new Date(`${date}T00:00:00Z`), session, status: 'IN_PROGRESS' },
+      include: { medicalRecord: true }
+    });
+    if (current.medicalRecord) {
+      expect(current.medicalRecord.status).toBe('PUBLISHED');
+    } else {
+      const temp = await prisma.medicalRecord.create({
+        data: {
+          recordCode: `HS-TEST-${Date.now()}`,
+          appointmentId: current.id,
+          patientId: current.patientId,
+          doctorId,
+          diagnosis: 'Test hoàn tất lượt khám',
+          status: 'PUBLISHED',
+          publishedAt: new Date()
+        }
+      });
+      tempPublishedRecordId = temp.id;
+    }
     const res = await request(app)
       .post('/api/doctor/queue/call-next')
       .send({ date, session, completeCurrent: true })

@@ -211,6 +211,15 @@ export const updateScheduleSchema = z
       'Cần ít nhất 1 trường để cập nhật (số lượt khám tối đa do Giám đốc quy định, bác sĩ không tự điều chỉnh)'
   });
 
+/** Bác sĩ xin nghỉ một buổi trực: gửi đơn cho Giám đốc duyệt (Giám đốc tạm ngưng buổi = đã duyệt). */
+export const leaveRequestSchema = z.object({
+  reason: z
+    .string({ error: 'Vui lòng nhập lý do xin nghỉ' })
+    .trim()
+    .min(5, 'Lý do xin nghỉ cần ít nhất 5 ký tự')
+    .max(500, 'Lý do xin nghỉ tối đa 500 ký tự')
+});
+
 export type QueueQuery = z.infer<typeof queueQuerySchema>;
 export type CallNextInput = z.infer<typeof callNextSchema>;
 export type AppointmentStatusInput = z.infer<typeof appointmentStatusSchema>;
@@ -226,3 +235,4 @@ export type FollowUpInput = z.infer<typeof followUpSchema>;
 export type ScheduleQuery = z.infer<typeof scheduleQuerySchema>;
 export type UpsertScheduleInput = z.infer<typeof upsertScheduleSchema>;
 export type UpdateScheduleInput = z.infer<typeof updateScheduleSchema>;
+export type LeaveRequestInput = z.infer<typeof leaveRequestSchema>;

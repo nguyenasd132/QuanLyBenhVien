@@ -17,6 +17,7 @@ import {
   dispatchClsSchema,
   followUpSchema,
   idParamSchema,
+  leaveRequestSchema,
   queueQuerySchema,
   scheduleQuerySchema,
   updateRecordAdmissionSchema,
@@ -204,6 +205,22 @@ router.post(
       details: { input: redactAuditInput(req.body) }
     });
     return sendSuccess(res, data);
+  })
+);
+
+router.post(
+  '/schedules/:id/leave-request',
+  validateBody(leaveRequestSchema),
+  asyncHandler(async (req: Request, res: Response) => {
+    const scheduleId = paramId(req);
+    const data = await recordService.requestLeave(userId(req), scheduleId, req.body);
+    await auditFromRequest(req, {
+      action: 'SCHEDULE_LEAVE_REQUESTED',
+      entityType: 'DOCTOR_SCHEDULE',
+      entityId: scheduleId,
+      details: { reason: data.reason, bookedCount: data.bookedCount }
+    });
+    return sendSuccess(res, data, 201);
   })
 );
 

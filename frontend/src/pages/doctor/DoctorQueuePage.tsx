@@ -133,14 +133,11 @@ export const DoctorQueuePage: React.FC = () => {
     return () => window.clearInterval(timer);
   }, [loadQueue]);
 
-  const handleCallNext = async (session: SessionType, completeCurrent = false) => {
+  // Chỉ gọi số: không tự hoàn tất người đang khám. Lượt khám hoàn tất khi bác sĩ "Kết thúc ca khám" trong hồ sơ.
+  const handleCallNext = async (session: SessionType) => {
     setBusyKey(`call-next-${session}`);
     try {
-      const called = await doctorApi.callNext({
-        date: selectedDate,
-        session,
-        completeCurrent: completeCurrent || undefined,
-      });
+      const called = await doctorApi.callNext({ date: selectedDate, session });
       if (called) {
         toast.success(
           `Đã gọi số ${formatQueueNumber(called.queueNumber)}`,
@@ -280,10 +277,16 @@ export const DoctorQueuePage: React.FC = () => {
             size="sm"
             leftIcon={<Megaphone className="h-4 w-4" />}
             loading={busyKey === `call-next-${sessionKey}`}
-            disabled={!nextWaiting}
-            onClick={() => handleCallNext(sessionKey, Boolean(currentServing))}
+            disabled={!nextWaiting || Boolean(currentServing)}
+            title={
+              currentServing
+                ? `Đang khám STT ${formatQueueNumber(currentServing.queueNumber)}: kết thúc ca khám trong hồ sơ trước khi gọi số tiếp theo`
+                : undefined
+            }
+            data-testid={`call-next-${sessionKey}`}
+            onClick={() => handleCallNext(sessionKey)}
           >
-            {currentServing ? 'Hoàn tất & Gọi số tiếp theo' : 'Gọi số tiếp theo'}
+            Gọi số tiếp theo
             {nextWaiting ? ` (${formatQueueNumber(nextWaiting.queueNumber)})` : ''}
           </Button>
         </CardHeader>
@@ -350,6 +353,12 @@ export const DoctorQueuePage: React.FC = () => {
                     {currentServing.chiefComplaint || 'Chưa ghi nhận lý do khám'} • Giờ dự kiến:{' '}
                     {currentServing.estimatedTime}
                   </p>
+                  <p
+                    data-testid={`finish-exam-hint-${sessionKey}`}
+                    className="text-[11px] text-[#15458E] font-semibold mt-1"
+                  >
+                    Kết thúc ca khám trong hồ sơ (hoặc chỉ định CLS cho BN đi làm) để gọi số tiếp theo.
+                  </p>
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -364,15 +373,6 @@ export const DoctorQueuePage: React.FC = () => {
                   }
                 >
                   Mở phòng khám & Kê đơn
-                </Button>
-                <Button
-                  variant="success"
-                  size="sm"
-                  leftIcon={<CheckCircle2 className="h-4 w-4" />}
-                  loading={busyKey === `${currentServing.id}-COMPLETE`}
-                  onClick={() => handleStatusChange(currentServing, 'COMPLETE')}
-                >
-                  Hoàn thành
                 </Button>
               </div>
             </div>
@@ -536,8 +536,9 @@ export const DoctorQueuePage: React.FC = () => {
                           >
                             Khám & Kê đơn
                           </Button>
-                          {/* Đang chờ kết quả CLS thì chưa được hoàn tất (backend cũng chặn) */}
-                          {apt.clinicalStage !== 'WAITING_CLS' && (
+                          {/* Hồ sơ đã kết thúc ca khám, chỉ còn chờ thanh toán / y lệnh → cho đóng lượt khám.
+                              Các trường hợp khác phải "Kết thúc ca khám" trong hồ sơ (backend cũng chặn). */}
+                          {apt.clinicalStage === 'WAITING_PAYMENT_ORDERS' && (
                             <Button
                               variant="success"
                               size="xs"

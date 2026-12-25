@@ -532,6 +532,12 @@ export const doctorApi = {
       notes?: string;
     }
   ) => apiClient.patch<DoctorScheduleDto>(`/doctor/schedules/${id}`, payload),
+  /** Xin nghỉ 1 buổi trực: gửi đơn cho Giám đốc duyệt (không tự tắt buổi khám) */
+  requestLeave: (id: string, payload: { reason: string }) =>
+    apiClient.post<{ scheduleId: string; status: 'PENDING'; reason: string; bookedCount: number; notifiedDirectors: number }>(
+      `/doctor/schedules/${id}/leave-request`,
+      payload
+    ),
 };
 
 export const nurseApi = {

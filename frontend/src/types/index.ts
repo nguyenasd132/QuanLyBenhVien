@@ -514,6 +514,8 @@ export interface DoctorScheduleDto {
   /** Định mức BN mỗi buổi do Giám đốc đặt cho bác sĩ (null = không giới hạn); bác sĩ chỉ xem. */
   minPatientsPerShift?: number | null;
   maxPatientsPerShift?: number | null;
+  /** Đơn xin nghỉ của bác sĩ cho buổi này (PENDING: chờ Giám đốc; APPROVED: Giám đốc đã tạm ngưng buổi) */
+  leaveRequest?: { reason: string; requestedAt: string; status: 'PENDING' | 'APPROVED' } | null;
 }
 
 export interface PatientSummaryDto {
