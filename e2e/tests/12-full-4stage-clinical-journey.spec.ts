@@ -623,14 +623,16 @@ test.describe('Kịch bản 12: Toàn trình Khám chữa bệnh Ngoại trú 4 
         );
         await expect(page).toHaveURL(/\/nurse\/orders$/);
 
+        // Y lệnh gắn với người bệnh: xem "Cả khoa" để không phụ thuộc phân công buồng trong ca chạy thử
+        await demo.click(page.getByRole('button', { name: 'Cả khoa' }), 'Xem y lệnh của cả khoa');
         await demo.type(
-          page.getByPlaceholder(/Tìm tên BN, mã HS/i),
-          appointmentCode,
-          `Tìm y lệnh của bệnh nhân ${appointmentCode}`
+          page.getByPlaceholder(/Tìm tên BN, mã BN/i),
+          PATIENT_NAME,
+          `Tìm y lệnh của bệnh nhân ${PATIENT_NAME} (${appointmentCode})`
         );
         await page.keyboard.press('Escape'); // đóng gợi ý thả xuống
         await demo.click(
-          page.getByRole('button', { name: 'Thực hiện y lệnh & Đo lại' }).first(),
+          page.getByRole('button', { name: 'Thực hiện', exact: true }).first(),
           'Mở phiếu cấp thuốc hạ sốt & theo dõi sau 30 phút'
         );
 
@@ -639,15 +641,15 @@ test.describe('Kịch bản 12: Toàn trình Khám chữa bệnh Ngoại trú 4 
           await page.getByRole('checkbox', { name: right }).check();
         }
         await demo.type(
-          page.getByLabel('Nhiệt độ đo lại (°C)'),
+          page.getByLabel('Nhiệt độ (°C)'),
           '37.4',
           'Đo lại thân nhiệt sau theo dõi 30 phút: 37.4°C (đã hạ sốt)'
         );
         await demo.click(
-          page.getByRole('button', { name: 'Xác nhận hoàn tất quy trình khám' }),
-          'Xác nhận hoàn tất y lệnh -> Hồ sơ chính thức chuyển trạng thái Hoàn tất'
+          page.getByRole('button', { name: 'Xác nhận đã thực hiện' }),
+          'Xác nhận đã thực hiện y lệnh -> lượt khám chuyển trạng thái Hoàn tất'
         );
-        await expect(page.getByText('Hoàn tất quy trình khám').first()).toBeVisible();
+        await expect(page.getByText(/hoàn tất lượt khám/i).first()).toBeVisible();
         await demo.pause(1800, 'Điều dưỡng đã xác nhận hoàn tất quy trình khám bệnh!');
 
         await demo.setHud({

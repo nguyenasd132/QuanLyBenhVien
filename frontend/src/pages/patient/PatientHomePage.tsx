@@ -8,6 +8,7 @@ import {
   Clock,
   CreditCard,
   FileText,
+  FolderOpen,
   HeartPulse,
   HelpCircle,
   MapPin,
@@ -110,6 +111,13 @@ export const PatientHomePage: React.FC = () => {
       tone: 'bg-violet-100 text-violet-800 border border-violet-300',
     },
     {
+      title: 'Giấy tờ của tôi',
+      desc: 'Giấy ra viện & giấy chuyển tuyến',
+      to: '/patient/documents',
+      icon: <FolderOpen className="h-5 w-5" />,
+      tone: 'bg-sky-100 text-sky-800 border border-sky-300',
+    },
+    {
       title: 'Thanh toán',
       desc: 'Viện phí, đơn thuốc & QR',
       to: '/patient/billing',
@@ -122,6 +130,13 @@ export const PatientHomePage: React.FC = () => {
       to: '/patient/doctors',
       icon: <Stethoscope className="h-5 w-5" />,
       tone: 'bg-emerald-100 text-emerald-800 border border-emerald-300',
+    },
+    {
+      title: 'Hỗ trợ',
+      desc: 'Câu hỏi thường gặp & hotline',
+      to: '/patient/help',
+      icon: <HelpCircle className="h-5 w-5" />,
+      tone: 'bg-slate-100 text-slate-700 border border-slate-300',
     },
   ];
 
@@ -291,10 +306,10 @@ export const PatientHomePage: React.FC = () => {
         </Card>
       </div>
 
-      {/* 6-Tile Service Grid — Hiển thị trên mobile/tablet nơi sidebar thu gọn (Hick's Law) */}
-      <div className="lg:hidden">
+      {/* Lưới tiện ích — mỗi chức năng của Cổng Bệnh nhân một ô, 2 hàng × 4 cột trên màn hình rộng */}
+      <div>
         <h2 className="text-base font-bold text-slate-900 mb-3">Tiện ích Cổng Sức khỏe</h2>
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {serviceTiles.map((tile) => (
             <Link key={tile.to} to={tile.to} className="group">
               <Card

@@ -36,7 +36,6 @@ import {
   AllergyWarningDto,
   DigitalSignatureJson,
   LabOrderItem,
-  NursingOrderItem,
   PrescriptionItemJson,
   SessionType,
   SpecialtyResultsData
@@ -53,6 +52,7 @@ import {
 } from '../utils/date';
 import { badRequest, conflict, forbidden, notFound } from '../utils/errors';
 import { createAppointmentForPatient } from './appointment.service';
+import * as orderService from './medical-order.service';
 import {
   buildHospitalFeeItems,
   buildInvoiceTotalsWithBhyt,
@@ -487,14 +487,14 @@ export async function listMyPatients(doctorUserId: string) {
     updatedAt: string;
   }> = [];
 
+  const orderCounts = await orderService.countOrdersByRecord(records.map((r) => r.id));
   for (const rec of records) {
     const spec = parseSpecialtyResults(rec.specialtyResults);
     const labOrders = Array.isArray(spec.labOrders) ? spec.labOrders : [];
-    const nursingOrders = Array.isArray(spec.nursingOrders) ? spec.nursingOrders : [];
     const clsTotal = labOrders.length;
     const clsCompleted = labOrders.filter((l) => l.status === 'COMPLETED').length;
-    const nursingTotal = nursingOrders.length;
-    const nursingPending = nursingOrders.filter((o) => o.status !== 'COMPLETED').length;
+    const nursingTotal = orderCounts.get(rec.id)?.total ?? 0;
+    const nursingPending = orderCounts.get(rec.id)?.pending ?? 0;
     const inpatientBed = bedByPatientId.get(rec.patientId) || null;
     const isPendingAdmission = Boolean(
       spec.admission?.required &&
@@ -766,44 +766,13 @@ async function notifyNursesOfAdmissionOrder(
   });
 }
 
-function resolveNursingOrders(
-  doctorName: string,
-  inputOrders?: NursingOrderInput[],
-  existingOrders?: NursingOrderItem[]
-): NursingOrderItem[] | undefined {
-  if (inputOrders === undefined) {
-    return existingOrders && existingOrders.length > 0 ? existingOrders : undefined;
-  }
-  if (inputOrders.length === 0) return undefined;
-  const nowIso = new Date().toISOString();
-  const existingById = new Map((existingOrders ?? []).map((o) => [o.id, o]));
-  return inputOrders.map((o, idx) => {
-    const prev = o.id ? existingById.get(o.id) : undefined;
-    return {
-      id: prev?.id || o.id || `no-${Date.now()}-${idx + 1}`,
-      title: o.title,
-      medicationName: o.medicationName ?? prev?.medicationName ?? null,
-      dosage: o.dosage ?? prev?.dosage ?? null,
-      monitoringMinutes: o.monitoringMinutes ?? prev?.monitoringMinutes ?? null,
-      instructions: o.instructions ?? prev?.instructions ?? null,
-      status: prev?.status ?? o.status ?? 'PENDING',
-      orderedAt: prev?.orderedAt ?? nowIso,
-      orderedByDoctorName: prev?.orderedByDoctorName ?? doctorName,
-      completedAt: prev?.completedAt ?? null,
-      completedByNurseName: prev?.completedByNurseName ?? null,
-      executionNotes: prev?.executionNotes ?? null,
-      followUpTemperature: prev?.followUpTemperature ?? null
-    };
-  });
-}
-
 /**
  * Dựng specialty_results JSONB: kiểm tra dịch vụ CLS tồn tại, và bổ sung các dịch vụ trong
  * `orderedServiceIds` chưa có trong `labOrders` thành chỉ định mới (ORDERED).
  */
 async function buildSpecialtyResults(
   tx: Tx,
-  doctorName: string,
+  _doctorName: string,
   base: {
     examFindings?: string;
     imagingNotes?: string;
@@ -856,11 +825,7 @@ async function buildSpecialtyResults(
     }
   }
 
-  const nursingOrders = resolveNursingOrders(
-    doctorName,
-    base.nursingOrders,
-    existingSpecialty?.nursingOrders
-  );
+  // Y lệnh điều dưỡng không còn lưu trong JSON: xem bảng y_lenh (medical-order.service.ts)
   const followUpDate =
     base.followUpDate !== undefined
       ? emptyToNull(base.followUpDate) ?? undefined
@@ -870,7 +835,6 @@ async function buildSpecialtyResults(
     ...(base.examFindings ? { examFindings: base.examFindings } : {}),
     ...(base.imagingNotes ? { imagingNotes: base.imagingNotes } : {}),
     labOrders,
-    ...(nursingOrders ? { nursingOrders } : {}),
     ...(existingSpecialty?.digitalSignature
       ? { digitalSignature: existingSpecialty.digitalSignature }
       : {}),
@@ -1052,6 +1016,10 @@ export async function createRecord(doctorUserId: string, input: CreateRecordInpu
       }
     });
 
+    if (input.specialtyResults?.nursingOrders !== undefined) {
+      await orderService.addRecordOrdersInTx(tx, doctor.id, record, input.specialtyResults.nursingOrders);
+    }
+
     if (resolvedAdmission?.status === 'PENDING') {
       await notifyNursesOfAdmissionOrder(tx, record, apt.patient, resolvedAdmission);
     }
@@ -1146,6 +1114,9 @@ export async function updateRecord(doctorUserId: string, recordId: string, input
 
     if (Object.keys(data).length > 0) {
       await tx.medicalRecord.update({ where: { id: record.id }, data });
+    }
+    if (input.specialtyResults?.nursingOrders !== undefined) {
+      await orderService.addRecordOrdersInTx(tx, doctor.id, record, input.specialtyResults.nursingOrders);
     }
     if (newlyPendingAdmission) {
       await notifyNursesOfAdmissionOrder(tx, record, record.patient, newlyPendingAdmission);
@@ -1523,11 +1494,10 @@ async function publishInTx(tx: Tx, doctor: DoctorProfile, recordId: string): Pro
     }
   });
 
-  const pendingNursingOrders = (parsedSpecialty.nursingOrders ?? []).filter(
-    (o) => o.status === 'PENDING'
-  );
+  // Ký các y lệnh nháp của hồ sơ: sinh lần thực hiện và báo điều dưỡng phụ trách buồng / phòng thực hiện
+  const pendingAdministrations = await orderService.signRecordOrdersInTx(tx, doctor.id, record.id);
 
-  if (pendingNursingOrders.length > 0) {
+  if (pendingAdministrations > 0) {
     if (record.appointment.status !== 'COMPLETED') {
       await tx.appointment.update({
         where: { id: record.appointmentId },
@@ -1536,29 +1506,6 @@ async function publishInTx(tx: Tx, doctor: DoctorProfile, recordId: string): Pro
           startedAt: record.appointment.startedAt ?? now,
           clinicalStage: 'WAITING_PAYMENT_ORDERS'
         }
-      });
-    }
-
-    const nurses = await tx.nurse.findMany({
-      where: { user: { isActive: true } },
-      select: { userId: true },
-      take: 10
-    });
-    if (nurses.length > 0) {
-      await tx.notification.createMany({
-        data: nurses.map((n) => ({
-          userId: n.userId,
-          type: 'SYSTEM',
-          title: `Y lệnh mới cần thực hiện • ${record.patient.user.fullName}`,
-          message: `${doctor.user.fullName} chỉ định y lệnh "${pendingNursingOrders[0].title}" cho BN ${record.patient.user.fullName} (${record.patient.patientCode}).`,
-          payload: {
-            kind: 'NURSING_ORDER',
-            medicalRecordId: record.id,
-            recordCode: record.recordCode,
-            appointmentId: record.appointmentId,
-            ordersCount: pendingNursingOrders.length
-          }
-        }))
       });
     }
   } else if (record.appointment.status !== 'COMPLETED') {

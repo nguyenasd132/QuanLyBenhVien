@@ -40,6 +40,7 @@ import type {
   InvoiceDto,
   LabOrderItem,
   MedicalRecordDto,
+  MedicalOrderDto,
   MedicineDto,
   NursingOrderItem,
   PatientSummaryDto,
@@ -65,6 +66,7 @@ import {
 } from '@/components/ui';
 import { useAuth } from '@/contexts/AuthContext';
 import { stripHtmlPlain } from '@/lib/text';
+import { BedsideOrdersCard } from '@/components/doctor/BedsideOrdersCard';
 import { PatientHistoryModal } from '@/components/doctor/PatientHistoryModal';
 import { ReferralModal } from '@/components/doctor/ReferralModal';
 import { AllergyAlertPopup } from '@/components/doctor/AllergyAlertPopup';
@@ -146,6 +148,35 @@ export const DoctorExamPage: React.FC = () => {
 
   // Nursing orders (preserved on record, managed in "Bệnh nhân của tôi"), follow-up date & digital signature
   const [nursingOrders, setNursingOrders] = useState<NursingOrderItem[]>([]);
+  // Y lệnh đã ký của lượt khám (chỉ xem) và cờ đã tải xong nháp từ máy chủ
+  const [signedRecordOrders, setSignedRecordOrders] = useState<MedicalOrderDto[]>([]);
+  const [recordOrdersLoaded, setRecordOrdersLoaded] = useState(false);
+
+  /** Tải y lệnh của hồ sơ: nháp đưa vào danh sách sửa (giữ id), đã ký thì chỉ hiển thị */
+  const loadRecordOrders = useCallback(async (recordId: string, patientId: string) => {
+    setRecordOrdersLoaded(false);
+    try {
+      const res = await doctorApi.getPatientOrders(patientId);
+      const mine = res.orders.filter((o) => o.medicalRecordId === recordId);
+      setNursingOrders(
+        mine
+          .filter((o) => o.status === 'DRAFT')
+          .map((o) => ({
+            id: o.id,
+            title: o.title,
+            medicationName: o.medicationName,
+            dosage: o.dose,
+            monitoringMinutes: o.monitoringMinutes,
+            instructions: o.instructions,
+            status: 'PENDING' as const,
+          }))
+      );
+      setSignedRecordOrders(mine.filter((o) => o.status !== 'DRAFT'));
+      setRecordOrdersLoaded(true);
+    } catch {
+      setSignedRecordOrders([]);
+    }
+  }, []);
   const [followUpDate, setFollowUpDate] = useState<string>('');
   const [digitalSignature, setDigitalSignature] = useState<DigitalSignatureDto | null>(null);
 
@@ -198,7 +229,9 @@ export const DoctorExamPage: React.FC = () => {
     setExamFindings('');
     setImagingNotes(rec.specialtyResults?.imagingNotes || '');
     setLabOrders(rec.specialtyResults?.labOrders || []);
-    setNursingOrders(rec.specialtyResults?.nursingOrders || []);
+    setNursingOrders([]);
+    setSignedRecordOrders([]);
+    void loadRecordOrders(rec.id, rec.patientId);
     setFollowUpDate(rec.specialtyResults?.followUpDate || '');
     setDigitalSignature(rec.specialtyResults?.digitalSignature || null);
     const adm = rec.specialtyResults?.admission || null;
@@ -235,7 +268,7 @@ export const DoctorExamPage: React.FC = () => {
       setRxNotes('');
       setRxItems([]);
     }
-  }, []);
+  }, [loadRecordOrders]);
 
   const resetFormForAppointment = useCallback(
     (apt: AppointmentDto, deptsList?: DepartmentBedStatsDto[]) => {
@@ -251,6 +284,8 @@ export const DoctorExamPage: React.FC = () => {
       setImagingNotes('');
       setLabOrders([]);
       setNursingOrders([]);
+      setSignedRecordOrders([]);
+      setRecordOrdersLoaded(true);
       setFollowUpDate('');
       setDigitalSignature(null);
       setRxNotes('');
@@ -662,7 +697,8 @@ export const DoctorExamPage: React.FC = () => {
         examFindings: examFindings.trim() || undefined,
         imagingNotes: imagingNotes.trim() || undefined,
         labOrders,
-        nursingOrders: nursingOrders.length > 0 ? nursingOrders : undefined,
+        // Gửi cả danh sách rỗng khi đã tải nháp (để xóa nháp bị bỏ); chưa tải được thì không đụng tới
+        nursingOrders: nursingOrders.length > 0 || recordOrdersLoaded ? nursingOrders : undefined,
         followUpDate: followUpDate || undefined,
       },
       admissionOrder:
@@ -1392,6 +1428,14 @@ export const DoctorExamPage: React.FC = () => {
               </div>
             </CardContent>
           </Card>
+
+          {/* Y lệnh tại chỗ cho người bệnh (điều dưỡng phòng thủ thuật / lưu theo dõi thực hiện) */}
+          <BedsideOrdersCard
+            items={nursingOrders}
+            setItems={setNursingOrders}
+            signedOrders={signedRecordOrders}
+            locked={recordStatus === 'PUBLISHED'}
+          />
 
           {/* Prescription Builder */}
           <PrescriptionCard
